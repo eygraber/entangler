@@ -10,12 +10,15 @@ import org.openjdk.jmh.annotations.Scope
 import org.openjdk.jmh.annotations.Setup
 import org.openjdk.jmh.annotations.State
 import org.openjdk.jmh.annotations.TearDown
+import org.openjdk.jmh.annotations.Threads
 import java.nio.file.Files
+import java.util.concurrent.ThreadLocalRandom
 
 private const val KEYS = 4_096
 private const val BATCH = 16
 private const val DAY_MILLIS = 86_400_000L
 private const val ROW_LIMIT = 1_000_000
+private const val SESSIONS = 10
 
 private val RESULT =
     Analysis(
@@ -74,7 +77,7 @@ class ResultCacheBenchmark {
 
     @Setup
     fun fill() {
-        present.forEach { cache.put(it, RESULT) }
+        present.forEach { cache.finish(it, RESULT) }
     }
 
     @TearDown
@@ -85,9 +88,15 @@ class ResultCacheBenchmark {
 
     @Benchmark
     fun hitInMemory(): Any? =
-        cache.get(present[next++ % KEYS])
+        cache.known(present[next++ % KEYS])
 
     @Benchmark
     fun miss(): Any? =
-        cache.get(absent[next++ % KEYS])
+        absent[next++ % KEYS].let { cache.known(it) ?: cache.stored(it) }
+
+    /** As ten sessions look results up at once. */
+    @Benchmark
+    @Threads(SESSIONS)
+    fun hitInMemoryTenThreads(): Any? =
+        cache.known(present[ThreadLocalRandom.current().nextInt(KEYS)])
 }

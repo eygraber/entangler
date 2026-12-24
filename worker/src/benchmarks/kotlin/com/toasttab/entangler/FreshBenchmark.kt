@@ -1,0 +1,35 @@
+package com.toasttab.entangler
+
+import org.openjdk.jmh.annotations.Benchmark
+import org.openjdk.jmh.annotations.Scope
+import org.openjdk.jmh.annotations.Setup
+import org.openjdk.jmh.annotations.State
+import org.openjdk.jmh.annotations.Threads
+import java.util.concurrent.ThreadLocalRandom
+
+private const val KEYS = 1_024
+private const val SESSIONS = 10
+private const val MINUTE_MILLIS = 60_000L
+
+/** The short-lived memo in front of facts about files: which checkout a file is in, which module owns it, where its model is. */
+@State(Scope.Benchmark)
+class FreshBenchmark {
+    private val fresh = Fresh<String, String>(MINUTE_MILLIS)
+    private val keys = List(KEYS) { "module-$it/src/main/kotlin" }
+    private var next = 0
+
+    @Setup
+    fun fill() {
+        keys.forEach { key -> fresh.get(key) { it } }
+    }
+
+    @Benchmark
+    fun hit(): String =
+        fresh.get(keys[next++ % KEYS]) { it }
+
+    /** As ten sessions ask at once. */
+    @Benchmark
+    @Threads(SESSIONS)
+    fun hitTenThreads(): String =
+        fresh.get(keys[ThreadLocalRandom.current().nextInt(KEYS)]) { it }
+}

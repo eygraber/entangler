@@ -1,5 +1,6 @@
 package com.toasttab.entangler.engine
 
+import com.github.benmanes.caffeine.cache.Caffeine
 import com.toasttab.entangler.workspace.TreeState
 import com.toasttab.entangler.workspace.Worktree
 import com.toasttab.entangler.workspace.readTreeState
@@ -30,11 +31,7 @@ internal class RepoChecks(private val host: Host, private val pool: Pool) {
 
     private val loaders = Loaders(LOADER_LIMIT, host.disk)
     private val lastMicros = ConcurrentHashMap<String, Long>()
-    private val lastRuns =
-        object : LinkedHashMap<Path, Run>(16, 0.75f, true) {
-            override fun removeEldestEntry(eldest: Map.Entry<Path, Run>): Boolean =
-                size > RUN_LIMIT
-        }
+    private val lastRuns = Caffeine.newBuilder().maximumSize(RUN_LIMIT).executor(Runnable::run).build<Path, Run>()
 
     /**
      * Starts every check, whatever ran before. The result is null when the profile declares no repo checks, no worktree has built
@@ -63,15 +60,16 @@ internal class RepoChecks(private val host: Host, private val pool: Pool) {
     private fun reuse(worktree: Worktree, priority: Int, fingerprint: String): CompletableFuture<Analysis?> {
         val distribution = worktree.profile.repoChecks?.let { host.toolchain.built(worktree, it.distribution) }
         val seen = "$fingerprint|${distribution?.let { host.disk.stamp(host.disk.jars(it)) }}"
-        return synchronized(lastRuns) {
-            val last = lastRuns[worktree.root]
-            if (last != null && last.seen == seen && last.usable()) {
-                last.jobs.forEach { pool.promote(it, priority) }
-                last.result.thenApply { it?.asCached() }
-            } else {
-                launch(worktree, priority, UNOBSERVED, seen).also { lastRuns[worktree.root] = it }.result
-            }
+        var launched = false
+        val run =
+            lastRuns.asMap().compute(worktree.root) { _, last ->
+                last?.takeIf { it.seen == seen && it.usable() } ?: launch(worktree, priority, UNOBSERVED, seen).also { launched = true }
+            }!!
+        if (launched) {
+            return run.result
         }
+        run.jobs.forEach { pool.promote(it, priority) }
+        return run.result.thenApply { it?.asCached() }
     }
 
     private fun launch(worktree: Worktree, priority: Int, observe: (String, Long) -> Unit, seen: String?): Run {
@@ -124,5 +122,5 @@ internal class RepoChecks(private val host: Host, private val pool: Pool) {
 }
 
 private const val LOADER_LIMIT = 3
-private const val RUN_LIMIT = 64
+private const val RUN_LIMIT = 64L
 private val UNOBSERVED: (String, Long) -> Unit = { _, _ -> }

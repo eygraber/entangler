@@ -1,11 +1,13 @@
 package com.toasttab.entangler.session
 
+import com.github.benmanes.caffeine.cache.Caffeine
+import com.github.benmanes.caffeine.cache.Ticker
 import com.toasttab.entangler.engine.Analysis
 import com.toasttab.entangler.engine.Finding
 import com.toasttab.entangler.workspace.Worktree
 import java.nio.file.Path
+import java.time.Duration
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.ConcurrentHashMap
 
 /** One version of a file and the analyses running or finished for it. */
 internal class Snapshot(val content: String, val hash: String, val analyses: Map<String, CompletableFuture<Analysis>>)
@@ -27,22 +29,22 @@ internal class FileState(val worktree: Worktree, val relPath: String) {
 
 internal class Session(val id: String, val harness: String) {
     val files = LinkedHashMap<Path, FileState>()
-    var lastEvent = System.currentTimeMillis()
     var repoBaseline: CompletableFuture<Analysis?>? = null
     val repoDelivered = HashSet<String>()
 }
 
-internal class Sessions(private val idleLimitMillis: Long) {
-    private val sessions = ConcurrentHashMap<String, Session>()
+/** The sessions that sent an event within the idle limit. */
+internal class Sessions(idleLimitMillis: Long, ticker: Ticker) {
+    private val sessions = Caffeine.newBuilder().expireAfterAccess(Duration.ofMillis(idleLimitMillis)).ticker(ticker).executor(Runnable::run).build<String, Session>()
 
     val size: Int
-        get() = sessions.size
+        get() {
+            sessions.cleanUp()
+            return sessions.estimatedSize().toInt()
+        }
 
-    fun get(id: String, harness: String): Session {
-        val now = System.currentTimeMillis()
-        sessions.values.removeIf { now - it.lastEvent > idleLimitMillis }
-        return sessions.computeIfAbsent(id) { Session(id, harness) }.also { it.lastEvent = now }
-    }
+    fun get(id: String, harness: String): Session =
+        sessions.get(id) { Session(id, harness) }
 }
 
 /** Identifies a finding by what it says about which line of text, so it survives the line moving. */
