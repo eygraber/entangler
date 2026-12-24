@@ -15,6 +15,7 @@ import com.toasttab.entangler.harness.Replies
 import com.toasttab.entangler.workspace.TreeState
 import com.toasttab.entangler.workspace.Worktree
 import com.toasttab.entangler.workspace.Worktrees
+import com.toasttab.entangler.workspace.readCommitted
 import com.toasttab.entangler.workspace.readTreeState
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.addJsonObject
@@ -248,16 +249,17 @@ internal class Guidance(
     /** Adds source files that changed without an edit tool call, such as through a shell command. */
     private fun discover(session: Session, worktree: Worktree): TreeState? {
         val tree = readTreeState(worktree.root) ?: return null
-        tree.present.asSequence()
-            .filter { path -> SOURCE_SUFFIXES.any(path::endsWith) }
-            .take(MAX_DISCOVERED)
-            .forEach { relPath ->
-                val state = state(session, worktree.root.resolve(relPath)) ?: return@forEach
-                if (!state.baselineKnown) {
-                    establishBaseline(state, headContent(state))
-                }
-                state.edited = true
-            }
+        val states =
+            tree.present.asSequence()
+                .filter { path -> SOURCE_SUFFIXES.any(path::endsWith) }
+                .take(MAX_DISCOVERED)
+                .mapNotNull { state(session, worktree.root.resolve(it)) }
+                .toList()
+        states.filterNot { it.baselineKnown }.groupBy { it.worktree.root }.forEach { (root, unknown) ->
+            val committed = readCommitted(root, unknown.map { it.relPath })
+            unknown.forEach { establishBaseline(it, committed[it.relPath]) }
+        }
+        states.forEach { it.edited = true }
         return tree
     }
 
