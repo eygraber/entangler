@@ -1,6 +1,8 @@
 package com.toasttab.entangler.engine
 
+import com.toasttab.entangler.workspace.TreeState
 import com.toasttab.entangler.workspace.Worktree
+import com.toasttab.entangler.workspace.readTreeState
 import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -9,22 +11,69 @@ import java.util.concurrent.ConcurrentHashMap
  * The repository's own whole-repo checks, called in process from the distribution a worktree has built. They look at the whole
  * tree, so they run per worktree, not per file. Each check is its own job on [pool], so checks and worktrees run side by side.
  * The checks that took longest last time are queued first, because a run ends when its slowest check does.
+ *
+ * The checks read only what git tracks, so a worktree's last run answers for it until its [TreeState] changes.
  */
 internal class RepoChecks(private val host: Host, private val pool: Pool) {
     private class Checked(val findings: List<Finding>, val failure: String?)
 
+    private class Run(val seen: String?, val jobs: List<Pool.Job>, val result: CompletableFuture<Analysis?>) {
+        /** Whether the run is still going or ended with every check's answer. */
+        fun usable(): Boolean {
+            if (!result.isDone) {
+                return true
+            }
+            val analysis = result.getNow(null) ?: return false
+            return analysis.note == null
+        }
+    }
+
     private val loaders = Loaders(LOADER_LIMIT, host.disk)
     private val lastMicros = ConcurrentHashMap<String, Long>()
+    private val lastRuns =
+        object : LinkedHashMap<Path, Run>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: Map.Entry<Path, Run>): Boolean =
+                size > RUN_LIMIT
+        }
 
     /**
-     * Starts every check. The result is null when the profile declares no repo checks, no worktree has built them, or they could
-     * not be loaded.
+     * Starts every check, whatever ran before. The result is null when the profile declares no repo checks, no worktree has built
+     * them, or they could not be loaded.
      *
      * @param observe called after each check with its name and how many microseconds it took
      */
-    fun start(worktree: Worktree, priority: Int, observe: (String, Long) -> Unit): CompletableFuture<Analysis?> {
-        val profile = worktree.profile.repoChecks ?: return CompletableFuture.completedFuture(null)
-        val distribution = host.toolchain.built(worktree, profile.distribution) ?: return CompletableFuture.completedFuture(null)
+    fun start(worktree: Worktree, priority: Int, observe: (String, Long) -> Unit): CompletableFuture<Analysis?> =
+        launch(worktree, priority, observe, null).result
+
+    /**
+     * The checks' result for the worktree as it is now: the last run's while the worktree is as that run found it, else a new
+     * run's.
+     *
+     * @param tree the worktree's state if the caller has just read it, else null to read it here
+     */
+    fun current(worktree: Worktree, priority: Int, tree: TreeState?): CompletableFuture<Analysis?> {
+        if (tree != null) {
+            return reuse(worktree, priority, tree.fingerprint)
+        }
+        val read = CompletableFuture<TreeState?>()
+        pool.submit(priority, null) { read.complete(readTreeState(worktree.root)) }
+        return read.thenCompose { if (it == null) start(worktree, priority, UNOBSERVED) else reuse(worktree, priority, it.fingerprint) }
+    }
+
+    private fun reuse(worktree: Worktree, priority: Int, seen: String): CompletableFuture<Analysis?> =
+        synchronized(lastRuns) {
+            val last = lastRuns[worktree.root]
+            if (last != null && last.seen == seen && last.usable()) {
+                last.jobs.forEach { pool.promote(it, priority) }
+                last.result.thenApply { it?.asCached() }
+            } else {
+                launch(worktree, priority, UNOBSERVED, seen).also { lastRuns[worktree.root] = it }.result
+            }
+        }
+
+    private fun launch(worktree: Worktree, priority: Int, observe: (String, Long) -> Unit, seen: String?): Run {
+        val profile = worktree.profile.repoChecks ?: return Run(seen, emptyList(), CompletableFuture.completedFuture(null))
+        val distribution = host.toolchain.built(worktree, profile.distribution) ?: return Run(seen, emptyList(), CompletableFuture.completedFuture(null))
         val started = System.nanoTime()
         try {
             val loader = loaders.get(emptyList(), host.disk.jars(distribution)).loader
@@ -34,17 +83,20 @@ internal class RepoChecks(private val host: Host, private val pool: Pool) {
             val contextClass = loader.loadClass(profile.contextClass)
             val context = contextClass.getConstructor(Path::class.java).newInstance(worktree.root)
             val runs = checks.associateWith { CompletableFuture<Checked>() }
-            runs.entries.sortedByDescending { (check, _) -> lastMicros[check.javaClass.name] ?: Long.MAX_VALUE }.forEach { (check, done) ->
-                pool.submit(priority, null) { done.complete(run(loader, check, contextClass, context, worktree.root, observe)) }
-            }
-            return CompletableFuture.allOf(*runs.values.toTypedArray()).thenApply {
-                val all = runs.values.map { it.join() }
-                val failures = all.mapNotNull { it.failure }
-                Analysis(Outcome.OK, all.flatMap { it.findings }, failures.takeIf { it.isNotEmpty() }?.joinToString("; "), (System.nanoTime() - started) / 1_000, false)
-            }
+            val jobs =
+                runs.entries.sortedByDescending { (check, _) -> lastMicros[check.javaClass.name] ?: Long.MAX_VALUE }.map { (check, done) ->
+                    pool.submit(priority, null) { done.complete(run(loader, check, contextClass, context, worktree.root, observe)) }
+                }
+            val result =
+                CompletableFuture.allOf(*runs.values.toTypedArray()).thenApply<Analysis?> {
+                    val all = runs.values.map { it.join() }
+                    val failures = all.mapNotNull { it.failure }
+                    Analysis(Outcome.OK, all.flatMap { it.findings }, failures.takeIf { it.isNotEmpty() }?.joinToString("; "), (System.nanoTime() - started) / 1_000, false)
+                }
+            return Run(seen, jobs, result)
         } catch (failure: Exception) {
             host.report("repo checks could not start in ${worktree.root}: $failure")
-            return CompletableFuture.completedFuture(null)
+            return Run(seen, emptyList(), CompletableFuture.completedFuture(null))
         }
     }
 
@@ -69,3 +121,5 @@ internal class RepoChecks(private val host: Host, private val pool: Pool) {
 }
 
 private const val LOADER_LIMIT = 3
+private const val RUN_LIMIT = 64
+private val UNOBSERVED: (String, Long) -> Unit = { _, _ -> }
