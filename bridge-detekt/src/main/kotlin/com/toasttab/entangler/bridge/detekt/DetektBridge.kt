@@ -111,19 +111,7 @@ class DetektBridge : Function<Map<String, Any?>, Map<String, Any?>>, AutoCloseab
             full = setup.takeIf { it.full }
             phase("parse")
             val errors = mutableListOf<List<String>>()
-            val issues =
-                if (setup.full) {
-                    analyze(target) {
-                        target.collectDiagnostics(KaDiagnosticCheckerFilter.ONLY_COMMON_CHECKERS).filter { it.severity == KaSeverity.ERROR && it.factoryName !in ONE_FILE_ERRORS }.forEach { diagnostic ->
-                            val start = getLineAndColumnRangeInPsiFile(diagnostic.psi.containingFile, diagnostic.psi.textRange).start
-                            errors += listOf(start.line.toString(), start.column.toString(), diagnostic.defaultMessage)
-                        }
-                        phase("resolve")
-                        setup.run(target)
-                    }
-                } else {
-                    setup.run(target)
-                }
+            val issues = if (setup.full) typed(setup, target, errors, ::phase) else setup.run(target)
             phase("rules")
             val kept = request["baseline"]?.let { BaselineResultMapping().filterByBaseline(Path.of(it.toString()), issues) } ?: issues
             phase("baseline")
@@ -136,6 +124,17 @@ class DetektBridge : Function<Map<String, Any?>, Map<String, Any?>>, AutoCloseab
             slots.leave(slot, (request["limit"] as? Int) ?: DEFAULT_LIMIT)
         }
     }
+
+    /** Adds the compiler errors in [target] to [errors], then runs the rules with type resolution. */
+    private fun typed(setup: Setup, target: KtFile, errors: MutableList<List<String>>, phase: (String) -> Unit): List<Issue> =
+        analyze(target) {
+            target.collectDiagnostics(KaDiagnosticCheckerFilter.ONLY_COMMON_CHECKERS).filter { it.severity == KaSeverity.ERROR && it.factoryName !in ONE_FILE_ERRORS }.forEach { diagnostic ->
+                val start = getLineAndColumnRangeInPsiFile(diagnostic.psi.containingFile, diagnostic.psi.textRange).start
+                errors += listOf(start.line.toString(), start.column.toString(), diagnostic.defaultMessage)
+            }
+            phase("resolve")
+            setup.run(target)
+        }
 
     private fun create(request: Map<String, Any?>): Setup {
         val plugins = plugins(request)
