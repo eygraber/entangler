@@ -33,19 +33,21 @@ internal class Install(private val home: Home, private val port: Int, private va
         rewrite(root.resolve(".claude/settings.local.json")) { hooks ->
             hooks +
                 mapOf(
-                    "SessionStart" to group(null, command(15)),
-                    "UserPromptSubmit" to group(null, command(15)),
+                    "SessionStart" to group(null, command("claude", 15)),
+                    "UserPromptSubmit" to group(null, command("claude", 15)),
                     "PreToolUse" to group("Edit|Write|MultiEdit", http(5)),
                     "PostToolUse" to group(null, http(5)),
                     "Stop" to group(null, http(60)),
                 ).mapValues { (event, ours) -> JsonArray(hooks[event].orEmpty() + ours) }
         }
 
+    /** The session start goes through the launcher, because Codex has not connected the MCP server yet. Other events call its tool. */
     fun codex(root: Path, worktrees: List<Path>): String {
         val hooks =
             rewrite(root.resolve(".codex/hooks.json")) { hooks ->
                 hooks +
                     mapOf(
+                        "SessionStart" to group(null, command("codex", 15)),
                         "UserPromptSubmit" to group(null, mcp(10, "prompt", "turn_id")),
                         "PreToolUse" to group("apply_patch", mcp(10, "tool_name", "tool_input", "tool_use_id", "turn_id")),
                         "PostToolUse" to group("Bash|apply_patch", mcp(10, "tool_name", "tool_input", "tool_response", "tool_use_id", "turn_id")),
@@ -71,6 +73,18 @@ internal class Install(private val home: Home, private val port: Int, private va
                 "cleaned $file"
             }
         return (files + servers).joinToString("\n")
+    }
+
+    /** Writes again the configuration of each harness that has this tool's handlers in [root], so they are the ones this build installs. */
+    fun refresh(root: Path, worktrees: List<Path>): String =
+        listOfNotNull(
+            root.resolve(".claude/settings.local.json").takeIf(::holdsOurs)?.let { claude(root) },
+            root.resolve(".codex/hooks.json").takeIf(::holdsOurs)?.let { codex(root, worktrees) },
+        ).joinToString("\n")
+
+    private fun holdsOurs(file: Path): Boolean {
+        val groups = file.takeIf { it.exists() }?.let { parseObject(it.readText()) }?.obj("hooks")?.values.orEmpty().flatMap { (it as? JsonArray).orEmpty() }
+        return groups.any { group -> (group as? JsonObject)?.list("hooks").orEmpty().any(::ours) }
     }
 
     /** Drops this tool's handlers from [file], applies [add] to what is left, and writes the result. */
@@ -116,10 +130,10 @@ internal class Install(private val home: Home, private val port: Int, private va
             put("timeout", timeout)
         }
 
-    private fun command(timeout: Int): JsonObject =
+    private fun command(harness: String, timeout: Int): JsonObject =
         buildJsonObject {
             put("type", "command")
-            put("command", "${home.launcher} hook claude")
+            put("command", "${home.launcher} hook $harness")
             put("timeout", timeout)
         }
 

@@ -164,6 +164,7 @@ internal class Worker(private val home: Home) {
             "register" -> register(words.drop(1))
             "unregister" -> saveRepos(repoEntries().filterNot { it.str("root") == words.getOrNull(1) })
             "install" -> install(words.drop(1))
+            "reinstall" -> reinstall()
             "uninstall" -> words.getOrNull(1)?.let { root -> Install(home, port(), token()).remove(Path.of(root), donors(Path.of(root))) + "\n" } ?: "usage: uninstall <main checkout>\n"
             "stop" -> {
                 Thread.ofPlatform().start {
@@ -172,7 +173,7 @@ internal class Worker(private val home: Home) {
                 }
                 "stopping\n"
             }
-            else -> "commands: status report metrics check repo-check trim mode detekt lint register unregister install uninstall stop\n"
+            else -> "commands: status report metrics check repo-check trim mode detekt lint register unregister install reinstall uninstall stop\n"
         }
 
     /** Closes all but the [keep] most recently used compiler sessions of each analyzer, to give memory back. */
@@ -336,6 +337,11 @@ internal class Worker(private val home: Home) {
                 else -> "unknown harness $harness"
             }
         }
+    }
+
+    private fun reinstall(): String {
+        val install = Install(home, port(), token())
+        return worktrees.repos().map { install.refresh(it.main, it.own()) }.filter { it.isNotEmpty() }.joinToString("\n", postfix = "\n")
     }
 
     private fun donors(root: Path): List<Path> =
