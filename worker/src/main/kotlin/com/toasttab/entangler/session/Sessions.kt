@@ -60,6 +60,9 @@ internal class Session(val id: String, val harness: String) {
     var lastEvent = 0L
     val repoDelivered = mutableSetOf<String>()
 
+    /** Findings in the files a branch changes that the agent was told about when it asked Gradle to check them. */
+    val reviewed = mutableSetOf<String>()
+
     /** The checkouts the session was started in, edited a file in or named in a shell command, by root. */
     val checkouts = mutableMapOf<Path, Checkout>()
 }

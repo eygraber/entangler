@@ -31,14 +31,15 @@ internal class Scheduler(
 
     val ids: List<String> = analyzers.map { it.id }
 
-    fun submit(target: Target, priority: Int): Map<String, CompletableFuture<Analysis>> {
+    /** Starts every analyzer in [only] that applies to [target], which is every analyzer unless said otherwise. */
+    fun submit(target: Target, priority: Int, only: Collection<String> = ids): Map<String, CompletableFuture<Analysis>> {
         metrics.record("content bytes", target.content.length.toLong())
         if (priority == URGENT) {
             val now = System.nanoTime()
             metrics.record("gap before an urgent check ms", (now - lastUrgent.getAndSet(now)) / 1_000_000)
             metrics.record("jobs waiting at an urgent check", pool.backlog().toLong())
         }
-        return analyzers.mapNotNull { analyzer -> submit(analyzer, target, priority)?.let { analyzer.id to it } }.toMap()
+        return analyzers.filter { it.id in only }.mapNotNull { analyzer -> submit(analyzer, target, priority)?.let { analyzer.id to it } }.toMap()
     }
 
     /** Closes compiler sessions unused for [idleMillis], then the least recently used ones beyond [keep] per analyzer. */
