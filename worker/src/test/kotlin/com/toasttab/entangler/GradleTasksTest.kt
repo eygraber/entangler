@@ -25,6 +25,19 @@ class GradleTasksTest {
     }
 
     @Test
+    fun `gradle behind an environment setting, a wrapper or a parenthesis is still an invocation`() {
+        assertEquals(listOf("detekt"), gradleTasks("GRADLE_OPTS=-Xmx2g timeout 600 ./gradlew detekt"))
+        assertEquals(listOf("lint"), gradleTasks("(cd /repo && /repo/gradlew lint)"))
+    }
+
+    @Test
+    fun `gradle named inside a quoted string or a heredoc is not run`() {
+        assertEquals(emptyList(), gradleTasks("""claude -p "then run: ./gradlew :app:spotlessCheck :app:detekt ." --model x"""))
+        assertEquals(emptyList(), gradleTasks("git commit -m 'run ./gradlew detekt first'; echo ./gradlew lint"))
+        assertEquals(listOf("check"), gradleTasks("cat > notes.md <<'EOF' && ./gradlew check\nrun\n./gradlew detekt\nEOF\n"))
+    }
+
+    @Test
     fun `a command that only mentions gradle files asks for nothing`() {
         assertEquals(emptyList(), gradleTasks("cat build.gradle && ls gradle/ && git add settings.gradle.kts && cd gradle && pwd"))
     }
