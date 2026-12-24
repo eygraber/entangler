@@ -91,6 +91,11 @@ internal class Worktrees(private val home: Home) {
         return parsed
     }
 
+    /** Has the next [repos] read the registrations again, for a caller that has just changed them. */
+    fun forget() {
+        stamps.clear()
+    }
+
     fun find(file: Path): Pair<Worktree, String>? {
         val absolute = file.toAbsolutePath().normalize()
         val root = roots.get(absolute.parent ?: return null, ::checkout).takeIf { it != NOWHERE } ?: return null
