@@ -1,15 +1,15 @@
 package com.toasttab.entangler.engine
 
 import java.util.function.Function
-import kotlin.io.path.exists
 
 /** ktlint as Spotless runs it, including the repository's own rule set, through a bridge loaded next to the ktlint jars. */
 internal class KtlintAnalyzer(private val host: Host) : Analyzer {
     override val id = "ktlint"
-    private val loaders = Loaders(1)
+    private val loaders = Loaders(LOADER_LIMIT, host.disk)
 
     override fun plan(target: Target): Plan {
         val worktree = target.worktree
+        val disk = host.disk
         val profile = worktree.profile.ktlint ?: return Plan.NotApplicable
         if (!profile.files.covers(target.relPath)) {
             return Plan.NotApplicable
@@ -20,16 +20,18 @@ internal class KtlintAnalyzer(private val host: Host) : Analyzer {
             return Plan.Skip("no worktree has built ${profile.rules.path}")
         }
         val bridge = host.home.bridges.resolve("bridge-ktlint.jar")
-        if (!bridge.exists()) {
+        if (!disk.exists(bridge)) {
             return Plan.Skip("the ktlint bridge is not built")
         }
         val editorConfig = worktree.root.resolve(profile.editorConfig)
-        val classpath = jars(tool) + listOfNotNull(rules, bridge)
-        return Plan.Run("${stamp(*classpath.toTypedArray())}#${stamp(editorConfig)}") {
+        val fetched = disk.jars(tool) + listOf(bridge)
+        val built = listOfNotNull(rules)
+        val settings = disk.identity(listOf(editorConfig))
+        return Plan.Run("${disk.stamp(fetched)}#${disk.identity(built)}#$settings", null) {
             timed {
-                val hosted = loaders.get(classpath)
+                val hosted = loaders.get(fetched, built)
                 val bridge = hosted.part<Function<Array<String>, Array<String>>>("bridge", BRIDGE)
-                val lines = withContextLoader(hosted.loader) { bridge.apply(arrayOf(target.content, target.real.toString(), editorConfig.toString())) }
+                val lines = withContextLoader(hosted.loader) { bridge.apply(arrayOf(target.content, target.real.toString(), editorConfig.toString(), settings)) }
                 val findings =
                     lines.drop(1).map { line ->
                         val (row, column, rule, detail) = line.split('\t', limit = 4)
@@ -43,3 +45,4 @@ internal class KtlintAnalyzer(private val host: Host) : Analyzer {
 }
 
 private const val BRIDGE = "com.toasttab.entangler.bridge.ktlint.KtlintBridge"
+private const val LOADER_LIMIT = 2

@@ -1,6 +1,7 @@
 package com.toasttab.entangler
 
 import java.nio.file.Path
+import java.util.concurrent.TimeUnit
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 
@@ -30,7 +31,23 @@ internal class Settings(private val home: Home, environment: Map<String, String>
     val stopWaitMillis: Long = environment["ENTANGLER_STOP_WAIT_MS"]?.toLongOrNull() ?: 20_000
 
     /** How many compiler sessions each type-aware analyzer keeps alive, one per module classpath. */
-    val sessionLimit: Int = environment["ENTANGLER_SESSIONS"]?.toIntOrNull() ?: 3
+    val sessionLimit: Int = environment["ENTANGLER_SESSIONS"]?.toIntOrNull() ?: 12
+
+    /** How long a compiler session may go unused before it is closed. */
+    val sessionIdleMillis: Long = TimeUnit.MINUTES.toMillis(environment["ENTANGLER_SESSION_IDLE_MINUTES"]?.toLongOrNull() ?: 30)
+
+    /** How long a result stays on disk after it was last used. */
+    val resultTtlMillis: Long = TimeUnit.DAYS.toMillis(environment["ENTANGLER_RESULT_DAYS"]?.toLongOrNull() ?: 14)
+
+    /** How many analyses run at once. */
+    val threads: Int = environment["ENTANGLER_THREADS"]?.toIntOrNull() ?: (Runtime.getRuntime().availableProcessors() * 2 / 3).coerceIn(2, 12)
+
+    private val switches = Fresh<Path, String>(FRESH_MILLIS)
+
+    /** Makes the next read of every switch see what is on disk now. */
+    fun refresh() {
+        switches.clear()
+    }
 
     fun mode(): Mode =
         read(home.mode, Mode.entries) ?: Mode.ON
@@ -41,6 +58,8 @@ internal class Settings(private val home: Home, environment: Map<String, String>
     fun lintPath(): EnginePath =
         read(home.lintPath, EnginePath.entries) ?: EnginePath.BRIDGE
 
-    private fun <T : Enum<T>> read(file: Path, values: List<T>): T? =
-        file.takeIf { it.exists() }?.readText()?.trim()?.uppercase()?.let { name -> values.firstOrNull { it.name == name } }
+    private fun <T : Enum<T>> read(file: Path, values: List<T>): T? {
+        val name = switches.get(file) { if (it.exists()) it.readText().trim().uppercase() else "" }
+        return values.firstOrNull { it.name == name }
+    }
 }

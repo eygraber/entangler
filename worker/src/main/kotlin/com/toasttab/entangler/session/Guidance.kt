@@ -23,7 +23,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import kotlin.io.path.readText
@@ -52,7 +51,6 @@ internal class Guidance(
 
     /** The file most recently analyzed in each repository. Re-analyzing it at session start warms every analyzer that covers it. */
     private val lastAnalyzed = ConcurrentHashMap<Path, String>()
-    private val repoLane = Executors.newSingleThreadExecutor { Thread.ofPlatform().name("lane-repo-check").daemon(true).unstarted(it) }
 
     @Volatile
     var lastEventMillis: Long = System.currentTimeMillis()
@@ -225,7 +223,7 @@ internal class Guidance(
 
     private fun repoIntroduced(session: Session, worktree: Worktree, deadline: Long, record: Record): List<Finding> {
         val baseline = session.repoBaseline?.let { await(it, deadline) }
-        val now = await(CompletableFuture.supplyAsync({ repoChecks.run(worktree, UNOBSERVED) }, repoLane), deadline)
+        val now = await(repoChecks.start(worktree, URGENT, UNOBSERVED), deadline)
         if (now == null) {
             record.pending++
             return emptyList()
@@ -241,7 +239,7 @@ internal class Guidance(
             return
         }
         val worktree = event.cwd?.let(worktrees::at) ?: return
-        session.repoBaseline = CompletableFuture.supplyAsync({ runCatching { repoChecks.run(worktree, UNOBSERVED) }.getOrNull() }, repoLane)
+        session.repoBaseline = repoChecks.start(worktree, SPECULATIVE, UNOBSERVED)
         val relPath = lastAnalyzed[worktree.repo.main] ?: return
         val content = read(worktree.root.resolve(relPath)) ?: return
         scheduler.submit(Target(worktree, relPath, "$content\n// warm-up ${System.nanoTime()}\n"), SPECULATIVE)

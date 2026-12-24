@@ -9,7 +9,7 @@ import com.intellij.openapi.util.text.StringUtilRt
 import com.intellij.psi.PsiFileFactory
 import com.intellij.psi.impl.PsiFileFactoryImpl
 import com.intellij.testFramework.LightVirtualFile
-import com.toasttab.entangler.bridge.lint.Environments
+import com.toasttab.entangler.bridge.lint.Seat
 import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaPlatformInterface
 import org.jetbrains.kotlin.analysis.api.analyze
@@ -29,20 +29,18 @@ import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 
 /**
- * Lint's command-line entry point with one difference: the compiler environment for a classpath is built once, kept in
- * [environments] and reused by later runs, and the one Kotlin file under analysis comes from memory instead of the environment's
- * source index. Argument parsing, configuration, detectors, baseline and reporting are lint's own code.
+ * Lint's command-line entry point with one difference: the compiler environment for a classpath is built once, kept in its
+ * [seat] and reused by later runs, and the one Kotlin file under analysis comes from memory instead of the environment's source
+ * index. Argument parsing, configuration, detectors, baseline and reporting are lint's own code.
  *
  * It lives in lint's package because the client it extends is package-private.
  *
- * @param key names everything the environment was built from; runs with the same key share an environment
+ * @param seat where the environment for this run's classpath is kept; the caller holds it for the whole run
  * @param emptyDirectory an existing directory with nothing in it, used as the kept environment's only source root
  * @param file where the content under analysis is on disk, as the lint project lists it
  */
 class PooledMain(
-    private val environments: Environments,
-    private val key: String,
-    private val limit: Int,
+    private val seat: Seat,
     private val emptyDirectory: File,
     private val file: File,
     private val content: String,
@@ -80,7 +78,8 @@ class PooledMain(
             }
             return exit
         } catch (failure: Throwable) {
-            environments.drop(key)
+            seat.environment?.dispose()
+            seat.environment = null
             throw failure
         } finally {
             pin = null
@@ -95,7 +94,7 @@ class PooledMain(
                 super.initializeProjects(driver, knownProjects)
                 return
             }
-            val kept = environments.find(key)
+            val kept = seat.environment
             if (kept != null) {
                 uastEnvironment = kept
                 projects.forEach { it.ideaProject = kept.ideaProject }
@@ -116,7 +115,7 @@ class PooledMain(
                         project.setGeneratedSources(original.generated, emptyList())
                     }
                 }
-                environments.keep(key, checkNotNull(uastEnvironment), limit)
+                seat.environment = checkNotNull(uastEnvironment)
             }
             pooled = true
         }

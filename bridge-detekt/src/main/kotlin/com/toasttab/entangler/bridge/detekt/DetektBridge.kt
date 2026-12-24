@@ -32,26 +32,47 @@ import org.jetbrains.kotlin.diagnostics.DiagnosticUtils.getLineAndColumnRangeInP
 import org.jetbrains.kotlin.idea.KotlinFileType
 import org.jetbrains.kotlin.idea.KotlinLanguage
 import org.jetbrains.kotlin.psi.KtFile
+import java.net.URLClassLoader
 import java.nio.file.Path
 import java.util.function.Function
 
 /**
- * Runs detekt's analyzer on in-memory files inside analysis sessions that stay alive between requests.
+ * Runs detekt's analyzer on in-memory files inside analysis sessions that stay alive between requests. Calls may overlap: setups
+ * without type resolution serve several requests at once, and the caller sends one request at a time to a setup with it.
  *
- * A request names a setup: one configuration, base path and classpath. The first request for a setup loads the rules and builds the
- * compiler session; later ones add only their files on top. Rule execution, suppression, path filters and baseline matching are
+ * A request names a setup: one configuration, plugin set and classpath. The first request for a setup loads the rules and builds
+ * the compiler session; later ones add only their files on top. Rule execution, suppression, path filters and baseline matching are
  * detekt's own code.
  *
- * Request keys: `setup`, `limit`, `full`, `basePath`, `configs`, `buildUponDefaultConfig`, `classpath`, `friends`, `jvmTarget`,
- * `path`, `content`, `context` (pairs of path and content that the file may refer to) and `baseline`.
+ * Request keys: `setup`, `limit` (setups of this kind to keep), `full`, `basePath`, `configs`, `buildUponDefaultConfig`, `plugins`
+ * (rule jars), `pluginsName` (names their contents), `classpath`, `friends`, `jvmTarget`, `relPath`, `content`, `context` (pairs of
+ * relative path and content that the file may refer to) and `baseline`.
  * Reply keys: `issues` (rule, message, line, column, severity, suppressed), `errors` (line, column, message for each compiler error
  * in the file) and `phases` (microseconds by phase).
+ *
+ * A request with `command` set to `trim` closes the setups of one kind (`full`) unused for `idleMillis`, then the least recently
+ * used beyond `keep`. With `count` it reports how many setups of that kind are alive.
  */
 class DetektBridge : Function<Map<String, Any?>, Map<String, Any?>>, AutoCloseable {
-    private val setups = LinkedHashMap<String, Setup>(8, 0.75f, true)
+    private val slots = LinkedHashMap<String, Slot>(16, 0.75f, true)
+    private val pluginLoaders = HashMap<String, PluginLoader>()
 
-    @Synchronized
-    override fun apply(request: Map<String, Any?>): Map<String, Any?> {
+    override fun apply(request: Map<String, Any?>): Map<String, Any?> =
+        when (request["command"]) {
+            "trim" -> mapOf("closed" to trim(request["full"] == true, request["idleMillis"] as Long, request["keep"] as Int))
+            "count" -> mapOf("count" to synchronized(slots) { slots.values.count { it.full == (request["full"] == true) } })
+            else -> analyze(request)
+        }
+
+    override fun close() {
+        val all =
+            synchronized(slots) {
+                slots.values.toList().also { slots.clear() }
+            }
+        all.forEach(::dispose)
+    }
+
+    private fun analyze(request: Map<String, Any?>): Map<String, Any?> {
         val phases = LinkedHashMap<String, Long>()
         var mark = System.nanoTime()
 
@@ -60,50 +81,120 @@ class DetektBridge : Function<Map<String, Any?>, Map<String, Any?>>, AutoCloseab
             phases[name] = (now - mark) / 1_000
             mark = now
         }
-        val setup = setup(request)
-        phase("setup")
-        val target = setup.file(Path.of(request.text("path")), request.text("content"))
-        val context = request.pairs("context").map { (path, content) -> setup.file(Path.of(path), content) }
-        setup.join(listOf(target) + context)
-        phase("parse")
-        val errors = ArrayList<List<String>>()
-        val issues =
-            if (setup.full) {
-                analyze(target) {
-                    target.collectDiagnostics(KaDiagnosticCheckerFilter.ONLY_COMMON_CHECKERS).filter { it.severity == KaSeverity.ERROR }.forEach { diagnostic ->
-                        val start = getLineAndColumnRangeInPsiFile(diagnostic.psi.containingFile, diagnostic.psi.textRange).start
-                        errors += listOf(start.line.toString(), start.column.toString(), diagnostic.defaultMessage)
+        val slot = acquire(request)
+        try {
+            val setup = slot.setup { create(request) }
+            phase("setup")
+            val target = setup.file(request.text("relPath"), request.text("content"))
+            val context = request.pairs("context").map { (relPath, content) -> setup.file(relPath, content) }
+            setup.join(listOf(target) + context)
+            phase("parse")
+            val errors = ArrayList<List<String>>()
+            val issues =
+                if (setup.full) {
+                    analyze(target) {
+                        target.collectDiagnostics(KaDiagnosticCheckerFilter.ONLY_COMMON_CHECKERS).filter { it.severity == KaSeverity.ERROR && it.factoryName !in ONE_FILE_ERRORS }.forEach { diagnostic ->
+                            val start = getLineAndColumnRangeInPsiFile(diagnostic.psi.containingFile, diagnostic.psi.textRange).start
+                            errors += listOf(start.line.toString(), start.column.toString(), diagnostic.defaultMessage)
+                        }
+                        phase("resolve")
+                        setup.run(target)
                     }
-                    phase("resolve")
+                } else {
                     setup.run(target)
                 }
-            } else {
-                setup.run(target)
+            phase("rules")
+            val kept = request["baseline"]?.let { BaselineResultMapping().filterByBaseline(Path.of(it.toString()), issues) } ?: issues
+            phase("baseline")
+            return mapOf("issues" to kept.map(::describe), "errors" to errors, "phases" to phases)
+        } catch (failure: Throwable) {
+            synchronized(slots) {
+                slot.broken = true
+                slots.remove(slot.key, slot)
             }
-        phase("rules")
-        val kept = request["baseline"]?.let { BaselineResultMapping().filterByBaseline(Path.of(it.toString()), issues) } ?: issues
-        phase("baseline")
-        return mapOf("issues" to kept.map(::describe), "errors" to errors, "phases" to phases)
-    }
-
-    @Synchronized
-    override fun close() {
-        setups.values.forEach(Setup::close)
-        setups.clear()
-    }
-
-    private fun setup(request: Map<String, Any?>): Setup {
-        val key = request.text("setup")
-        setups[key]?.let { return it }
-        val created = Setup(request)
-        setups[key] = created
-        val limit = (request["limit"] as? Int) ?: DEFAULT_LIMIT
-        while (setups.size > limit) {
-            val eldest = setups.entries.first()
-            setups.remove(eldest.key)
-            eldest.value.close()
+            throw failure
+        } finally {
+            release(slot, (request["limit"] as? Int) ?: DEFAULT_LIMIT)
         }
-        return created
+    }
+
+    private fun acquire(request: Map<String, Any?>): Slot =
+        synchronized(slots) {
+            val key = request.text("setup")
+            val slot = slots.getOrPut(key) { Slot(key, request["full"] == true) }
+            slot.users++
+            slot.usedAt = System.nanoTime()
+            slot
+        }
+
+    private fun release(slot: Slot, limit: Int) {
+        val closing =
+            synchronized(slots) {
+                slot.users--
+                val excess = slots.values.count { it.full == slot.full } - limit
+                val evicted = slots.values.filter { it.full == slot.full && it.users == 0 }.take(excess.coerceAtLeast(0))
+                evicted.forEach { slots.remove(it.key) }
+                if (slot.broken && slot.users == 0) evicted + slot else evicted
+            }
+        closing.forEach(::dispose)
+    }
+
+    private fun trim(full: Boolean, idleMillis: Long, keep: Int): Int {
+        val closing =
+            synchronized(slots) {
+                val now = System.nanoTime()
+                val idle = slots.values.filter { it.full == full && it.users == 0 }
+                val expired = idle.filter { now - it.usedAt > idleMillis * 1_000_000 }
+                val excess = slots.values.count { it.full == full } - expired.size - keep
+                val chosen = expired + (idle - expired.toSet()).take(excess.coerceAtLeast(0))
+                chosen.forEach { slots.remove(it.key) }
+                chosen
+            }
+        closing.forEach(::dispose)
+        return closing.size
+    }
+
+    private fun create(request: Map<String, Any?>): Setup {
+        val plugins = plugins(request)
+        try {
+            return Setup(request, plugins)
+        } catch (failure: Throwable) {
+            forget(plugins)
+            throw failure
+        }
+    }
+
+    private fun plugins(request: Map<String, Any?>): PluginLoader? {
+        val jars = request.texts("plugins")
+        if (jars.isEmpty()) {
+            return null
+        }
+        return synchronized(slots) {
+            pluginLoaders.getOrPut(request.text("pluginsName")) {
+                PluginLoader(request.text("pluginsName"), URLClassLoader(jars.map { Path.of(it).toUri().toURL() }.toTypedArray(), javaClass.classLoader))
+            }.also { it.users++ }
+        }
+    }
+
+    private fun dispose(slot: Slot) {
+        val setup = slot.take() ?: return
+        try {
+            setup.close()
+        } finally {
+            forget(setup.plugins)
+        }
+    }
+
+    private fun forget(plugins: PluginLoader?) {
+        if (plugins == null) {
+            return
+        }
+        synchronized(slots) {
+            if (--plugins.users == 0) {
+                pluginLoaders.remove(plugins.name, plugins)
+                plugins.loader.close()
+            }
+        }
     }
 
     private fun describe(issue: Issue): List<String> =
@@ -117,8 +208,30 @@ class DetektBridge : Function<Map<String, Any?>, Map<String, Any?>>, AutoCloseab
         )
 }
 
-private class Setup(request: Map<String, Any?>) : AutoCloseable {
+/** Rule jars loaded once and shared by every setup that names the same contents. [users] is guarded by the bridge's slot lock. */
+private class PluginLoader(val name: String, val loader: URLClassLoader) {
+    var users = 0
+}
+
+/** Where one setup lives. [users], [usedAt] and [broken] are guarded by the bridge's slot lock, the setup itself by this slot. */
+private class Slot(val key: String, val full: Boolean) {
+    var users = 0
+    var usedAt = 0L
+    var broken = false
+    private var setup: Setup? = null
+
+    @Synchronized
+    fun setup(create: () -> Setup): Setup =
+        setup ?: create().also { setup = it }
+
+    @Synchronized
+    fun take(): Setup? =
+        setup.also { setup = null }
+}
+
+private class Setup(request: Map<String, Any?>, val plugins: PluginLoader?) : AutoCloseable {
     val full = request["full"] == true
+    private val base = Path.of(request.text("basePath"))
     private val mode = if (full) AnalysisMode.Full else AnalysisMode.Light
     private val settings: ProcessingSettings
     private val rules: List<RuleDescriptor>
@@ -126,6 +239,7 @@ private class Setup(request: Map<String, Any?>) : AutoCloseable {
 
     init {
         val friends = request.texts("friends")
+        val ruleLoader = plugins?.loader
         val spec =
             ProcessingSpec {
                 logging {
@@ -133,12 +247,17 @@ private class Setup(request: Map<String, Any?>) : AutoCloseable {
                     errorChannel = Discard
                 }
                 project {
-                    basePath = Path.of(request.text("basePath"))
+                    basePath = base
                     analysisMode = mode
                 }
                 config {
                     useDefaultConfig = request["buildUponDefaultConfig"] == true
                     configPaths = request.texts("configs").map(Path::of)
+                }
+                extensions {
+                    if (ruleLoader != null) {
+                        fromClassloader { ruleLoader }
+                    }
                 }
                 compiler {
                     jvmTarget = request.text("jvmTarget")
@@ -159,8 +278,9 @@ private class Setup(request: Map<String, Any?>) : AutoCloseable {
         }
     }
 
-    fun file(path: Path, content: String): KtFile {
-        val virtualFile = PathedFile(path, StringUtilRt.convertLineSeparators(content))
+    /** An in-memory file at [relPath] under the base path the setup was created with. */
+    fun file(relPath: String, content: String): KtFile {
+        val virtualFile = PathedFile(base.resolve(relPath), StringUtilRt.convertLineSeparators(content))
         val factory = PsiFileFactory.getInstance(module.project) as PsiFileFactoryImpl
         return factory.trySetupPsiForFile(virtualFile, KotlinLanguage.INSTANCE, true, false) as KtFile
     }
@@ -214,3 +334,6 @@ private val ENVIRONMENT =
     ProcessingSettings::class.java.getDeclaredField("environmentAware").apply { isAccessible = true }
 
 private const val DEFAULT_LIMIT = 4
+
+/** Compiler errors caused by seeing one file beside its module's compiled classes, which say nothing about the file. */
+private val ONE_FILE_ERRORS = setOf("SEALED_INHERITOR_IN_DIFFERENT_MODULE")

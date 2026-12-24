@@ -1,5 +1,6 @@
 package com.toasttab.entangler.engine
 
+import com.toasttab.entangler.Disk
 import com.toasttab.entangler.Home
 import com.toasttab.entangler.Settings
 import com.toasttab.entangler.workspace.ModuleClasspath
@@ -14,6 +15,7 @@ internal class Host(
     val models: ModuleModels,
     val baselines: Baselines,
     val shadows: Shadows,
+    val disk: Disk,
     val report: (String) -> Unit,
 ) {
     /** The module that owns the target and the classpath its source set compiles against, or the reason there is none. */
