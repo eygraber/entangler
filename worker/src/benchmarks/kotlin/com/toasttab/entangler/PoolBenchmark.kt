@@ -7,7 +7,7 @@ import org.openjdk.jmh.annotations.Scope
 import org.openjdk.jmh.annotations.State
 import java.util.concurrent.CompletableFuture
 
-private const val THREADS = 12
+private const val THREADS = 24
 
 /** What the pool adds to a job: handing it to a thread and getting the answer back. */
 @State(Scope.Benchmark)

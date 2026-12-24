@@ -3,15 +3,18 @@ package com.toasttab.entangler.engine
 import com.toasttab.entangler.workspace.Worktree
 import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The repository's own whole-repo checks, called in process from the distribution a worktree has built. They look at the whole
  * tree, so they run per worktree, not per file. Each check is its own job on [pool], so checks and worktrees run side by side.
+ * The checks that took longest last time are queued first, because a run ends when its slowest check does.
  */
 internal class RepoChecks(private val host: Host, private val pool: Pool) {
     private class Checked(val findings: List<Finding>, val failure: String?)
 
     private val loaders = Loaders(LOADER_LIMIT, host.disk)
+    private val lastMicros = ConcurrentHashMap<String, Long>()
 
     /**
      * Starts every check. The result is null when the profile declares no repo checks, no worktree has built them, or they could
@@ -30,14 +33,12 @@ internal class RepoChecks(private val host: Host, private val pool: Pool) {
             val checks = (companion.javaClass.methods.first { it.name.startsWith("getCHECKS") }.invoke(companion) as List<*>).filterNotNull()
             val contextClass = loader.loadClass(profile.contextClass)
             val context = contextClass.getConstructor(Path::class.java).newInstance(worktree.root)
-            val runs =
-                checks.map { check ->
-                    val done = CompletableFuture<Checked>()
-                    pool.submit(priority, null) { done.complete(run(loader, check, contextClass, context, worktree.root, observe)) }
-                    done
-                }
-            return CompletableFuture.allOf(*runs.toTypedArray()).thenApply {
-                val all = runs.map { it.join() }
+            val runs = checks.associateWith { CompletableFuture<Checked>() }
+            runs.entries.sortedByDescending { (check, _) -> lastMicros[check.javaClass.name] ?: Long.MAX_VALUE }.forEach { (check, done) ->
+                pool.submit(priority, null) { done.complete(run(loader, check, contextClass, context, worktree.root, observe)) }
+            }
+            return CompletableFuture.allOf(*runs.values.toTypedArray()).thenApply {
+                val all = runs.values.map { it.join() }
                 val failures = all.mapNotNull { it.failure }
                 Analysis(Outcome.OK, all.flatMap { it.findings }, failures.takeIf { it.isNotEmpty() }?.joinToString("; "), (System.nanoTime() - started) / 1_000, false)
             }
@@ -60,7 +61,9 @@ internal class RepoChecks(private val host: Host, private val pool: Pool) {
         } catch (failure: Throwable) {
             return Checked(emptyList(), "$name: ${(failure as? ReflectiveOperationException)?.cause ?: failure}")
         } finally {
-            observe(name, (System.nanoTime() - started) / 1_000)
+            val micros = (System.nanoTime() - started) / 1_000
+            lastMicros[check.javaClass.name] = micros
+            observe(name, micros)
         }
     }
 }
