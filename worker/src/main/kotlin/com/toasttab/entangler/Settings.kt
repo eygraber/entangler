@@ -30,6 +30,9 @@ internal class Settings(private val home: Home, environment: Map<String, String>
     val editWaitMillis: Long = environment["ENTANGLER_EDIT_WAIT_MS"]?.toLongOrNull() ?: 400
     val stopWaitMillis: Long = environment["ENTANGLER_STOP_WAIT_MS"]?.toLongOrNull() ?: 20_000
 
+    /** How long an answer in place of Gradle tasks waits for the analyzers before the tasks are let run instead. */
+    val taskWaitMillis: Long = environment["ENTANGLER_TASK_WAIT_MS"]?.toLongOrNull() ?: 15_000
+
     /** How many compiler sessions each type-aware analyzer keeps alive, one per module classpath. */
     val sessionLimit: Int = environment["ENTANGLER_SESSIONS"]?.toIntOrNull() ?: 12
 

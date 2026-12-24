@@ -12,10 +12,22 @@ import java.util.concurrent.TimeUnit
 /**
  * What git reports about a worktree: its commit and the files that differ from it.
  *
+ * @property commit the commit the worktree is at, or null when git names none
  * @property fingerprint changes whenever the commit, the index, or the size or modification time of a differing file does
  * @property present the differing files that exist, relative to the worktree
  */
-internal class TreeState(val fingerprint: String, val present: List<String>)
+internal class TreeState(val commit: String?, val fingerprint: String, val present: List<String>)
+
+/** A commit made in a worktree and the files it changed that it did not delete. */
+internal class Commit(val id: String, val files: List<String>)
+
+/**
+ * What a branch changes.
+ *
+ * @property base the commit at which the branch left the default branch of `origin`
+ * @property files the files that differ from [base] and exist, committed or not, relative to the worktree
+ */
+internal class BranchChanges(val base: String, val files: List<String>)
 
 /**
  * Asks git for whole untracked directories, which it answers from its untracked cache, then lists the files inside those few.
@@ -29,6 +41,7 @@ internal fun readTreeState(root: Path): TreeState? {
     val digest = MessageDigest.getInstance("SHA-256")
     val present = mutableListOf<String>()
     val directories = mutableListOf<String>()
+    var commit: String? = null
     var index = 0
     while (index < records.size) {
         val record = records[index++]
@@ -36,6 +49,7 @@ internal fun readTreeState(root: Path): TreeState? {
         if (fieldsBeforePath == null) {
             if (record.startsWith(COMMIT_HEADER)) {
                 digest.add(record)
+                commit = record.removePrefix(COMMIT_HEADER).takeIf(COMMIT_ID::matches)
             }
             continue
         }
@@ -61,11 +75,42 @@ internal fun readTreeState(root: Path): TreeState? {
             present += path
         }
     }
-    return TreeState(HexFormat.of().formatHex(digest.digest()), present)
+    return TreeState(commit, HexFormat.of().formatHex(digest.digest()), present)
 }
 
-/** The content each of [paths] has at the worktree's commit, from one git process. Paths the commit does not have are left out. */
-internal fun readCommitted(root: Path, paths: List<String>): Map<String, String> {
+/** The commit the worktree at [root] is at, or null when git names none. */
+internal fun readHead(root: Path): String? =
+    git(root, listOf("rev-parse", "--verify", "--quiet", "HEAD"))?.trim()?.takeIf(COMMIT_ID::matches)
+
+/**
+ * The commits made in the worktree at [root] since it was at [since], oldest first, read from the record git keeps of where HEAD
+ * has been. A checkout, pull, rebase or reset in between moves HEAD without being a commit made here, so it adds nothing.
+ *
+ * @return nothing when that record no longer reaches back to [since]
+ */
+internal fun readCommitsSince(root: Path, since: String): List<Commit> {
+    val moves = git(root, listOf("reflog", "show", "-n", REFLOG_LIMIT.toString(), "--format=%H %gs", "HEAD"))?.lines().orEmpty().filter(String::isNotEmpty)
+    val after = moves.takeWhile { !it.startsWith(since) }
+    if (after.size == moves.size) {
+        return emptyList()
+    }
+    return after.filter { move -> COMMIT_MOVES.any(move.substringAfter(' ')::startsWith) }.reversed().map { move ->
+        val id = move.substringBefore(' ')
+        val files = git(root, listOf("diff-tree", "--no-commit-id", "--name-only", "--no-renames", "--diff-filter=d", "-r", "-z", id))
+        Commit(id, files.orEmpty().split(NUL).filter(String::isNotEmpty))
+    }
+}
+
+/** @return null when git cannot say where the branch at [root] left the default branch of `origin` */
+internal fun readBranchChanges(root: Path, tree: TreeState): BranchChanges? {
+    val upstream = git(root, listOf("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"))?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    val base = git(root, listOf("merge-base", "HEAD", upstream))?.trim()?.takeIf(COMMIT_ID::matches) ?: return null
+    val committed = git(root, listOf("diff", "--name-only", "--no-renames", "--diff-filter=d", "-z", base, "HEAD")) ?: return null
+    return BranchChanges(base, (committed.split(NUL).filter(String::isNotEmpty) + tree.present).distinct())
+}
+
+/** The content each of [paths] has at [revision], from one git process. Paths that revision does not have are left out. */
+internal fun readCommitted(root: Path, revision: String, paths: List<String>): Map<String, String> {
     if (paths.isEmpty()) {
         return emptyMap()
     }
@@ -73,7 +118,7 @@ internal fun readCommitted(root: Path, paths: List<String>): Map<String, String>
         val process = ProcessBuilder("git", "-C", root.toString(), "--no-optional-locks", "cat-file", "--batch").redirectError(ProcessBuilder.Redirect.DISCARD).start()
         Thread.ofVirtual().start {
             try {
-                process.outputStream.use { requests -> paths.forEach { requests.write("HEAD:$it\n".toByteArray()) } }
+                process.outputStream.use { requests -> paths.forEach { requests.write("$revision:$it\n".toByteArray()) } }
             } catch (_: IOException) {
             }
         }
@@ -129,6 +174,9 @@ private const val UNTRACKED_LIMIT = 5_000
 private const val RENAMED = '2'
 private const val UNTRACKED = '?'
 private const val COMMIT_HEADER = "# branch.oid "
+private const val REFLOG_LIMIT = 40
+private val COMMIT_ID = Regex("[a-f0-9]{40,64}")
+private val COMMIT_MOVES = listOf("commit", "cherry-pick")
 
 /** In `git status --porcelain=v2`, how many space-separated fields come before the path, by the entry's first character. */
 private val FIELDS_BEFORE_PATH = mapOf('1' to 8, RENAMED to 9, 'u' to 10, UNTRACKED to 1)

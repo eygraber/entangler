@@ -13,10 +13,14 @@ import com.toasttab.entangler.engine.Target
 import com.toasttab.entangler.engine.URGENT
 import com.toasttab.entangler.harness.HookEvent
 import com.toasttab.entangler.harness.Replies
+import com.toasttab.entangler.workspace.TaskProfile
 import com.toasttab.entangler.workspace.TreeState
 import com.toasttab.entangler.workspace.Worktree
 import com.toasttab.entangler.workspace.Worktrees
+import com.toasttab.entangler.workspace.readBranchChanges
+import com.toasttab.entangler.workspace.readCommitsSince
 import com.toasttab.entangler.workspace.readCommitted
+import com.toasttab.entangler.workspace.readHead
 import com.toasttab.entangler.workspace.readTreeState
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.addJsonObject
@@ -27,6 +31,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import kotlin.concurrent.withLock
@@ -37,6 +42,11 @@ import kotlin.io.path.readText
  *
  * Analysis starts as early as the content is known: on read, and before an edit runs. A reply carries only findings the session's
  * own changes introduced and that it has not been told about. Whatever is not ready when a reply is due goes out with a later one.
+ *
+ * A session works in every checkout it edits a file in or names in a shell command, not only the one it was started in. After a
+ * shell command each checkout it concerns is looked at for files the command changed or committed, off the event's thread.
+ *
+ * @param launcher the command that formats files, which an answer to a formatting task names
  */
 internal class Guidance(
     private val worktrees: Worktrees,
@@ -46,6 +56,7 @@ internal class Guidance(
     private val log: EventLog,
     private val settings: Settings,
     private val metrics: Metrics,
+    private val launcher: Path,
 ) {
     private class Record {
         val analyses = mutableListOf<JsonObject>()
@@ -54,7 +65,17 @@ internal class Guidance(
         var withheld = 0
         var unresolved = -1
         var resolved = -1
+        var tasks: JsonObject? = null
     }
+
+    /**
+     * What the analyzers say about a branch, to stand in for Gradle tasks.
+     *
+     * @property findings what the branch introduces, by file, or null when the analyzers cannot stand in, for the reason [why] gives
+     */
+    private class Review(val why: String, val files: List<String>, val findings: List<Pair<String, Finding>>?)
+
+    private val background = Executors.newVirtualThreadPerTaskExecutor()
 
     /** The file most recently analyzed in each repository. Re-analyzing it at session start warms every analyzer that covers it. */
     private val lastAnalyzed = ConcurrentHashMap<Path, String>()
@@ -75,17 +96,37 @@ internal class Guidance(
             val record = Record()
             val fresh = mutableListOf<Pair<FileState, Finding>>()
             var blocked: String? = null
-            startSession(session, event)
+            var denied: String? = null
+            val concerned = enter(session, event)
             when (event.name) {
-                "PreToolUse" -> before(session, event)
-                "PostToolUse" -> fresh += after(session, event, record)
-                "UserPromptSubmit" -> fresh += gather(session, 0, record)
+                "PreToolUse" -> {
+                    before(session, event)
+                    if (event.command != null) {
+                        val deadline = System.nanoTime() + settings.editWaitMillis * 1_000_000
+                        fold(session, deadline)
+                        val found = gather(session, ((deadline - System.nanoTime()) / 1_000_000).coerceAtLeast(0), record)
+                        val answer = answer(event, concerned, record)
+                        denied = answer?.first
+                        fresh += found.filterNot { (state, finding) -> (state.relPath to finding) in answer?.second.orEmpty() }
+                    }
+                }
+                "PostToolUse" -> {
+                    fold(session, 0)
+                    fresh += after(session, event, record)
+                    if (event.command != null) {
+                        concerned.forEach { look(session, it) }
+                    }
+                }
+                "UserPromptSubmit" -> {
+                    fold(session, 0)
+                    fresh += gather(session, 0, record)
+                }
                 "Stop" -> blocked = stop(session, event, record)
             }
             if (event.name == "PostToolUse" && event.editsFiles && (record.analyses.isNotEmpty() || record.pending > 0)) {
                 metrics.record(if (record.late.isEmpty()) "edit replies|complete" else "edit replies|late|${record.late.joinToString("+")}", 1)
             }
-            val told = mode == Mode.ON && (fresh.isNotEmpty() || blocked != null)
+            val told = mode == Mode.ON && (fresh.isNotEmpty() || blocked != null || denied != null)
             log.append(entry(event, mode, started, record, fresh, blocked != null))
             if (told) {
                 fresh.groupingBy { it.second.analyzer }.eachCount().forEach { (analyzer, count) -> metrics.record("findings told|$analyzer", count.toLong()) }
@@ -93,6 +134,7 @@ internal class Guidance(
             return when {
                 !told -> Replies.NONE
                 blocked != null -> Replies.block(blocked)
+                denied != null -> Replies.deny(if (fresh.isEmpty()) denied else "$denied\n${render(EDIT_HEADER, fresh)}")
                 else -> Replies.context(event.name, render(EDIT_HEADER, fresh))
             }
         }
@@ -130,8 +172,15 @@ internal class Guidance(
     }
 
     private fun stop(session: Session, event: HookEvent, record: Record): String? {
-        val worktree = event.cwd?.let(worktrees::at)
-        val tree = worktree?.let { discover(session, it) }
+        val asked = System.nanoTime()
+        val looks = session.checkouts.values.map { checkout -> checkout to CompletableFuture.supplyAsync({ survey(checkout.worktree, checkout.commit) }, background) }
+        val trees =
+            looks.associate { (checkout, look) ->
+                checkout.survey = null
+                adopt(session, checkout, look.join())
+                checkout to look.join().tree
+            }
+        metrics.record("tree state at stop µs", (System.nanoTime() - asked) / 1_000)
         val edited = session.files.values.filter { it.edited }
         for (state in edited) {
             val disk = read(state.worktree.root.resolve(state.relPath))
@@ -142,7 +191,8 @@ internal class Guidance(
             }
         }
         val deadline = System.nanoTime() + settings.stopWaitMillis * 1_000_000
-        val repo = if (edited.isNotEmpty() && worktree != null) repoIntroduced(session, worktree, tree, deadline, record) else emptyList()
+        val changed = edited.mapTo(mutableSetOf()) { it.worktree.root }
+        val repo = session.checkouts.values.filter { it.worktree.root in changed }.flatMap { repoIntroduced(session, it, trees[it], deadline, record) }
         gather(session, settings.stopWaitMillis, record)
         val byState = edited.associateWith(::unresolved)
         val unresolved = byState.flatMap { (state, findings) -> findings.map { state to it } }
@@ -233,10 +283,10 @@ internal class Guidance(
         return await(gate, deadline)?.let { it.outcome == Outcome.OK }
     }
 
-    private fun repoIntroduced(session: Session, worktree: Worktree, tree: TreeState?, deadline: Long, record: Record): List<Finding> {
-        val baseline = session.repoBaseline?.let { await(it, deadline) }
+    private fun repoIntroduced(session: Session, checkout: Checkout, tree: TreeState?, deadline: Long, record: Record): List<Finding> {
+        val baseline = checkout.repoBaseline?.let { await(it, deadline) }
         val asked = System.nanoTime()
-        val now = await(repoChecks.current(worktree, URGENT, tree), deadline)
+        val now = await(repoChecks.current(checkout.worktree, URGENT, tree), deadline)
         if (now == null) {
             record.pending++
             return emptyList()
@@ -247,42 +297,208 @@ internal class Guidance(
         return now.findings.filter { "${it.rule}|${it.message}" !in known }.onEach { session.repoDelivered += "${it.rule}|${it.message}" }
     }
 
-    /** On a session's first event: record what the repository checks say before it changes anything, and warm the analyzers. */
-    private fun startSession(session: Session, event: HookEvent) {
-        if (session.repoBaseline != null) {
-            return
+    /**
+     * The checkouts [event] concerns: the ones its shell command names, or else the one the session runs in. On first sight of a
+     * checkout, what the repository checks say is recorded before the session changes anything, and the analyzers are warmed.
+     */
+    private fun enter(session: Session, event: HookEvent): List<Checkout> {
+        val named = event.command?.let(worktrees::named).orEmpty()
+        return named.ifEmpty { listOfNotNull(event.cwd?.let(worktrees::at)) }.map { checkout(session, it) }
+    }
+
+    private fun checkout(session: Session, worktree: Worktree): Checkout =
+        session.checkouts.getOrPut(worktree.root) {
+            Checkout(worktree).also {
+                it.commit = readHead(worktree.root)
+                it.repoBaseline = repoChecks.current(worktree, SPECULATIVE, null)
+                warm(worktree)
+            }
         }
-        val worktree = event.cwd?.let(worktrees::at) ?: return
-        session.repoBaseline = repoChecks.current(worktree, SPECULATIVE, null)
+
+    private fun warm(worktree: Worktree) {
         val relPath = lastAnalyzed[worktree.repo.main] ?: return
         val content = read(worktree.root.resolve(relPath)) ?: return
         scheduler.submit(Target(worktree, relPath, "$content\n// warm-up ${System.nanoTime()}\n"), SPECULATIVE)
     }
 
-    /** Adds source files that changed without an edit tool call, such as through a shell command. */
-    private fun discover(session: Session, worktree: Worktree): TreeState? {
+    /** Looks at [checkout] for files a shell command changed, off the event's thread, and folds what it finds once the session is free. */
+    private fun look(session: Session, checkout: Checkout) {
+        val since = checkout.commit
         val asked = System.nanoTime()
-        val tree = readTreeState(worktree.root) ?: return null
-        metrics.record("tree state at stop µs", (System.nanoTime() - asked) / 1_000)
-        val states =
-            tree.present.asSequence()
-                .filter { path -> SOURCE_SUFFIXES.any(path::endsWith) }
-                .take(MAX_DISCOVERED)
-                .mapNotNull { state(session, worktree.root.resolve(it)) }
-                .toList()
-        states.filterNot { it.baselineKnown }.groupBy { it.worktree.root }.forEach { (root, unknown) ->
-            val committed = readCommitted(root, unknown.map { it.relPath })
-            unknown.forEach { establishBaseline(it, committed[it.relPath]) }
-        }
-        states.forEach { it.edited = true }
-        return tree
+        val look =
+            CompletableFuture.supplyAsync(
+                {
+                    survey(checkout.worktree, since).also { metrics.record("tree state after a shell command µs", (System.nanoTime() - asked) / 1_000) }
+                },
+                background,
+            )
+        checkout.survey = look
+        look.thenRunAsync({ session.turn.withLock { fold(session, checkout, look) } }, background)
     }
+
+    /** Folds every look that is finished by [deadline], or finished already when [deadline] is 0. */
+    private fun fold(session: Session, deadline: Long) {
+        for (checkout in session.checkouts.values) {
+            val look = checkout.survey ?: continue
+            val remaining = deadline - System.nanoTime()
+            val finished =
+                look.isDone ||
+                    (remaining > 0 && runCatching { look.get(remaining, TimeUnit.NANOSECONDS) }.isSuccess)
+            if (finished) {
+                fold(session, checkout, look)
+            }
+        }
+    }
+
+    private fun fold(session: Session, checkout: Checkout, look: CompletableFuture<Survey>) {
+        if (checkout.survey === look) {
+            checkout.survey = null
+            adopt(session, checkout, look.join())
+        }
+    }
+
+    /**
+     * What a shell command may have changed in [worktree]: the source files that differ from its commit, and the ones changed by
+     * commits made here since it was at [since]. Reads git and touches no session, so it can run on any thread.
+     */
+    private fun survey(worktree: Worktree, since: String?): Survey =
+        runCatching {
+            val root = worktree.root
+            val tree = readTreeState(root) ?: return Survey(null, emptyMap())
+            val changed = linkedMapOf<String, String?>()
+            if (since != null && tree.commit != null && tree.commit != since) {
+                for (commit in readCommitsSince(root, since)) {
+                    val sources = commit.files.filter { source(it) && it !in changed }.take(MAX_DISCOVERED - changed.size)
+                    val before = readCommitted(root, "${commit.id}^", sources)
+                    sources.forEach { changed[it] = before[it] }
+                }
+            }
+            val uncommitted = tree.present.filter { source(it) && it !in changed }.take(MAX_DISCOVERED - changed.size)
+            val committed = readCommitted(root, "HEAD", uncommitted)
+            uncommitted.forEach { changed[it] = committed[it] }
+            Survey(tree, changed)
+        }.getOrElse { Survey(null, emptyMap()) }
+
+    /** Makes the files [survey] found the session's own: what each had before is its baseline, and what it has now is analyzed. */
+    private fun adopt(session: Session, checkout: Checkout, survey: Survey) {
+        val tree = survey.tree ?: return
+        checkout.commit = tree.commit ?: checkout.commit
+        for ((relPath, before) in survey.changed) {
+            val file = checkout.worktree.root.resolve(relPath)
+            val state = state(session, file) ?: continue
+            establishBaseline(state, before)
+            state.edited = true
+            val disk = read(file)
+            if (disk == null) {
+                state.current = null
+            } else {
+                submit(state, disk)
+            }
+        }
+    }
+
+    /**
+     * Stands in for the Gradle tasks in a shell command that would repeat the analyzers on what the branch changes.
+     *
+     * @return what to tell the agent in place of running the command and the findings that names, or null to let it run
+     */
+    private fun answer(event: HookEvent, concerned: List<Checkout>, record: Record): Pair<String, List<Pair<String, Finding>>>? {
+        val asked = gradleTasks(event.command.orEmpty())
+        val checkout = concerned.singleOrNull() ?: return null
+        val covered = checkout.worktree.profile.tasks.filter { task -> asked.any(task.names::contains) }
+        if (covered.isEmpty()) {
+            return null
+        }
+        val names = asked.filter { name -> covered.any { name in it.names } }.distinct()
+        val review = review(checkout.worktree, covered)
+        val request = "${names.sorted()}|${review.files.sorted()}|${review.findings?.size}"
+        val insisted = review.findings != null && checkout.answered == request
+        checkout.answered = if (review.findings == null || insisted) null else request
+        val why = if (insisted) "asked again" else review.why
+        record.tasks =
+            buildJsonObject {
+                put("asked", names.joinToString(" "))
+                put("answered", review.findings != null && !insisted)
+                put("why", why)
+                put("files", review.files.size)
+                put("findings", review.findings?.size ?: 0)
+            }
+        metrics.record("gradle tasks|${if (review.findings != null && !insisted) "answered" else "let run, $why"}", 1)
+        return review.findings?.takeUnless { insisted }?.let { stoodIn(checkout.worktree, names, covered, review.files, it) to it }
+    }
+
+    private fun review(worktree: Worktree, covered: List<TaskProfile>): Review {
+        val root = worktree.root
+        val tree = readTreeState(root) ?: return Review("git could not report on the checkout", emptyList(), null)
+        val changes = readBranchChanges(root, tree) ?: return Review("the branch has no base to compare with", emptyList(), null)
+        val alsoRead = changes.files.firstOrNull { file -> covered.any { it.alsoReads.covers(file) } }
+        if (alsoRead != null) {
+            return Review("the branch changes $alsoRead", emptyList(), null)
+        }
+        val sources = changes.files.filter { source(it) && worktrees.find(root.resolve(it)) != null }
+        if (sources.size > MAX_REVIEWED) {
+            return Review("the branch changes ${sources.size} source files", sources, null)
+        }
+        val before = readCommitted(root, changes.base, sources)
+        val runs =
+            sources.mapNotNull { relPath ->
+                read(root.resolve(relPath))?.let { content ->
+                    val now = Target(worktree, relPath, content)
+                    val then = before[relPath]?.let { scheduler.submit(Target(worktree, relPath, it), URGENT) }
+                    Triple(relPath, Snapshot(content, now.hash, scheduler.submit(now, URGENT)), then)
+                }
+            }
+        val deadline = System.nanoTime() + settings.taskWaitMillis * 1_000_000
+        val findings = mutableListOf<Pair<String, Finding>>()
+        for ((relPath, now, then) in runs) {
+            for (analyzer in covered.flatMap { it.analyzers }.distinct()) {
+                val analysis = await(now.analyses[analyzer] ?: continue, deadline) ?: return Review("$analyzer did not finish in time", sources, null)
+                if (analysis.outcome != Outcome.OK || trusted(now, analyzer, deadline) != true) {
+                    return Review("$analyzer could not check $relPath", sources, null)
+                }
+                val baseline = then?.get(analyzer)?.let { await(it, deadline) ?: return Review("$analyzer did not finish in time", sources, null) }
+                val known = baseline?.takeIf { it.outcome == Outcome.OK }?.findings.orEmpty()
+                findings += introduced(analysis.findings, now.content, known, before[relPath]).map { relPath to it }
+            }
+        }
+        return Review("", sources, findings)
+    }
+
+    private fun stoodIn(worktree: Worktree, names: List<String>, covered: List<TaskProfile>, files: List<String>, findings: List<Pair<String, Finding>>): String =
+        buildString {
+            val analyzers = covered.flatMap { it.analyzers }.distinct().joinToString(", ") { ANALYZER_NAMES[it] ?: it }
+            val tasks = names.joinToString(", ")
+            append("entangler ran $analyzers in place of $tasks: the same analyzers, rules and configuration, on the source files this branch changes (${files.size}).\n")
+            if (findings.isEmpty()) {
+                append("The branch introduces no problems.\n")
+            } else {
+                append("The branch introduces these problems:\n")
+                findings.take(MAX_FINDINGS).groupBy({ it.first }, { it.second }).forEach { (path, list) ->
+                    append(path).append('\n')
+                    list.forEach { append("  ${it.line}:${it.column} ${it.analyzer} ${it.rule}: ${it.message.take(MAX_MESSAGE)}\n") }
+                }
+                if (findings.size > MAX_FINDINGS) {
+                    append("and ${findings.size - MAX_FINDINGS} more\n")
+                }
+            }
+            val unformatted = findings.filter { it.second.analyzer == "ktlint" }.map { it.first }.distinct()
+            if (covered.any { it.formats } && unformatted.isNotEmpty()) {
+                append("To format, run: $launcher format ${unformatted.joinToString(" ") { worktree.root.resolve(it).toString() }}\n")
+                append("It rewrites those files as ${names.filter { name -> covered.any { it.formats && name in it.names } }.joinToString(", ")} would.\n")
+            }
+            append(if (findings.isEmpty()) "Leave $tasks out" else "Fix them, then leave $tasks out")
+            append(" when you run this command again: through Gradle they would only repeat this. To run them anyway, repeat the command as it is.\n")
+        }
 
     private fun state(session: Session, file: Path): FileState? {
         session.files[file]?.let { return it }
         val (worktree, relPath) = worktrees.find(file) ?: return null
+        checkout(session, worktree)
         return FileState(worktree, relPath).also { session.files[file] = it }
     }
+
+    private fun source(relPath: String): Boolean =
+        SOURCE_SUFFIXES.any(relPath::endsWith)
 
     private fun establishBaseline(state: FileState, content: String?) {
         if (!state.baselineKnown) {
@@ -364,6 +580,7 @@ internal class Guidance(
                 put("unresolved", record.unresolved)
                 put("resolved", record.resolved)
             }
+            record.tasks?.let { put("tasks", it) }
             put("analyses", buildJsonArray { record.analyses.forEach(::add) })
             put(
                 "told",
@@ -386,5 +603,7 @@ private const val STOP_HEADER = "This repository's static analysis still reports
 private const val MAX_FINDINGS = 15
 private const val MAX_MESSAGE = 300
 private const val MAX_DISCOVERED = 40
+private const val MAX_REVIEWED = 40
 private const val MAX_FILE_BYTES = 1_000_000L
 private val SOURCE_SUFFIXES = listOf(".kt", ".kts", ".java")
+private val ANALYZER_NAMES = mapOf("ktlint" to "ktlint as Spotless runs it", "detekt" to "detekt", "detekt-tr" to "detekt with type resolution", "lint" to "Android lint")

@@ -1,6 +1,7 @@
 package com.toasttab.entangler.workspace
 
 import com.toasttab.entangler.bool
+import com.toasttab.entangler.list
 import com.toasttab.entangler.lists
 import com.toasttab.entangler.obj
 import com.toasttab.entangler.str
@@ -17,6 +18,22 @@ internal class Profile(source: JsonObject) {
     val lint: LintProfile? = source.obj("lint")?.let(::LintProfile)
     val ktlint: KtlintProfile? = source.obj("ktlint")?.let(::KtlintProfile)
     val repoChecks: RepoCheckProfile? = source.obj("repoChecks")?.let(::RepoCheckProfile)
+    val tasks: List<TaskProfile> = source.list("tasks").filterIsInstance<JsonObject>().map(::TaskProfile)
+}
+
+/**
+ * Gradle tasks that tell an agent nothing the analyzers here do not, when its branch changes only files those analyzers cover.
+ *
+ * @property names the task names, without a project path
+ * @property analyzers the analyzers whose findings stand in for the tasks
+ * @property formats whether the tasks rewrite files instead of reporting on them
+ * @property alsoReads files the tasks read and no analyzer here does: a branch that changes one still needs the tasks
+ */
+internal class TaskProfile(source: JsonObject) {
+    val names: Set<String> = source.strings("names").toSet()
+    val analyzers: Set<String> = source.strings("analyzers").toSet()
+    val formats: Boolean = source.bool("formats")
+    val alsoReads: Scope = Scope(source.strings("alsoReads"))
 }
 
 /** A rule artifact built inside the repository, located by its path relative to a worktree root. */

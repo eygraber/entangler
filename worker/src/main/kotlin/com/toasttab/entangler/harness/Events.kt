@@ -24,6 +24,9 @@ internal class HookEvent(
 ) {
     val editsFiles: Boolean = tool in EDIT_TOOLS
 
+    /** The shell command the tool call runs, or null when it runs none. */
+    val command: String? = if (tool == "Bash") input?.str("command") else null
+
     /** Files the tool call writes, as absolute paths. */
     fun editedFiles(): List<Path> =
         when (tool) {
@@ -88,6 +91,16 @@ internal object Replies {
         buildJsonObject {
             put("decision", "block")
             put("reason", reason)
+        }.toString()
+
+    /** Refuses the tool call the agent is about to make and gives it [reason]. */
+    fun deny(reason: String): String =
+        buildJsonObject {
+            putJsonObject("hookSpecificOutput") {
+                put("hookEventName", "PreToolUse")
+                put("permissionDecision", "deny")
+                put("permissionDecisionReason", reason)
+            }
         }.toString()
 
     /** [reply] with [message] added for the person at the keyboard. The agent does not see it. */
