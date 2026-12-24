@@ -41,10 +41,15 @@ internal class Install(private val home: Home, private val port: Int, private va
                 ).mapValues { (event, ours) -> JsonArray(hooks[event].orEmpty() + ours) }
         }
 
-    /** The session start goes through the launcher, because Codex has not connected the MCP server yet. Other events call its tool. */
+    /**
+     * The session start goes through the launcher, because Codex has not connected the MCP server yet. Other events call its tool.
+     * Codex leaves a new or changed hook off until the person trusts it, so the result says to when the hooks are not as they were.
+     */
     fun codex(root: Path, worktrees: List<Path>): String {
+        val file = root.resolve(".codex/hooks.json")
+        val before = file.takeIf { it.exists() }?.readText()
         val hooks =
-            rewrite(root.resolve(".codex/hooks.json")) { hooks ->
+            rewrite(file) { hooks ->
                 hooks +
                     mapOf(
                         "SessionStart" to group(null, command("codex", 15)),
@@ -62,7 +67,8 @@ internal class Install(private val home: Home, private val port: Int, private va
                 file.writeText("$existing$TOML_BEGIN\n[mcp_servers.entangler]\ncommand = \"${home.mcpLauncher}\"\n$TOML_END\n")
                 "wrote $file"
             }
-        return (listOf(hooks) + servers).joinToString("\n")
+        val trust = CODEX_TRUST.format(root).takeIf { file.exists() && file.readText() != before }
+        return (listOf(hooks) + servers + listOfNotNull(trust)).joinToString("\n")
     }
 
     fun remove(root: Path, worktrees: List<Path>): String {
@@ -156,5 +162,8 @@ internal class Install(private val home: Home, private val port: Int, private va
     }
 }
 
+private const val CODEX_TRUST =
+    "Codex: trust these hooks when Codex next opens in %s, with \"Trust all and continue\". Codex leaves them off until you do. " +
+        "Trust is kept per Codex home, so answer in each one you launch Codex with."
 private const val TOML_BEGIN = "# >>> entangler"
 private const val TOML_END = "# <<< entangler"
