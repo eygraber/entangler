@@ -103,6 +103,23 @@ internal object Replies {
             }
         }.toString()
 
+    /**
+     * Has the tool call the agent is about to make run with [input] in place of its own, and tells the agent [note]. The person
+     * at the keyboard sees neither. Codex takes a changed input only marked as allowed, which grants nothing there. Claude Code
+     * would read the same mark as an approval of the call, so it gets none and decides as it would have.
+     */
+    fun rewrite(harness: String, input: JsonObject, note: String): String =
+        buildJsonObject {
+            putJsonObject("hookSpecificOutput") {
+                put("hookEventName", "PreToolUse")
+                if (harness == "codex") {
+                    put("permissionDecision", "allow")
+                }
+                put("updatedInput", input)
+                put("additionalContext", note)
+            }
+        }.toString()
+
     /** [reply] with [message] added for the person at the keyboard. The agent does not see it. */
     fun notice(reply: String, message: String): String =
         JsonObject(parseObject(reply).orEmpty() + ("systemMessage" to JsonPrimitive(message))).toString()
