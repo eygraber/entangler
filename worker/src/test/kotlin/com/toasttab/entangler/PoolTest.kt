@@ -17,30 +17,6 @@ private const val WAIT_SECONDS = 20L
 private fun pool(threads: Int): Pool =
     Pool("test", threads) { _, failure -> throw failure }
 
-/** Submits [count] jobs that each run [body] and then wait until all of them have, so each runs on a thread of its own. */
-private fun runTogether(pool: Pool, count: Int, body: () -> Unit) {
-    val together = CountDownLatch(count)
-    val done = CountDownLatch(count)
-    repeat(count) {
-        pool.submit(URGENT, null) {
-            body()
-            together.countDown()
-            if (together.await(WAIT_SECONDS, TimeUnit.SECONDS)) {
-                done.countDown()
-            }
-        }
-    }
-    assertTrue(done.await(WAIT_SECONDS, TimeUnit.SECONDS))
-}
-
-private fun awaitIdle(pool: Pool, threads: Int) {
-    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS)
-    while (pool.idle() != threads) {
-        check(System.nanoTime() < deadline) { "pool threads did not go idle" }
-        Thread.onSpinWait()
-    }
-}
-
 class PoolTest {
     @Test
     fun `jobs in one lane never overlap`() {
@@ -148,28 +124,66 @@ class PoolTest {
     }
 
     @Test
-    fun `one job at a time keeps running on the same thread`() {
-        val pool = pool(6)
-        val used = ConcurrentHashMap.newKeySet<Thread>()
+    fun `an urgent job overtakes a speculative one of its lane that has not started`() {
+        val pool = pool(1)
+        val order = Collections.synchronizedList(ArrayList<String>())
+        val gate = CountDownLatch(1)
+        val done = CountDownLatch(2)
+        pool.submit(URGENT, null) { gate.await(WAIT_SECONDS, TimeUnit.SECONDS) }
 
-        repeat(50) {
-            awaitIdle(pool, 6)
-            runTogether(pool, 1) { used += Thread.currentThread() }
+        listOf("speculative" to SPECULATIVE, "urgent" to URGENT).forEach { (name, priority) ->
+            pool.submit(priority, "lane") {
+                order += name
+                done.countDown()
+            }
         }
+        gate.countDown()
 
-        assertEquals(1, used.size)
+        assertTrue(done.await(WAIT_SECONDS, TimeUnit.SECONDS))
+        assertEquals(listOf("urgent", "speculative"), order)
     }
 
     @Test
-    fun `a burst of jobs wakes one thread for each and the same ones every time`() {
-        val pool = pool(6)
-        val used = ConcurrentHashMap.newKeySet<Thread>()
+    fun `a promoted job waiting in a lane runs before the lane's other waiting jobs`() {
+        val pool = pool(2)
+        val order = Collections.synchronizedList(ArrayList<String>())
+        val gate = CountDownLatch(1)
+        val done = CountDownLatch(3)
+        pool.submit(URGENT, "lane") { gate.await(WAIT_SECONDS, TimeUnit.SECONDS) }
+        val jobs =
+            listOf("first", "second", "third").map { name ->
+                pool.submit(SPECULATIVE, "lane") {
+                    order += name
+                    done.countDown()
+                }
+            }
 
-        repeat(50) {
-            awaitIdle(pool, 6)
-            runTogether(pool, 4) { used += Thread.currentThread() }
+        pool.promote(jobs[2], URGENT)
+        gate.countDown()
+
+        assertTrue(done.await(WAIT_SECONDS, TimeUnit.SECONDS))
+        assertEquals(listOf("third", "first", "second"), order)
+    }
+
+    @Test
+    fun `the backlog counts jobs waiting for a thread and jobs waiting for a lane`() {
+        val pool = pool(1)
+        val started = CountDownLatch(1)
+        val gate = CountDownLatch(1)
+        val done = CountDownLatch(4)
+        pool.submit(URGENT, "lane") {
+            started.countDown()
+            gate.await(WAIT_SECONDS, TimeUnit.SECONDS)
+            done.countDown()
         }
+        assertTrue(started.await(WAIT_SECONDS, TimeUnit.SECONDS))
 
-        assertEquals(4, used.size)
+        repeat(2) { pool.submit(URGENT, "lane") { done.countDown() } }
+        pool.submit(URGENT, null) { done.countDown() }
+
+        assertEquals(3, pool.backlog())
+        gate.countDown()
+        assertTrue(done.await(WAIT_SECONDS, TimeUnit.SECONDS))
+        assertEquals(0, pool.backlog())
     }
 }

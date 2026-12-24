@@ -1,8 +1,9 @@
 package com.toasttab.entangler.engine
 
-import java.util.concurrent.locks.Condition
-import java.util.concurrent.locks.ReentrantLock
-import kotlin.concurrent.withLock
+import java.util.PriorityQueue
+import java.util.concurrent.PriorityBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /** Someone is waiting on the answer. */
 internal const val URGENT = 0
@@ -11,130 +12,106 @@ internal const val URGENT = 0
 internal const val SPECULATIVE = 2
 
 /**
- * A fixed set of threads that always takes the most urgent waiting job whose lane is free.
+ * A [ThreadPoolExecutor] over a priority queue, so the most urgent waiting job runs first, with lanes on top.
  *
  * A lane names something only one job may use at a time, such as a kept compiler session. Jobs in one lane never overlap. Jobs in
- * different lanes, and jobs without a lane, run side by side.
- *
- * A new job goes to the thread that went idle most recently, so light load keeps reusing a few threads however many there are.
+ * different lanes, and jobs without a lane, run side by side. The executor holds one job of a lane at a time, and the lane's other
+ * jobs wait outside it, so they never hold a thread.
  */
-internal class Pool(name: String, threads: Int, private val onError: (String, Throwable) -> Unit) {
-    /** A submitted job. Its priority only ever becomes more urgent. */
-    class Job(var priority: Int, val order: Long, val lane: String?, val body: () -> Unit)
+internal class Pool(name: String, private val threads: Int, private val onError: (String, Throwable) -> Unit) {
+    /** A submitted job. Its priority only ever becomes more urgent, and only while no queue holds the job. */
+    inner class Job(var priority: Int, private val order: Long, val lane: String?, private val body: () -> Unit) : Runnable, Comparable<Job> {
+        override fun run() {
+            try {
+                body()
+            } catch (failure: Throwable) {
+                onError("pool job", failure)
+            } finally {
+                lane?.let(::finished)
+            }
+        }
 
-    private val lock = ReentrantLock()
-    private val waiting = ArrayList<Job>()
-    private val busy = HashSet<String>()
-    private val resting = ArrayDeque<Condition>()
-    private var woken = 0
+        override fun compareTo(other: Job): Int =
+            compareValuesBy(this, other, { it.priority }, { it.order })
+    }
+
+    /** A lane with a job in the executor, and the jobs waiting for that one to end. */
+    private class Lane(var inExecutor: Job) {
+        val behind = PriorityQueue<Job>()
+    }
+
+    private val executor =
+        ThreadPoolExecutor(threads, threads, 0, TimeUnit.SECONDS, PriorityBlockingQueue(), Thread.ofPlatform().name("$name-", 1).daemon(true).factory())
+    private val lanes = HashMap<String, Lane>()
     private var submitted = 0L
 
     init {
-        repeat(threads) { index ->
-            val parked = lock.newCondition()
-            Thread.ofPlatform().name("$name-${index + 1}").daemon(true).start { serve(parked) }
-        }
+        executor.prestartAllCoreThreads()
     }
 
     fun submit(priority: Int, lane: String?, body: () -> Unit): Job =
-        lock.withLock {
+        synchronized(lanes) {
             val job = Job(priority, submitted++, lane, body)
-            waiting += job
-            wakeIfNeeded()
+            val busy = lane?.let(lanes::get)
+            if (busy != null) {
+                busy.behind += job
+                overtake(busy)
+            } else {
+                lane?.let { lanes[it] = Lane(job) }
+                executor.execute(job)
+            }
             job
         }
 
     /** Makes [job] at least as urgent as [priority] if it has not started. */
     fun promote(job: Job, priority: Int) {
-        lock.withLock {
-            if (priority < job.priority) {
+        synchronized(lanes) {
+            if (priority >= job.priority) {
+                return
+            }
+            val lane = job.lane?.let(lanes::get)
+            if (lane != null && lane.behind.remove(job)) {
                 job.priority = priority
+                lane.behind += job
+                overtake(lane)
+            } else if (executor.remove(job)) {
+                job.priority = priority
+                executor.execute(job)
             }
         }
     }
 
     /** How many jobs have not started. */
     fun backlog(): Int =
-        lock.withLock { waiting.size }
+        synchronized(lanes) { executor.queue.size + lanes.values.sumOf { it.behind.size } }
 
     /** How many threads have nothing to run. */
     fun idle(): Int =
-        lock.withLock { resting.size }
+        threads - executor.activeCount
 
-    private fun serve(parked: Condition) {
-        while (true) {
-            val job = take(parked)
-            try {
-                job.body()
-            } catch (failure: Throwable) {
-                onError("pool job", failure)
-            } finally {
-                release(job)
-            }
+    /** Swaps the lane's job in the executor for a more urgent one waiting behind it, if the one in the executor has not started. */
+    private fun overtake(lane: Lane) {
+        val first = lane.behind.peek() ?: return
+        val waiting = lane.inExecutor
+        if (first < waiting && executor.remove(waiting)) {
+            lane.behind.remove(first)
+            lane.behind += waiting
+            lane.inExecutor = first
+            executor.execute(first)
         }
     }
 
-    private fun take(parked: Condition): Job =
-        lock.withLock {
-            var job = next()
-            while (job == null) {
-                resting.addLast(parked)
-                try {
-                    parked.await()
-                } finally {
-                    if (!resting.remove(parked)) {
-                        woken--
-                    }
-                }
-                job = next()
+    /** Hands the lane's most urgent waiting job to the executor, or forgets the lane when none waits. */
+    private fun finished(name: String) {
+        synchronized(lanes) {
+            val lane = lanes.getValue(name)
+            val next = lane.behind.poll()
+            if (next == null) {
+                lanes.remove(name)
+            } else {
+                lane.inExecutor = next
+                executor.execute(next)
             }
-            waiting.remove(job)
-            job.lane?.let(busy::add)
-            wakeIfNeeded()
-            job
-        }
-
-    /** Wakes the most recently idle thread when more jobs could start than there are threads already on their way. */
-    private fun wakeIfNeeded() {
-        if (startable() > woken) {
-            resting.removeLastOrNull()?.let {
-                woken++
-                it.signal()
-            }
-        }
-    }
-
-    private fun startable(): Int {
-        var count = 0
-        var lanes: HashSet<String>? = null
-        for (job in waiting) {
-            val lane = job.lane
-            if (lane == null) {
-                count++
-            } else if (lane !in busy && (lanes ?: HashSet<String>().also { lanes = it }).add(lane)) {
-                count++
-            }
-        }
-        return count
-    }
-
-    private fun next(): Job? {
-        var best: Job? = null
-        for (job in waiting) {
-            if ((job.lane == null || job.lane !in busy) && (best == null || URGENCY.compare(job, best) < 0)) {
-                best = job
-            }
-        }
-        return best
-    }
-
-    private fun release(job: Job) {
-        val lane = job.lane ?: return
-        lock.withLock {
-            busy.remove(lane)
-            wakeIfNeeded()
         }
     }
 }
-
-private val URGENCY = compareBy<Pool.Job>({ it.priority }, { it.order })
