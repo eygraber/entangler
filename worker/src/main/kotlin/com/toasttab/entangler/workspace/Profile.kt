@@ -26,13 +26,11 @@ internal class Profile(source: JsonObject) {
  *
  * @property names the task names, without a project path
  * @property analyzers the analyzers whose findings stand in for the tasks
- * @property formats whether the tasks rewrite files instead of reporting on them
  * @property alsoReads files the tasks read and no analyzer here does: a branch that changes one still needs the tasks
  */
 internal class TaskProfile(source: JsonObject) {
     val names: Set<String> = source.strings("names").toSet()
     val analyzers: Set<String> = source.strings("analyzers").toSet()
-    val formats: Boolean = source.bool("formats")
     val alsoReads: Scope = Scope(source.strings("alsoReads"))
 }
 
