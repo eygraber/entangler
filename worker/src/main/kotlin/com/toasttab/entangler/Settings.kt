@@ -51,8 +51,6 @@ internal class Settings(private val home: Home, environment: Map<String, String>
     /** How many repository checks run at once. More than a few take the machine from sessions that are editing. */
     val repoCheckThreads: Int = environment["ENTANGLER_REPO_CHECK_THREADS"]?.toIntOrNull() ?: 8
 
-    /** How long one thread stays busy after each hook event to keep the processor at full speed. Zero, the default, never does. */
-
     private val switches = Fresh<Path, String>(FRESH_MILLIS)
 
     /** Makes the next read of every switch see what is on disk now. */
