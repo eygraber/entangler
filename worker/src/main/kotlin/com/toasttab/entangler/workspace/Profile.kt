@@ -32,15 +32,30 @@ internal class Scope(patterns: List<String>) {
 }
 
 internal class ModelProfile(source: JsonObject) {
-    val main: List<String> = source.strings("main")
-    val test: List<String> = source.strings("test")
-    val fallbackClasses: List<String> = source.strings("fallbackClasses")
+    /** Build variants to look for, most preferred first. `{variant}` and `{Variant}` in the paths below stand for each in turn. */
+    val variants: List<String> = source.strings("variants").ifEmpty { listOf("debug") }
+
+    /**
+     * Where a module's build writes its lint models, relative to the module, most preferred first. A model names the source
+     * directories it covers, so a source set needs no entry of its own.
+     */
+    val locations: List<String> = source.strings("locations").flatMap(::each)
+
+    /** Where a module without a lint model compiles its main classes to. */
+    val fallbackClasses: List<String> = source.strings("fallbackClasses").flatMap(::each)
 
     /** Sets of jars a module's build makes for the modules that depend on it, most specific first. `{name}` is the module's directory name. */
-    val dependencyJars: List<List<String>> = source.lists("dependencyJars")
-    val mainSourceSet: Regex = Regex(source.str("mainSourceSet") ?: "main")
-    val testSourceSet: Regex = Regex(source.str("testSourceSet") ?: "test")
+    val dependencyJars: List<List<String>> =
+        source.lists("dependencyJars").flatMap { jars -> if (jars.any(VARIANT::containsMatchIn)) variants.map { variant -> jars.map { fill(it, variant) } } else listOf(jars) }
+
+    private fun each(path: String): List<String> =
+        if (VARIANT.containsMatchIn(path)) variants.map { fill(path, it) } else listOf(path)
+
+    private fun fill(path: String, variant: String): String =
+        path.replace("{variant}", variant).replace("{Variant}", variant.replaceFirstChar(Char::uppercaseChar))
 }
+
+private val VARIANT = Regex("""\{[vV]ariant}""")
 
 internal class DetektMode(source: JsonObject) {
     val files: Scope = Scope(source.strings("files"))
