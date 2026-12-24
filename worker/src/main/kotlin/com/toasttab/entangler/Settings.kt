@@ -7,9 +7,6 @@ import kotlin.io.path.readText
 
 internal enum class Mode {
     ON,
-
-    /** Analyze and record, but tell the agent nothing. */
-    SHADOW,
     OFF,
 }
 
