@@ -40,6 +40,10 @@ internal class Scheduler(
         return analyzers.mapNotNull { analyzer -> submit(analyzer, target, priority)?.let { analyzer.id to it } }.toMap()
     }
 
+    /** Runs the analyzer named [id] alone. Null when there is none or it does not cover the file. */
+    fun submit(id: String, target: Target, priority: Int): CompletableFuture<Analysis>? =
+        analyzers.firstOrNull { it.id == id }?.let { submit(it, target, priority) }
+
     /** Closes compiler sessions unused for [idleMillis], then the least recently used ones beyond [keep] per analyzer. */
     fun trim(idleMillis: Long, keep: Int) {
         for (analyzer in analyzers) {

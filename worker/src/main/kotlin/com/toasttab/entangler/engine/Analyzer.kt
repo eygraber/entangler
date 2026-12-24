@@ -19,10 +19,19 @@ internal enum class Outcome {
 /**
  * @property micros how long the analyzer ran, not counting time spent queued
  * @property cold whether the run had to build the compiler session it used
+ * @property compiles whether the content compiled against the classpath. Null when the analyzer did not look.
  */
-internal class Analysis(val outcome: Outcome, val findings: List<Finding>, val note: String?, val micros: Long, val cached: Boolean, val cold: Boolean = false) {
+internal class Analysis(
+    val outcome: Outcome,
+    val findings: List<Finding>,
+    val note: String?,
+    val micros: Long,
+    val cached: Boolean,
+    val cold: Boolean = false,
+    val compiles: Boolean? = null,
+) {
     fun asCached(): Analysis =
-        Analysis(outcome, findings, note, micros, true)
+        Analysis(outcome, findings, note, micros, true, compiles = compiles)
 }
 
 /** Another file the session has changed, which the file under analysis may refer to. */
@@ -34,8 +43,10 @@ internal class Source(val relPath: String, val content: String) {
  * A file's content at one moment. Analyzers see [content], never the file on disk.
  *
  * @property context the session's other changed files that type-aware analyzers resolve [content] against, before the classpath
+ * @property compileCheck whether an analyzer that resolves types must say if [content] compiles. Without it, it says so only when
+ * it reports a finding.
  */
-internal class Target(val worktree: Worktree, val relPath: String, val content: String, val context: List<Source> = emptyList()) {
+internal class Target(val worktree: Worktree, val relPath: String, val content: String, val context: List<Source> = emptyList(), val compileCheck: Boolean = false) {
     val hash: String = sha256(content)
     val fileName: String = relPath.substringAfterLast('/')
     val real: Path = worktree.root.resolve(relPath)
@@ -74,10 +85,10 @@ internal interface Analyzer {
 }
 
 /** What one analyzer run concluded. */
-internal class Verdict(val outcome: Outcome, val findings: List<Finding>, val note: String? = null, val cold: Boolean = false)
+internal class Verdict(val outcome: Outcome, val findings: List<Finding>, val note: String? = null, val cold: Boolean = false, val compiles: Boolean? = null)
 
 internal inline fun timed(block: () -> Verdict): Analysis {
     val start = System.nanoTime()
     val verdict = block()
-    return Analysis(verdict.outcome, verdict.findings, verdict.note, (System.nanoTime() - start) / 1_000, false, verdict.cold)
+    return Analysis(verdict.outcome, verdict.findings, verdict.note, (System.nanoTime() - start) / 1_000, false, verdict.cold, verdict.compiles)
 }

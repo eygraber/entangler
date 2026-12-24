@@ -10,6 +10,7 @@ import com.toasttab.entangler.bridge.Place
 import com.toasttab.entangler.bridge.Places
 import dev.detekt.api.Config
 import dev.detekt.api.Issue
+import dev.detekt.api.Severity
 import dev.detekt.core.Analyzer
 import dev.detekt.core.ProcessingSettings
 import dev.detekt.core.RuleDescriptor
@@ -54,9 +55,10 @@ import kotlin.concurrent.withLock
  *
  * Request keys: `setup`, `limit` (setups of this kind to keep), `full`, `basePath`, `configs`, `buildUponDefaultConfig`, `plugins`
  * (rule jars), `pluginsName` (names their contents), `classpath`, `friends`, `jvmTarget`, `relPath`, `content`, `context` (pairs of
- * relative path and content that the file may refer to) and `baseline`.
+ * relative path and content that the file may refer to), `baseline` and `errors` (`always` to look for compiler errors on every
+ * request with type resolution, instead of only when a rule reports an error).
  * Reply keys: `issues` (rule, message, line, column, severity, suppressed), `errors` (line, column, message for each compiler error
- * in the file), `phases` (microseconds by phase) and `reused` (an earlier request built the setup).
+ * in the file, or null when it did not look) and `reused` (an earlier request built the setup).
  *
  * A request with `command` set to `trim` closes the setups of one kind (`full`) unused for `idleMillis`, then the least recently
  * used beyond `keep`. With `count` it reports how many setups of that kind are alive.
@@ -86,14 +88,6 @@ class DetektBridge : Function<Map<String, Any?>, Map<String, Any?>>, AutoCloseab
         if (request["full"] == true) fullSlots else lightSlots
 
     private fun analyze(request: Map<String, Any?>): Map<String, Any?> {
-        val phases = mutableMapOf<String, Long>()
-        var mark = System.nanoTime()
-
-        fun phase(name: String) {
-            val now = System.nanoTime()
-            phases[name] = (now - mark) / 1_000
-            mark = now
-        }
         val slots = slots(request)
         val slot = slots.enter(request.text("setup")) { Slot(request.text("setup")) }
         var full: Setup? = null
@@ -104,18 +98,12 @@ class DetektBridge : Function<Map<String, Any?>, Map<String, Any?>>, AutoCloseab
                     reused = false
                     create(request)
                 }
-            phase("setup")
             val target = setup.file(request.text("relPath"), request.text("content"))
             val context = request.pairs("context").map { (relPath, content) -> setup.file(relPath, content) }
             setup.join(listOf(target) + context)
             full = setup.takeIf { it.full }
-            phase("parse")
-            val errors = mutableListOf<List<String>>()
-            val issues = if (setup.full) typed(setup, target, errors, ::phase) else setup.run(target)
-            phase("rules")
-            val kept = request["baseline"]?.let { BaselineResultMapping().filterByBaseline(Path.of(it.toString()), issues) } ?: issues
-            phase("baseline")
-            return mapOf("issues" to kept.map(::describe), "errors" to errors, "phases" to phases, "reused" to reused)
+            val checked = if (setup.full) typed(setup, target, request) else Checked(unbaselined(setup.run(target), request), null)
+            return mapOf("issues" to checked.issues.map(::describe), "errors" to checked.errors, "reused" to reused)
         } catch (failure: Throwable) {
             slots.drop(slot)
             throw failure
@@ -125,16 +113,27 @@ class DetektBridge : Function<Map<String, Any?>, Map<String, Any?>>, AutoCloseab
         }
     }
 
-    /** Adds the compiler errors in [target] to [errors], then runs the rules with type resolution. */
-    private fun typed(setup: Setup, target: KtFile, errors: MutableList<List<String>>, phase: (String) -> Unit): List<Issue> =
+    /**
+     * Runs the rules with type resolution. It looks for compiler errors in [target] when the request's `errors` is `always`, or when
+     * a rule reports an error that is neither suppressed nor in the baseline, because only then does anyone act on the result.
+     */
+    private fun typed(setup: Setup, target: KtFile, request: Map<String, Any?>): Checked =
         analyze(target) {
-            target.collectDiagnostics(KaDiagnosticCheckerFilter.ONLY_COMMON_CHECKERS).filter { it.severity == KaSeverity.ERROR && it.factoryName !in ONE_FILE_ERRORS }.forEach { diagnostic ->
-                val start = getLineAndColumnRangeInPsiFile(diagnostic.psi.containingFile, diagnostic.psi.textRange).start
-                errors += listOf(start.line.toString(), start.column.toString(), diagnostic.defaultMessage)
-            }
-            phase("resolve")
-            setup.run(target)
+            val issues = unbaselined(setup.run(target), request)
+            val errors =
+                if (request["errors"] == "always" || issues.any { it.severity == Severity.Error && it.suppressReasons.isEmpty() }) {
+                    target.collectDiagnostics(KaDiagnosticCheckerFilter.ONLY_COMMON_CHECKERS).filter { it.severity == KaSeverity.ERROR && it.factoryName !in ONE_FILE_ERRORS }.map { diagnostic ->
+                        val start = getLineAndColumnRangeInPsiFile(diagnostic.psi.containingFile, diagnostic.psi.textRange).start
+                        listOf(start.line.toString(), start.column.toString(), diagnostic.defaultMessage)
+                    }
+                } else {
+                    null
+                }
+            Checked(issues, errors)
         }
+
+    private fun unbaselined(issues: List<Issue>, request: Map<String, Any?>): List<Issue> =
+        request["baseline"]?.let { BaselineResultMapping().filterByBaseline(Path.of(it.toString()), issues) } ?: issues
 
     private fun create(request: Map<String, Any?>): Setup {
         val plugins = plugins(request)
@@ -194,6 +193,9 @@ class DetektBridge : Function<Map<String, Any?>, Map<String, Any?>>, AutoCloseab
 private class PluginLoader(val name: String, val loader: URLClassLoader) {
     val users = AtomicInteger()
 }
+
+/** What one run found. [errors] are the file's compiler errors as line, column and message, or null when it did not look for them. */
+private class Checked(val issues: List<Issue>, val errors: List<List<String>>?)
 
 /** Where one setup lives. The setup is guarded by this slot. */
 private class Slot(key: String) : Place(key) {
