@@ -48,9 +48,6 @@ internal class Checkout(val worktree: Worktree) {
 
     /** What the repository checks said before the session changed anything here. */
     var repoBaseline: CompletableFuture<Analysis?>? = null
-
-    /** Names the Gradle tasks last answered here and what the answer covered, so the same request made again is let through. */
-    var answered: String? = null
 }
 
 internal class Session(val id: String, val harness: String) {
