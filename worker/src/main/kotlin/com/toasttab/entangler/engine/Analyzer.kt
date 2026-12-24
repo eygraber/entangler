@@ -54,8 +54,10 @@ internal sealed interface Plan {
     /**
      * @property fingerprint names everything besides the content that determines the result
      * @property lane what the run needs to itself, such as a kept compiler session, or null when it can run beside anything
+     * @property purpose what the kept session in [lane] is for, the same for a session and the one that replaces it when its
+     * inputs change, or null when the run keeps no session
      */
-    class Run(val fingerprint: String, val lane: String?, val body: () -> Analysis) : Plan
+    class Run(val fingerprint: String, val lane: String?, val purpose: String?, val body: () -> Analysis) : Plan
 }
 
 /** One of the repository's own static analyzers, hosted in this process. */

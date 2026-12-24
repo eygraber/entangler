@@ -1,0 +1,51 @@
+package com.toasttab.entangler
+
+import com.toasttab.entangler.engine.SessionHistory
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+private const val IDLE = 30 * 60_000L
+
+class SessionHistoryTest {
+    private var now = 0L
+    private val history = SessionHistory(IDLE) { now }
+
+    @Test
+    fun `a run in a session that was there says nothing`() {
+        history.note("lint:a", "lint:app", true)
+
+        assertNull(history.note("lint:a", "lint:app", false))
+    }
+
+    @Test
+    fun `the first session for a purpose is a first use`() {
+        assertEquals("first use", history.note("lint:a", "lint:app", true))
+        assertEquals("first use", history.note("lint:b", "lint:other", true))
+    }
+
+    @Test
+    fun `another session for the same purpose means its inputs changed`() {
+        history.note("lint:a", "lint:app", true)
+
+        assertEquals("inputs changed", history.note("lint:b", "lint:app", true))
+    }
+
+    @Test
+    fun `a session built again soon after its last use was evicted`() {
+        history.note("lint:a", "lint:app", true)
+        now += IDLE - 1
+
+        assertEquals("evicted", history.note("lint:a", "lint:app", true))
+    }
+
+    @Test
+    fun `a session built again after the idle limit was closed idle`() {
+        history.note("lint:a", "lint:app", true)
+        now += 1_000
+        history.note("lint:a", "lint:app", false)
+        now += IDLE
+
+        assertEquals("closed idle", history.note("lint:a", "lint:app", true))
+    }
+}

@@ -19,10 +19,11 @@ internal class Scheduler(
     private val buildStamp: String,
     private val pool: Pool,
     private val metrics: Metrics,
+    private val history: SessionHistory,
     private val onError: (String, Throwable) -> Unit,
 ) {
-    /** A run in progress, which every request for its key shares. */
-    private class Flight : CompletableFuture<Analysis>() {
+    /** A run in progress, which every request for its key shares. [waitedOn] says someone asked for it with a reply to give. */
+    private class Flight(@Volatile var waitedOn: Boolean) : CompletableFuture<Analysis>() {
         lateinit var job: Pool.Job
     }
 
@@ -86,18 +87,26 @@ internal class Scheduler(
         val flight = cache.begin(key) { fly(analyzer, key, plan, priority) }
         if (flight is Flight) {
             pool.promote(flight.job, priority)
+            if (priority == URGENT) {
+                flight.waitedOn = true
+            }
         }
         return answered(analyzer, "ran", flight)
     }
 
     private fun fly(analyzer: Analyzer, key: String, plan: Plan.Run, priority: Int): Flight {
-        val flight = Flight()
+        val flight = Flight(priority == URGENT)
         val queued = System.nanoTime()
         flight.job =
             pool.submit(priority, plan.lane) {
                 metrics.record("wait for a thread µs|${analyzer.id}|${if (priority == URGENT) "urgent" else "speculative"}", (System.nanoTime() - queued) / 1_000)
                 val analysis = analyze(analyzer, plan)
                 metrics.record("analysis µs|${analyzer.id}|${analysis.outcome}|${if (analysis.cold) "new session" else "kept session"}", analysis.micros)
+                if (plan.lane != null && plan.purpose != null) {
+                    history.note(plan.lane, plan.purpose, analysis.cold)?.let { why ->
+                        metrics.record("sessions built|${analyzer.id}|$why|${if (flight.waitedOn) "waited on" else "ahead of need"}", 1)
+                    }
+                }
                 try {
                     cache.finish(key, analysis)
                 } finally {
