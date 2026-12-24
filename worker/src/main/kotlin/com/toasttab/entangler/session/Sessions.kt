@@ -11,10 +11,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.locks.ReentrantLock
 
 /** One version of a file and the analyses running or finished for it. */
-internal class Snapshot(val content: String, val hash: String, val analyses: Map<String, CompletableFuture<Analysis>>) {
-    /** Type resolution asked whether this content compiles, once something needed to know. */
-    var compileCheck: CompletableFuture<Analysis>? = null
-}
+internal class Snapshot(val content: String, val hash: String, val analyses: Map<String, CompletableFuture<Analysis>>)
 
 /** What a session knows about one file it has changed. */
 internal class FileState(val worktree: Worktree, val relPath: String) {
