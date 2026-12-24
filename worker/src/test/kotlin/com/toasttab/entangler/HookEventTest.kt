@@ -1,0 +1,68 @@
+package com.toasttab.entangler
+
+import com.toasttab.entangler.harness.HookEvent
+import java.io.ByteArrayInputStream
+import java.nio.file.Path
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+private fun event(harness: String, payload: String): HookEvent =
+    HookEvent.parse(harness, parseObject(payload)!!)
+
+class HookEventTest {
+    @Test
+    fun `an edit replaces the first match only`() {
+        val edit = event("claude", """{"hook_event_name":"PreToolUse","session_id":"s","cwd":"/repo","tool_name":"Edit","tool_input":{"file_path":"a/B.kt","old_string":"x","new_string":"y"}}""")
+
+        assertEquals(listOf(Path.of("/repo/a/B.kt")), edit.editedFiles())
+        assertEquals("y x", edit.proposedContent("x x"))
+    }
+
+    @Test
+    fun `replace_all replaces every match`() {
+        val edit = event("claude", """{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"/r/B.kt","old_string":"x","new_string":"y","replace_all":true}}""")
+
+        assertEquals("y y", edit.proposedContent("x x"))
+    }
+
+    @Test
+    fun `an edit whose text is absent proposes nothing`() {
+        val edit = event("claude", """{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"/r/B.kt","old_string":"z","new_string":"y"}}""")
+
+        assertNull(edit.proposedContent("x x"))
+    }
+
+    @Test
+    fun `a write proposes its content for a file that does not exist yet`() {
+        val write = event("claude", """{"hook_event_name":"PreToolUse","tool_name":"Write","tool_input":{"file_path":"/r/B.kt","content":"new"}}""")
+
+        assertEquals("new", write.proposedContent(null))
+    }
+
+    @Test
+    fun `multi edits apply in order`() {
+        val edits = """[{"old_string":"a","new_string":"b"},{"old_string":"b","new_string":"c"}]"""
+        val multi = event("claude", """{"hook_event_name":"PreToolUse","tool_name":"MultiEdit","tool_input":{"file_path":"/r/B.kt","edits":$edits}}""")
+
+        assertEquals("c", multi.proposedContent("a"))
+    }
+
+    @Test
+    fun `a codex patch names the files it updates and adds`() {
+        val patch = "*** Begin Patch\\n*** Update File: /repo/a/B.kt\\n@@\\n-x\\n+y\\n*** Add File: c/D.kt\\n+z\\n*** Delete File: e/F.kt\\n*** End Patch"
+        val codex = event("codex", """{"event":"PostToolUse","session_id":"s","cwd":"/repo","tool_name":"apply_patch","tool_input":{"command":"$patch"}}""")
+
+        assertEquals("PostToolUse", codex.name)
+        assertEquals(listOf(Path.of("/repo/a/B.kt"), Path.of("/repo/c/D.kt")), codex.editedFiles())
+    }
+
+    @Test
+    fun `one json object is read without waiting for the stream to end`() {
+        val stream = ByteArrayInputStream("""  {"a":"}\"{","b":{"c":1}}{"next":true}""".toByteArray())
+
+        assertEquals("""{"a":"}\"{","b":{"c":1}}""", readJsonObject(stream))
+        assertEquals("""{"next":true}""", readJsonObject(stream))
+        assertNull(readJsonObject(stream))
+    }
+}
