@@ -42,6 +42,9 @@ internal class Settings(private val home: Home, environment: Map<String, String>
     /** How many analyses run at once. */
     val threads: Int = environment["ENTANGLER_THREADS"]?.toIntOrNull() ?: (Runtime.getRuntime().availableProcessors() * 2 / 3).coerceIn(2, 12)
 
+    /** How long one thread stays busy after each hook event to keep the processor at full speed. Zero, the default, never does. */
+    val keepWarmMillis: Long = TimeUnit.SECONDS.toMillis(environment["ENTANGLER_KEEP_WARM_SECONDS"]?.toLongOrNull() ?: 0)
+
     private val switches = Fresh<Path, String>(FRESH_MILLIS)
 
     /** Makes the next read of every switch see what is on disk now. */
