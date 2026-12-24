@@ -12,7 +12,7 @@ import java.util.concurrent.ConcurrentHashMap
  * tree, so they run per worktree, not per file. Each check is its own job on [pool], so checks and worktrees run side by side.
  * The checks that took longest last time are queued first, because a run ends when its slowest check does.
  *
- * The checks read only what git tracks, so a worktree's last run answers for it until its [TreeState] changes.
+ * A worktree's last run answers for it until its [TreeState] or the checks' own jars change.
  */
 internal class RepoChecks(private val host: Host, private val pool: Pool) {
     private class Checked(val findings: List<Finding>, val failure: String?)
@@ -60,8 +60,10 @@ internal class RepoChecks(private val host: Host, private val pool: Pool) {
         return read.thenCompose { if (it == null) start(worktree, priority, UNOBSERVED) else reuse(worktree, priority, it.fingerprint) }
     }
 
-    private fun reuse(worktree: Worktree, priority: Int, seen: String): CompletableFuture<Analysis?> =
-        synchronized(lastRuns) {
+    private fun reuse(worktree: Worktree, priority: Int, fingerprint: String): CompletableFuture<Analysis?> {
+        val distribution = worktree.profile.repoChecks?.let { host.toolchain.built(worktree, it.distribution) }
+        val seen = "$fingerprint|${distribution?.let { host.disk.stamp(host.disk.jars(it)) }}"
+        return synchronized(lastRuns) {
             val last = lastRuns[worktree.root]
             if (last != null && last.seen == seen && last.usable()) {
                 last.jobs.forEach { pool.promote(it, priority) }
@@ -70,6 +72,7 @@ internal class RepoChecks(private val host: Host, private val pool: Pool) {
                 launch(worktree, priority, UNOBSERVED, seen).also { lastRuns[worktree.root] = it }.result
             }
         }
+    }
 
     private fun launch(worktree: Worktree, priority: Int, observe: (String, Long) -> Unit, seen: String?): Run {
         val profile = worktree.profile.repoChecks ?: return Run(seen, emptyList(), CompletableFuture.completedFuture(null))
