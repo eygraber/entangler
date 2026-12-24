@@ -3,10 +3,12 @@ package com.toasttab.entangler.bridge.lint
 import com.android.tools.lint.PooledMain
 import com.android.tools.lint.UastEnvironment
 import com.toasttab.entangler.bridge.EventThread
+import com.toasttab.entangler.bridge.Place
+import com.toasttab.entangler.bridge.Places
 import java.io.File
 import java.util.concurrent.locks.ReentrantLock
-import kotlin.concurrent.withLock
 import java.util.function.Function
+import kotlin.concurrent.withLock
 
 /**
  * Runs lint's command-line entry point on one Kotlin file while keeping the compiler environment for its classpath alive between
@@ -21,7 +23,11 @@ import java.util.function.Function
  * `keep`. With `count` it reports how many are alive.
  */
 class LintBridge : Function<Map<String, Any?>, Map<String, Any?>>, AutoCloseable {
-    private val environments = Environments()
+    private val seats =
+        Places<Seat>(System::nanoTime) { seat ->
+            seat.environment?.dispose()
+            seat.environment = null
+        }
 
     init {
         EventThread.retire()
@@ -29,94 +35,35 @@ class LintBridge : Function<Map<String, Any?>, Map<String, Any?>>, AutoCloseable
 
     override fun apply(request: Map<String, Any?>): Map<String, Any?> =
         when (request["command"]) {
-            "trim" -> mapOf("closed" to environments.trim(request["idleMillis"] as Long, request["keep"] as Int))
-            "count" -> mapOf("count" to environments.count())
+            "trim" -> mapOf("closed" to seats.trim(request["idleMillis"] as Long, request["keep"] as Int))
+            "count" -> mapOf("count" to seats.all().count { it.environment != null })
             else -> analyze(request)
         }
 
     override fun close() {
-        environments.close()
+        seats.close()
         UastEnvironment.disposeApplicationEnvironment()
     }
 
     private fun analyze(request: Map<String, Any?>): Map<String, Any?> {
-        val seat = environments.enter(request["environment"] as String)
+        val seat = seats.enter(request["environment"] as String) { Seat(request["environment"] as String) }
         try {
-            val main = PooledMain(seat, File(request["empty"] as String), File(request["path"] as String), request["content"] as String)
-            val exit = main.run((request["args"] as List<*>).map { it as String }.toTypedArray())
-            return mapOf("exit" to exit, "reused" to main.reused, "served" to main.served)
+            return seat.turn.withLock {
+                val main = PooledMain(seat, File(request["empty"] as String), File(request["path"] as String), request["content"] as String)
+                val exit = main.run((request["args"] as List<*>).map { it as String }.toTypedArray())
+                mapOf("exit" to exit, "reused" to main.reused, "served" to main.served)
+            }
         } finally {
-            environments.leave(seat, request["limit"] as Int)
+            seats.leave(seat, request["limit"] as Int)
         }
     }
 }
 
 /** The place of one compiler environment, held by one run at a time. */
-class Seat internal constructor(internal val key: String) {
+class Seat internal constructor(key: String) : Place(key) {
     internal val turn = ReentrantLock()
-    internal var users = 0
-    internal var usedAt = 0L
 
     /** The environment an earlier run left here. Null until a run builds one, and again after a run that failed. */
+    @Volatile
     var environment: UastEnvironment? = null
-}
-
-/** Compiler environments that outlive a lint run, least recently used first. */
-class Environments : AutoCloseable {
-    private val pooling = ReentrantLock()
-    private val seats = mutableMapOf<String, Seat>()
-
-    /** Waits for the environment named [key] to be free and takes it. */
-    fun enter(key: String): Seat {
-        val seat =
-            pooling.withLock {
-                seats.getOrPut(key) { Seat(key) }.also { it.users++ }
-            }
-        seat.turn.lock()
-        return seat
-    }
-
-    /** Gives the seat back and disposes the least recently used free environments beyond [limit]. */
-    fun leave(seat: Seat, limit: Int) {
-        seat.turn.unlock()
-        val closing =
-            pooling.withLock {
-                seat.users--
-                seat.usedAt = System.nanoTime()
-                val evicted = seats.values.filter { it.users == 0 }.sortedBy { it.usedAt }.take((seats.size - limit).coerceAtLeast(0))
-                evicted.forEach { seats.remove(it.key) }
-                evicted
-            }
-        closing.forEach(::dispose)
-    }
-
-    fun trim(idleMillis: Long, keep: Int): Int {
-        val closing =
-            pooling.withLock {
-                val now = System.nanoTime()
-                val idle = seats.values.filter { it.users == 0 }.sortedBy { it.usedAt }
-                val expired = idle.filter { now - it.usedAt > idleMillis * 1_000_000 }
-                val chosen = expired + (idle - expired.toSet()).take((seats.size - expired.size - keep).coerceAtLeast(0))
-                chosen.forEach { seats.remove(it.key) }
-                chosen
-            }
-        closing.forEach(::dispose)
-        return closing.size
-    }
-
-    fun count(): Int =
-        pooling.withLock { seats.values.count { it.environment != null } }
-
-    override fun close() {
-        val all =
-            pooling.withLock {
-                seats.values.toList().also { seats.clear() }
-            }
-        all.forEach(::dispose)
-    }
-
-    private fun dispose(seat: Seat) {
-        seat.environment?.dispose()
-        seat.environment = null
-    }
 }
