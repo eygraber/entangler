@@ -28,12 +28,13 @@ internal class Install(private val home: Home, private val port: Int, private va
     private val pretty = Json { prettyPrint = true }
     private val url = "http://127.0.0.1:$port/hook/claude/$token"
 
+    /** Session starts and prompts go through the launcher, which starts a worker that is not running. Other events go straight to HTTP. */
     fun claude(root: Path): String =
         rewrite(root.resolve(".claude/settings.local.json")) { hooks ->
             hooks +
                 mapOf(
                     "SessionStart" to group(null, command(15)),
-                    "UserPromptSubmit" to group(null, http(5)),
+                    "UserPromptSubmit" to group(null, command(15)),
                     "PreToolUse" to group("Edit|Write|MultiEdit", http(5)),
                     "PostToolUse" to group(null, http(5)),
                     "Stop" to group(null, http(60)),
