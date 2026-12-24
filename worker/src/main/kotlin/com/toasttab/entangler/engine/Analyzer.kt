@@ -34,14 +34,27 @@ internal class Source(val relPath: String, val content: String) {
  * A file's content at one moment. Analyzers see [content], never the file on disk.
  *
  * @property context the session's other changed files that type-aware analyzers resolve [content] against, before the classpath
+ * @property verify whether an analyzer with a bridge also runs its command-line entry point and says where the two differ
  */
-internal class Target(val worktree: Worktree, val relPath: String, val content: String, val context: List<Source> = emptyList()) {
+internal class Target(val worktree: Worktree, val relPath: String, val content: String, val context: List<Source> = emptyList(), val verify: Boolean = false) {
     val hash: String = sha256(content)
     val fileName: String = relPath.substringAfterLast('/')
     val real: Path = worktree.root.resolve(relPath)
 
     /** Identifies [context]. Empty when there is none. */
     val contextHash: String = if (context.isEmpty()) "" else sha256(context.joinToString("|") { "${it.relPath}:${it.hash}" })
+}
+
+/** How a type-aware analyzer runs one request. */
+internal enum class EnginePath {
+    /** Compiler sessions that stay alive between requests, with the analyzer's command-line entry point as the fallback. */
+    BRIDGE,
+
+    /** The analyzer's command-line entry point, which is what its Gradle plugin calls. */
+    CLI,
+
+    /** Both, reporting any difference. The command-line answer is the one used. */
+    VERIFY,
 }
 
 internal sealed interface Plan {
