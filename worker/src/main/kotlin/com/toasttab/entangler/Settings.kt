@@ -39,6 +39,9 @@ internal class Settings(private val home: Home, environment: Map<String, String>
     /** How long a result stays on disk after it was last used. */
     val resultTtlMillis: Long = TimeUnit.DAYS.toMillis(environment["ENTANGLER_RESULT_DAYS"]?.toLongOrNull() ?: 14)
 
+    /** How long an hour of metrics is kept. */
+    val metricDays: Long = environment["ENTANGLER_METRIC_DAYS"]?.toLongOrNull() ?: 400
+
     /**
      * How many analyses run at once. The default is a third more than the cores, so that when every core is busy a short analysis
      * shares one instead of waiting behind long ones.

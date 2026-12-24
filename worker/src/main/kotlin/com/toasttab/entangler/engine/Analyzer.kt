@@ -16,8 +16,11 @@ internal enum class Outcome {
     FAILED,
 }
 
-/** @property micros how long the analyzer ran, not counting time spent queued */
-internal class Analysis(val outcome: Outcome, val findings: List<Finding>, val note: String?, val micros: Long, val cached: Boolean) {
+/**
+ * @property micros how long the analyzer ran, not counting time spent queued
+ * @property cold whether the run had to build the compiler session it used
+ */
+internal class Analysis(val outcome: Outcome, val findings: List<Finding>, val note: String?, val micros: Long, val cached: Boolean, val cold: Boolean = false) {
     fun asCached(): Analysis =
         Analysis(outcome, findings, note, micros, true)
 }
@@ -45,8 +48,8 @@ internal sealed interface Plan {
     /** The analyzer does not cover this file. */
     data object NotApplicable : Plan
 
-    /** The analyzer covers this file but cannot run, for the stated reason. */
-    class Skip(val reason: String) : Plan
+    /** The analyzer covers this file but cannot run. [code] names the kind of reason, for counting. [reason] states it in full. */
+    class Skip(val code: String, val reason: String) : Plan
 
     /**
      * @property fingerprint names everything besides the content that determines the result
@@ -71,10 +74,10 @@ internal interface Analyzer {
 }
 
 /** What one analyzer run concluded. */
-internal class Verdict(val outcome: Outcome, val findings: List<Finding>, val note: String? = null)
+internal class Verdict(val outcome: Outcome, val findings: List<Finding>, val note: String? = null, val cold: Boolean = false)
 
 internal inline fun timed(block: () -> Verdict): Analysis {
     val start = System.nanoTime()
     val verdict = block()
-    return Analysis(verdict.outcome, verdict.findings, verdict.note, (System.nanoTime() - start) / 1_000, false)
+    return Analysis(verdict.outcome, verdict.findings, verdict.note, (System.nanoTime() - start) / 1_000, false, verdict.cold)
 }

@@ -29,12 +29,16 @@ internal class FileState(val worktree: Worktree, val relPath: String) {
 
 internal class Session(val id: String, val harness: String) {
     val files = LinkedHashMap<Path, FileState>()
+
+    /** When the session last sent an event, on the clock of the [Sessions] that holds it. */
+    @Volatile
+    var lastEvent = 0L
     var repoBaseline: CompletableFuture<Analysis?>? = null
     val repoDelivered = HashSet<String>()
 }
 
 /** The sessions that sent an event within the idle limit. */
-internal class Sessions(idleLimitMillis: Long, ticker: Ticker) {
+internal class Sessions(idleLimitMillis: Long, private val ticker: Ticker) {
     private val sessions = Caffeine.newBuilder().expireAfterAccess(Duration.ofMillis(idleLimitMillis)).ticker(ticker).executor(Runnable::run).build<String, Session>()
 
     val size: Int
@@ -44,7 +48,13 @@ internal class Sessions(idleLimitMillis: Long, ticker: Ticker) {
         }
 
     fun get(id: String, harness: String): Session =
-        sessions.get(id) { Session(id, harness) }
+        sessions.get(id) { Session(id, harness) }.also { it.lastEvent = ticker.read() }
+
+    /** How many sessions sent an event within the last [millis]. */
+    fun active(millis: Long): Int {
+        val since = ticker.read() - millis * 1_000_000
+        return sessions.asMap().values.count { it.lastEvent >= since }
+    }
 }
 
 /** Identifies a finding by what it says about which line of text, so it survives the line moving. */

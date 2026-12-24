@@ -72,6 +72,7 @@ internal class Worker(private val home: Home) {
     private val host = Host(home, settings, toolchain, ModuleModels(), baselines, shadows, disk, ::log)
     private val detektLoaders = Loaders(DETEKT_LOADER_LIMIT, disk)
     private val cache = ResultCache(openStore(), RESULTS_IN_MEMORY, ::fail)
+    private val metrics = Metrics(home.metrics, settings.metricDays, System::currentTimeMillis, ::fail)
     private val pool = Pool("analysis", settings.threads, ::fail)
     private val scheduler =
         Scheduler(
@@ -85,15 +86,17 @@ internal class Worker(private val home: Home) {
             cache = cache,
             buildStamp = disk.stamp(home.root.resolve("build/dist/lib/worker.jar")),
             pool = pool,
+            metrics = metrics,
             onError = ::fail,
         )
     private val events = EventLog(home.logs)
     private val sessions = Sessions(TimeUnit.HOURS.toMillis(12), Ticker.systemTicker())
     private val repoChecks = RepoChecks(host, Pool("repo-check", settings.repoCheckThreads, ::fail))
-    private val guidance = Guidance(worktrees, scheduler, repoChecks, sessions, events, settings)
+    private val guidance = Guidance(worktrees, scheduler, repoChecks, sessions, events, settings, metrics)
     private val keepWarm = KeepWarm(TimeUnit.MILLISECONDS.toNanos(settings.keepWarmMillis))
     private val fronts = Fronts(::hook, ::admin, ::timings, ::fail)
     private val idleLimitMillis = TimeUnit.MINUTES.toMillis(System.getenv("ENTANGLER_IDLE_MINUTES")?.toLongOrNull() ?: 120)
+    private var collected = 0L
 
     fun serve() {
         listOf(home.run, home.logs, home.cache, home.scratch).forEach { it.createDirectories() }
@@ -110,6 +113,7 @@ internal class Worker(private val home: Home) {
             Thread {
                 home.socket.deleteIfExists()
                 cache.close()
+                metrics.close()
             }
         )
         fronts.listenUnix(home.socket)
@@ -120,19 +124,33 @@ internal class Worker(private val home: Home) {
         }
         log("ready pid=${ProcessHandle.current().pid()} port=${port()}")
         while (true) {
-            Thread.sleep(30_000)
+            Thread.sleep(HOUSEKEEPING_MILLIS)
             if (fronts.mcpConnections.get() == 0 && System.currentTimeMillis() - guidance.lastEventMillis > idleLimitMillis) {
                 log("idle exit")
                 exitProcess(0)
             }
             scheduler.trim(settings.sessionIdleMillis, settings.sessionLimit)
+            measure()
         }
+    }
+
+    /** Records what the process is using, when anything happened since the last time, and writes the metrics down. */
+    private fun measure() {
+        val collecting = ManagementFactory.getGarbageCollectorMXBeans().sumOf { it.collectionTime }
+        if (System.currentTimeMillis() - guidance.lastEventMillis < HOUSEKEEPING_MILLIS) {
+            val runtime = Runtime.getRuntime()
+            metrics.record("heap used MB", (runtime.totalMemory() - runtime.freeMemory()) / MEGABYTE)
+            metrics.record("collecting ms per half minute", collecting - collected)
+        }
+        collected = collecting
+        metrics.flush()
     }
 
     private fun admin(words: List<String>): String =
         when (words.firstOrNull()) {
             "status" -> status()
             "report" -> Report.render(events.file)
+            "metrics" -> metrics.report(words.getOrNull(1)?.toLongOrNull() ?: METRIC_HOURS)
             "check" -> words.drop(1).joinToString("") { check(Path.of(it)) }
             "repo-check" -> words.getOrNull(1)?.let { repoCheck(Path.of(it), words.getOrNull(2) == "reuse") } ?: "usage: repo-check <worktree> [reuse]\n"
             "trim" -> trim(words.getOrNull(1)?.toIntOrNull() ?: 0)
@@ -150,7 +168,7 @@ internal class Worker(private val home: Home) {
                 }
                 "stopping\n"
             }
-            else -> "commands: status report check repo-check trim mode detekt lint register unregister install uninstall stop\n"
+            else -> "commands: status report metrics check repo-check trim mode detekt lint register unregister install uninstall stop\n"
         }
 
     /** Closes all but the [keep] most recently used compiler sessions of each analyzer, to give memory back. */
@@ -173,7 +191,13 @@ internal class Worker(private val home: Home) {
 
     private fun hook(event: HookEvent): String {
         keepWarm.touch()
-        return guidance.handle(event)
+        val started = System.nanoTime()
+        try {
+            return guidance.handle(event)
+        } finally {
+            metrics.record("hook µs|${event.harness}|${event.name}", (System.nanoTime() - started) / 1_000)
+            metrics.record("sessions active within a minute", sessions.active(ACTIVE_MILLIS).toLong())
+        }
     }
 
     private fun check(file: Path): String {
@@ -361,3 +385,6 @@ private const val DETEKT_LOADER_LIMIT = 2
 private const val RESULTS_IN_MEMORY = 4_000
 private const val RESULTS_ON_DISK = 200_000
 private const val MEGABYTE = 1024 * 1024
+private const val HOUSEKEEPING_MILLIS = 30_000L
+private const val ACTIVE_MILLIS = 60_000L
+private const val METRIC_HOURS = 24L

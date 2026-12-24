@@ -35,8 +35,8 @@ internal class LintAnalyzer(private val host: Host) : Analyzer {
     /** One issue of a lint report, with [file] relative to the analyzed tree. */
     private data class Issue(val id: String, val severity: String, val message: String, val file: String, val line: Int, val column: Int)
 
-    /** What one lint run produced. [issues] is null when it wrote no report. */
-    private class Report(val exit: Int, val issues: List<Issue>?)
+    /** What one lint run produced. [issues] is null when it wrote no report. [cold] says the run built its compiler environment. */
+    private class Report(val exit: Int, val issues: List<Issue>?, val cold: Boolean)
 
     private val loaders = Loaders(LOADER_LIMIT, host.disk)
     private val breaker = Breaker(BRIDGE_FAILURE_LIMIT, BRIDGE_REST_MILLIS)
@@ -50,12 +50,12 @@ internal class LintAnalyzer(private val host: Host) : Analyzer {
         if (!profile.files.covers(target.relPath)) {
             return Plan.NotApplicable
         }
-        val tool = host.toolchain.tool(worktree, profile.version) ?: return Plan.Skip("lint is not fetched yet")
+        val tool = host.toolchain.tool(worktree, profile.version) ?: return Plan.Skip("tool", "lint is not fetched yet")
         val checks = host.toolchain.built(worktree, profile.checks)
         if (profile.checks != null && checks == null) {
-            return Plan.Skip("no worktree has built ${profile.checks.path}")
+            return Plan.Skip("rules", "no worktree has built ${profile.checks.path}")
         }
-        val classpath = host.classpath(target).getOrElse { return Plan.Skip(it.message.orEmpty()) }
+        val classpath = host.classpath(target) { return it }
         val baseline = profile.baseline?.let { worktree.root.resolve(it) }?.takeIf(disk::exists)
         val config = profile.config?.let { worktree.root.resolve(it) }
         val bridge = host.home.bridges.resolve("bridge-lint.jar").takeIf(disk::exists)
@@ -141,7 +141,7 @@ internal class LintAnalyzer(private val host: Host) : Analyzer {
         val findings =
             issues.filter { it.id !in inputs.profile.ignoredIssues && (it.severity == "Error" || it.severity == "Fatal") && it.file.endsWith(inputs.target.relPath) }
                 .map { Finding(id, it.id, it.message, it.line, it.column) }
-        return Verdict(Outcome.OK, findings)
+        return Verdict(Outcome.OK, findings, cold = report.cold)
     }
 
     /**
@@ -189,6 +189,7 @@ internal class LintAnalyzer(private val host: Host) : Analyzer {
                 args += "-Werror"
             }
             val hosted = loaders.get(inputs.toolClasspath, emptyList())
+            var cold = false
             val exit =
                 withContextLoader(hosted.loader) {
                     if (pooled) {
@@ -203,6 +204,7 @@ internal class LintAnalyzer(private val host: Host) : Analyzer {
                             )
                         val reply = hosted.part<Function<Map<String, Any?>, Map<String, Any?>>>("bridge", BRIDGE).apply(request)
                         check(reply["served"] == true) { "lint did not analyze the in-memory content" }
+                        cold = reply["reused"] == false
                         reply["exit"] as Int
                     } else {
                         val main = hosted.loader.loadClass("com.android.tools.lint.Main")
@@ -211,7 +213,7 @@ internal class LintAnalyzer(private val host: Host) : Analyzer {
                 }
             val issues = if (report.exists()) issues(report, shadow) else null
             report.deleteIfExists()
-            Report(exit, issues)
+            Report(exit, issues, cold)
         }
 
     private fun issues(report: Path, shadow: Shadow): List<Issue> {

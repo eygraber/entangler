@@ -50,7 +50,7 @@ import java.util.function.Function
  * (rule jars), `pluginsName` (names their contents), `classpath`, `friends`, `jvmTarget`, `relPath`, `content`, `context` (pairs of
  * relative path and content that the file may refer to) and `baseline`.
  * Reply keys: `issues` (rule, message, line, column, severity, suppressed), `errors` (line, column, message for each compiler error
- * in the file) and `phases` (microseconds by phase).
+ * in the file), `phases` (microseconds by phase) and `reused` (an earlier request built the setup).
  *
  * A request with `command` set to `trim` closes the setups of one kind (`full`) unused for `idleMillis`, then the least recently
  * used beyond `keep`. With `count` it reports how many setups of that kind are alive.
@@ -90,7 +90,12 @@ class DetektBridge : Function<Map<String, Any?>, Map<String, Any?>>, AutoCloseab
         val slot = acquire(request)
         var full: Setup? = null
         try {
-            val setup = slot.setup { create(request) }
+            var reused = true
+            val setup =
+                slot.setup {
+                    reused = false
+                    create(request)
+                }
             phase("setup")
             val target = setup.file(request.text("relPath"), request.text("content"))
             val context = request.pairs("context").map { (relPath, content) -> setup.file(relPath, content) }
@@ -114,7 +119,7 @@ class DetektBridge : Function<Map<String, Any?>, Map<String, Any?>>, AutoCloseab
             phase("rules")
             val kept = request["baseline"]?.let { BaselineResultMapping().filterByBaseline(Path.of(it.toString()), issues) } ?: issues
             phase("baseline")
-            return mapOf("issues" to kept.map(::describe), "errors" to errors, "phases" to phases)
+            return mapOf("issues" to kept.map(::describe), "errors" to errors, "phases" to phases, "reused" to reused)
         } catch (failure: Throwable) {
             synchronized(slots) {
                 slot.broken = true
