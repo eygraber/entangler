@@ -17,40 +17,37 @@ import kotlin.io.path.isRegularFile
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.readText
 
-/** A registered repository: its main checkout, its profile, and where to look for build outputs it does not have itself. */
-internal class Repo(val main: Path, val profile: Profile, private val donorMain: Path) {
+/** A registered repository: its main checkout and its profile. */
+internal class Repo(val main: Path, val profile: Profile) {
     @Volatile
     private var listed: Pair<Long, List<Path>> = 0L to emptyList()
 
-    /** The main checkout and linked worktrees of the donor repository, read from git's own bookkeeping. */
-    fun donors(): List<Path> {
+    /**
+     * The main checkout and its linked worktrees, read from git's own bookkeeping at most once a minute. A build output one of
+     * them lacks can come from another.
+     */
+    fun checkouts(): List<Path> {
         val (at, known) = listed
         if (System.currentTimeMillis() - at < 60_000) {
             return known
         }
-        val all = checkouts(donorMain)
+        val all =
+            listOf(main) +
+                main.resolve(".git/worktrees").takeIf { it.isDirectory() }?.listDirectoryEntries().orEmpty().mapNotNull { entry ->
+                    entry.resolve("gitdir").takeIf { it.isRegularFile() }?.readText()?.trim()?.let { Path.of(it).parent }?.takeIf { it.isDirectory() }
+                }
         listed = System.currentTimeMillis() to all
         return all
     }
-
-    /** This repository's main checkout and its linked worktrees. */
-    fun own(): List<Path> =
-        if (donorMain == main) donors() else checkouts(main)
-
-    private fun checkouts(main: Path): List<Path> =
-        listOf(main) +
-            main.resolve(".git/worktrees").takeIf { it.isDirectory() }?.listDirectoryEntries().orEmpty().mapNotNull { entry ->
-                entry.resolve("gitdir").takeIf { it.isRegularFile() }?.readText()?.trim()?.let { Path.of(it).parent }?.takeIf { it.isDirectory() }
-            }
 }
 
 internal class Worktree(val root: Path, val repo: Repo) {
     val profile: Profile = repo.profile
     private val modules = Fresh<String, String>(FRESH_MILLIS)
 
-    /** This worktree first, then every donor. */
+    /** This worktree first, then the repository's others. */
     fun buildRoots(): List<Path> =
-        listOf(root) + repo.donors().filter { it != root }
+        listOf(root) + repo.checkouts().filter { it != root }
 
     /** The directory of the Gradle module that owns [relPath], relative to the root, or null for files outside any module. */
     fun moduleOf(relPath: String): String? =
@@ -84,7 +81,7 @@ internal class Worktrees(private val home: Home) {
             entries.filterIsInstance<JsonObject>().mapNotNull { entry ->
                 val root = entry.str("root")?.let(Path::of) ?: return@mapNotNull null
                 val profile = home.profiles.resolve("${entry.str("profile")}.json").takeIf { it.exists() }?.let { parseObject(it.readText()) } ?: return@mapNotNull null
-                Repo(root, Profile(profile), entry.str("donorsFrom")?.let(Path::of) ?: root)
+                Repo(root, Profile(profile))
             }
         byRoot.clear()
         loaded = stamp to parsed
@@ -122,7 +119,7 @@ internal class Worktrees(private val home: Home) {
     /** The registered checkouts whose root [text] names, such as a shell command that changes into one. */
     fun named(text: String): List<Worktree> {
         val expanded = text.replace("~/", "$USER_HOME/").replace("\$HOME/", "$USER_HOME/")
-        return repos().flatMap { it.own() }.filter { names(expanded, it.toString()) }.mapNotNull(::at)
+        return repos().flatMap { it.checkouts() }.filter { names(expanded, it.toString()) }.mapNotNull(::at)
     }
 
     private fun names(text: String, root: String): Boolean {

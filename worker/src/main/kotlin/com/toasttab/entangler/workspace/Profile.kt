@@ -25,7 +25,7 @@ internal class Profile(source: JsonObject) {
  * Gradle tasks that tell an agent nothing the analyzers here do not, when its branch changes only files those analyzers cover.
  *
  * @property names the task names, without a project path
- * @property analyzers the analyzers whose findings stand in for the tasks
+ * @property analyzers the analyzers the tasks repeat
  * @property alsoReads files the tasks read and no analyzer here does: a branch that changes one still needs the tasks
  */
 internal class TaskProfile(source: JsonObject) {
