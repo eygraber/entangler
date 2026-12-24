@@ -17,6 +17,7 @@ import com.toasttab.entangler.workspace.TaskProfile
 import com.toasttab.entangler.workspace.TreeState
 import com.toasttab.entangler.workspace.Worktree
 import com.toasttab.entangler.workspace.Worktrees
+import com.toasttab.entangler.workspace.operationUnderWay
 import com.toasttab.entangler.workspace.readBranchChanges
 import com.toasttab.entangler.workspace.readCommitsSince
 import com.toasttab.entangler.workspace.readCommitted
@@ -199,7 +200,9 @@ internal class Guidance(
         }
         val deadline = System.nanoTime() + settings.stopWaitMillis * 1_000_000
         val changed = edited.mapTo(mutableSetOf()) { it.worktree.root }
-        val repo = session.checkouts.values.filter { it.worktree.root in changed }.flatMap { repoIntroduced(session, it, trees[it], deadline, record) }
+        val repo =
+            session.checkouts.values.filter { it.worktree.root in changed && !operationUnderWay(it.worktree.root) }
+                .flatMap { repoIntroduced(session, it, trees[it], deadline, record) }
         gather(session, settings.stopWaitMillis, record)
         val byState = edited.associateWith(::unresolved)
         val unresolved = byState.flatMap { (state, findings) -> findings.map { state to it } }
@@ -279,10 +282,16 @@ internal class Guidance(
     }
 
     /**
-     * Whether [analyzer]'s findings for this snapshot can be believed. Lint cannot tell that its input did not compile, so it is
-     * believed only when type resolution on the same content succeeded. Null while that is not known yet.
+     * Whether [analyzer]'s findings for this snapshot can be believed. None are when ktlint could not read the content: a file
+     * with conflict markers in it, or one a command is partway through rewriting, is not source yet. Lint cannot tell that its
+     * input did not compile, so it is believed only when type resolution on the same content succeeded. Null while that is not
+     * known yet.
      */
     private fun trusted(snapshot: Snapshot, analyzer: String, deadline: Long): Boolean? {
+        val read = snapshot.analyses["ktlint"]?.let { await(it, deadline) ?: return null }
+        if (read?.outcome == Outcome.FAILED) {
+            return false
+        }
         if (analyzer != "lint") {
             return true
         }
@@ -371,6 +380,9 @@ internal class Guidance(
     private fun survey(worktree: Worktree, since: String?): Survey =
         runCatching {
             val root = worktree.root
+            if (operationUnderWay(root)) {
+                return Survey(null, emptyMap())
+            }
             val tree = readTreeState(root) ?: return Survey(null, emptyMap())
             val changed = linkedMapOf<String, String?>()
             if (since != null && tree.commit != null && tree.commit != since) {
@@ -448,6 +460,9 @@ internal class Guidance(
 
     private fun review(worktree: Worktree, covered: List<TaskProfile>): Review {
         val root = worktree.root
+        if (operationUnderWay(root)) {
+            return Review("a merge or rebase is unfinished", emptyList(), null)
+        }
         val tree = readTreeState(root) ?: return Review("git could not report on the checkout", emptyList(), null)
         val changes = readBranchChanges(root, tree) ?: return Review("the branch has no base to compare with", emptyList(), null)
         val alsoRead = changes.files.firstOrNull { file -> covered.any { it.alsoReads.covers(file) } }
@@ -459,7 +474,7 @@ internal class Guidance(
         if (sources.size > if (asked.any(COMPILING::contains)) MAX_REVIEWED_COMPILING else MAX_REVIEWED) {
             return Review("the branch changes ${sources.size} source files", sources, null)
         }
-        val started = if ("lint" in asked) asked + "detekt-tr" else asked
+        val started = asked + "ktlint" + listOfNotNull("detekt-tr".takeIf { "lint" in asked })
         val before = readCommitted(root, changes.base, sources)
         val runs =
             sources.mapNotNull { relPath ->
