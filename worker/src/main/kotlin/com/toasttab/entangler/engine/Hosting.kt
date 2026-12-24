@@ -13,8 +13,12 @@ import kotlin.io.path.deleteIfExists
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.writeText
 
-/** An isolated class loader and the long-lived objects created inside it, which are closed with it. */
-internal class Hosted(val loader: URLClassLoader) : AutoCloseable {
+/**
+ * An isolated class loader and the long-lived objects created inside it, which are closed with it.
+ *
+ * @property usedAt the count of requests when this was last asked for
+ */
+internal class Hosted(val loader: URLClassLoader, @Volatile var usedAt: Long) : AutoCloseable {
     private val parts = ConcurrentHashMap<String, Any>()
 
     /** The object named [name], created inside the loader on first use. */
@@ -38,30 +42,33 @@ internal class Hosted(val loader: URLClassLoader) : AutoCloseable {
  * or the worker. A changed jar gets a new loader, and the least recently used loader beyond the limit is closed.
  */
 internal class Loaders(private val limit: Int, private val disk: Disk) {
-    private val loaders = LinkedHashMap<String, Hosted>(4, 0.75f, true)
+    private val loaders = ConcurrentHashMap<String, Hosted>()
+    private val requests = AtomicLong()
 
     /**
      * @param fetched jars this tool fetched, which are the same files for every worktree
      * @param built jars a worktree built, which worktrees share when their contents are equal
      */
-    @Synchronized
     fun get(fetched: List<Path>, built: List<Path>): Hosted {
-        val key = "${disk.stamp(fetched)}#${disk.identity(built)}"
-        loaders[key]?.let { return it }
-        val hosted = Hosted(URLClassLoader((fetched + built).map { it.toUri().toURL() }.toTypedArray(), ClassLoader.getPlatformClassLoader()))
-        loaders[key] = hosted
-        while (loaders.size > limit) {
-            val eldest = loaders.entries.first()
-            loaders.remove(eldest.key)
-            eldest.value.close()
+        val request = requests.incrementAndGet()
+        val hosted =
+            loaders.computeIfAbsent("${disk.stamp(fetched)}#${disk.identity(built)}") {
+                Hosted(URLClassLoader((fetched + built).map { it.toUri().toURL() }.toTypedArray(), ClassLoader.getPlatformClassLoader()), request)
+            }
+        hosted.usedAt = request
+        if (loaders.size > limit) {
+            loaders.entries.sortedBy { it.value.usedAt }.take((loaders.size - limit).coerceAtLeast(0)).forEach { (key, eldest) ->
+                if (loaders.remove(key, eldest)) {
+                    eldest.close()
+                }
+            }
         }
         return hosted
     }
 
     /** Every live loader, least recently used first. */
-    @Synchronized
     fun all(): List<Hosted> =
-        loaders.values.toList()
+        loaders.values.sortedBy { it.usedAt }
 }
 
 internal inline fun <T> withContextLoader(loader: ClassLoader, block: () -> T): T {
