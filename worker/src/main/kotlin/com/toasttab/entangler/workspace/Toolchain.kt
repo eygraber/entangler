@@ -3,12 +3,13 @@ package com.toasttab.entangler.workspace
 import com.toasttab.entangler.FRESH_MILLIS
 import com.toasttab.entangler.Fresh
 import com.toasttab.entangler.Home
+import org.tomlj.Toml
+import org.tomlj.TomlTable
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
-import kotlin.io.path.readLines
 
 /** Locates the analyzer jars for the versions a worktree pins, and the rule artifacts a worktree or a donor has built. */
 internal class Toolchain(private val home: Home, private val log: (String) -> Unit) {
@@ -29,7 +30,7 @@ internal class Toolchain(private val home: Home, private val log: (String) -> Un
             return null
         }
         val stamp = Files.getLastModifiedTime(catalog).toMillis()
-        return versions[catalog]?.takeIf { it.stamp == stamp } ?: Versions(stamp, parse(catalog)).also { versions[catalog] = it }
+        return versions[catalog]?.takeIf { it.stamp == stamp } ?: Versions(stamp, catalogVersions(catalog)).also { versions[catalog] = it }
     }
 
     /**
@@ -68,20 +69,18 @@ internal class Toolchain(private val home: Home, private val log: (String) -> Un
                 ?: roots.map { it.resolve(artifact.path) }.filter { it.exists() }.maxByOrNull { Files.getLastModifiedTime(it).toMillis() }
         }
     }
-
-    private fun parse(catalog: Path): Map<String, String> {
-        val values = HashMap<String, String>()
-        var inVersions = false
-        for (line in catalog.readLines()) {
-            val trimmed = line.trim()
-            if (trimmed.startsWith("[")) {
-                inVersions = trimmed == "[versions]"
-            } else if (inVersions) {
-                VERSION_LINE.matchEntire(trimmed)?.let { values[it.groupValues[1]] = it.groupValues[2] }
-            }
-        }
-        return values
-    }
 }
 
-private val VERSION_LINE = Regex("""([A-Za-z0-9_.-]+)\s*=\s*"([^"]+)".*""")
+/** The catalog's `[versions]` table: each plain version, and for a rich version the one it requires, pins or prefers. */
+internal fun catalogVersions(catalog: Path): Map<String, String> {
+    val versions = Toml.parse(catalog).getTable("versions") ?: return emptyMap()
+    return versions.keySet().mapNotNull { name ->
+        when (val value = versions.get(listOf(name))) {
+            is String -> name to value
+            is TomlTable -> RICH_VERSION_KEYS.firstNotNullOfOrNull(value::getString)?.let { name to it }
+            else -> null
+        }
+    }.toMap()
+}
+
+private val RICH_VERSION_KEYS = listOf("require", "strictly", "prefer")
