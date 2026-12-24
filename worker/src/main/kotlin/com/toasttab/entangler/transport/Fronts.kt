@@ -16,6 +16,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.json.addJsonObject
 import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetAddress
@@ -32,9 +33,19 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The worker's three front doors. Claude Code posts hook events over loopback HTTP, Codex calls an MCP tool over a long-lived
- * socket connection, and command hooks and the launcher use a one-line protocol on the same socket.
+ * socket connection, and command hooks, the launcher and benchmarks use a line protocol on the same socket.
+ *
+ * Line protocol requests: `HOOK <harness>` followed by the event's JSON, `CMD <words>`, and `CHECK <content bytes> <path>` followed
+ * by content to analyze as if it were the file at that path.
+ *
+ * @param check analyzes content for a path and returns the timings as JSON
  */
-internal class Fronts(private val hook: (HookEvent) -> String, private val admin: (List<String>) -> String, private val onError: (String, Throwable) -> Unit) {
+internal class Fronts(
+    private val hook: (HookEvent) -> String,
+    private val admin: (List<String>) -> String,
+    private val check: (String, String) -> String,
+    private val onError: (String, Throwable) -> Unit,
+) {
     private val pool = Executors.newCachedThreadPool { Thread.ofPlatform().name("front").daemon(true).unstarted(it) }
 
     /** Open MCP connections. Each one is a live Codex session. */
@@ -102,11 +113,13 @@ internal class Fronts(private val hook: (HookEvent) -> String, private val admin
             }
             return
         }
-        val words = readLine(input).split(' ').filter { it.isNotEmpty() }
+        val line = readLine(input)
+        val words = line.split(' ').filter { it.isNotEmpty() }
         val reply =
             when (words.firstOrNull()) {
                 "HOOK" -> readJsonObject(input)?.let(::parseObject)?.let { answer(words.getOrElse(1) { "claude" }, it) } ?: "{}"
                 "CMD" -> admin(words.drop(1))
+                "CHECK" -> checkContent(line, input)
                 else -> ""
             }
         output.write(reply.toByteArray())
@@ -177,6 +190,12 @@ internal class Fronts(private val hook: (HookEvent) -> String, private val admin
             }
         }
 
+    private fun checkContent(line: String, input: InputStream): String {
+        val header = line.removePrefix("CHECK").trim()
+        val length = header.substringBefore(' ').toIntOrNull() ?: return ""
+        return check(header.substringAfter(' '), input.readNBytes(length).toString(Charsets.UTF_8))
+    }
+
     /** A hook must never fail the harness, so any error becomes an empty reply. */
     private fun answer(harness: String, payload: JsonObject): String =
         try {
@@ -187,13 +206,13 @@ internal class Fronts(private val hook: (HookEvent) -> String, private val admin
         }
 
     private fun readLine(input: InputStream): String {
-        val line = StringBuilder()
+        val line = ByteArrayOutputStream()
         while (true) {
             val byte = input.read()
             if (byte < 0 || byte == '\n'.code) {
-                return line.toString()
+                return line.toString(Charsets.UTF_8)
             }
-            line.append(byte.toChar())
+            line.write(byte)
         }
     }
 }

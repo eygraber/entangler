@@ -225,7 +225,7 @@ internal class Guidance(
 
     private fun repoIntroduced(session: Session, worktree: Worktree, deadline: Long, record: Record): List<Finding> {
         val baseline = session.repoBaseline?.let { await(it, deadline) }
-        val now = await(CompletableFuture.supplyAsync({ repoChecks.run(worktree) }, repoLane), deadline)
+        val now = await(CompletableFuture.supplyAsync({ repoChecks.run(worktree, UNOBSERVED) }, repoLane), deadline)
         if (now == null) {
             record.pending++
             return emptyList()
@@ -241,7 +241,7 @@ internal class Guidance(
             return
         }
         val worktree = event.cwd?.let(worktrees::at) ?: return
-        session.repoBaseline = CompletableFuture.supplyAsync({ runCatching { repoChecks.run(worktree) }.getOrNull() }, repoLane)
+        session.repoBaseline = CompletableFuture.supplyAsync({ runCatching { repoChecks.run(worktree, UNOBSERVED) }.getOrNull() }, repoLane)
         val relPath = lastAnalyzed[worktree.repo.main] ?: return
         val content = read(worktree.root.resolve(relPath)) ?: return
         scheduler.submit(Target(worktree, relPath, "$content\n// warm-up ${System.nanoTime()}\n"), SPECULATIVE)
@@ -331,7 +331,7 @@ internal class Guidance(
             put("file", state?.relPath)
             put("analyzer", analyzer)
             put("outcome", analysis.outcome.name)
-            put("millis", analysis.millis)
+            put("micros", analysis.micros)
             put("cached", analysis.cached)
             put("findings", analysis.findings.size)
             put("note", analysis.note)
@@ -377,3 +377,4 @@ private const val MAX_MESSAGE = 300
 private const val MAX_DISCOVERED = 40
 private const val MAX_FILE_BYTES = 1_000_000L
 private val SOURCE_SUFFIXES = listOf(".kt", ".kts", ".java")
+private val UNOBSERVED: (String, Long) -> Unit = { _, _ -> }
