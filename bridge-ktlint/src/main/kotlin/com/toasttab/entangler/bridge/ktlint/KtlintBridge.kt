@@ -11,37 +11,34 @@ import com.pinterest.ktlint.rule.engine.core.api.propertyTypes
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.ServiceLoader
+import java.util.concurrent.ConcurrentHashMap
 import java.util.function.Function
 
 /**
  * Runs ktlint the way Spotless does: every rule set on the classpath, with the repository's `.editorconfig` as defaults. Calls may
  * overlap.
  *
- * Input: file content, the file's real path, the `.editorconfig` path, and a name for that file's content. Output: `clean` or
- * `dirty` (whether formatting would change the content or leave an error), then one `line<TAB>column<TAB>rule<TAB>detail` entry per
- * lint error.
+ * Request keys: `content`, `path` (the file's real path), `editorConfig` (the `.editorconfig` path) and `settings` (a name for that
+ * file's content). Reply keys: `clean` (formatting leaves the content as it is and reports no error) and `errors` (line, column,
+ * rule and detail of each lint error in content that is not clean).
  */
-public class KtlintBridge : Function<Array<String>, Array<String>> {
+public class KtlintBridge : Function<Map<String, Any?>, Map<String, Any?>> {
     private val providers: Set<RuleProvider> =
         ServiceLoader.load(RuleSetProviderV3::class.java, javaClass.classLoader).flatMap { it.getRuleProviders() }.toSet()
-    private val engines =
-        object : LinkedHashMap<String, KtLintRuleEngine>(8, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, KtLintRuleEngine>): Boolean =
-                size > ENGINE_LIMIT
-        }
+    private val engines = ConcurrentHashMap<String, KtLintRuleEngine>()
 
-    override fun apply(input: Array<String>): Array<String> {
-        val (content, path, editorConfig, settings) = input
-        val engine = engine(Path.of(editorConfig), settings)
-        val code = Code.fromSnippetWithPath(content, Path.of(path))
+    override fun apply(request: Map<String, Any?>): Map<String, Any?> {
+        val content = request["content"] as String
+        val engine = engine(Path.of(request["editorConfig"] as String), request["settings"] as String)
+        val code = Code.fromSnippetWithPath(content, Path.of(request["path"] as String))
         if (formatsToItself(engine, code, content)) {
-            return arrayOf("clean")
+            return mapOf("clean" to true, "errors" to emptyList<List<String>>())
         }
-        val errors = ArrayList<String>()
+        val errors = mutableListOf<List<String>>()
         engine.lint(code) { error ->
-            errors += "${error.line}\t${error.col}\t${error.ruleId.value}\t${error.detail.replace('\n', ' ')}"
+            errors += listOf(error.line.toString(), error.col.toString(), error.ruleId.value, error.detail.replace('\n', ' '))
         }
-        return (listOf("dirty") + errors).toTypedArray()
+        return mapOf("clean" to false, "errors" to errors)
     }
 
     /** One formatting pass, which is what Spotless runs. It stops at the first error, because a file with one is not clean. */
@@ -62,18 +59,22 @@ public class KtlintBridge : Function<Array<String>, Array<String>> {
         return formatted == content
     }
 
-    private fun engine(editorConfig: Path, settings: String): KtLintRuleEngine =
-        synchronized(engines) {
-            engines.getOrPut(settings) {
-                val defaults =
-                    if (Files.exists(editorConfig)) {
-                        EditorConfigDefaults.load(editorConfig, providers.propertyTypes())
-                    } else {
-                        EditorConfigDefaults.EMPTY_EDITOR_CONFIG_DEFAULTS
-                    }
-                KtLintRuleEngine(providers, defaults, EditorConfigOverride.EMPTY_EDITOR_CONFIG_OVERRIDE, true, editorConfig.fileSystem)
-            }
+    /** The engine for one `.editorconfig` content. When a new content would exceed the limit, the engines for the others are dropped. */
+    private fun engine(editorConfig: Path, settings: String): KtLintRuleEngine {
+        engines[settings]?.let { return it }
+        if (engines.size >= ENGINE_LIMIT) {
+            engines.clear()
         }
+        return engines.computeIfAbsent(settings) {
+            val defaults =
+                if (Files.exists(editorConfig)) {
+                    EditorConfigDefaults.load(editorConfig, providers.propertyTypes())
+                } else {
+                    EditorConfigDefaults.EMPTY_EDITOR_CONFIG_DEFAULTS
+                }
+            KtLintRuleEngine(providers, defaults, EditorConfigOverride.EMPTY_EDITOR_CONFIG_OVERRIDE, true, editorConfig.fileSystem)
+        }
+    }
 }
 
 private class FirstError : RuntimeException() {

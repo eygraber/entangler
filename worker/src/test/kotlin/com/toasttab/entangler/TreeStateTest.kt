@@ -71,7 +71,7 @@ class TreeStateTest {
     @Test
     fun `the fingerprint follows file content, the index and the commit`() {
         val root = repository()
-        val seen = ArrayList<String>()
+        val seen = mutableListOf<String>()
         seen += fingerprint(root)
         root.resolve("src/Kept.kt").writeText("class Kept { }\n")
         seen += fingerprint(root)

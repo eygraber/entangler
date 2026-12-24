@@ -24,11 +24,11 @@ internal class TreeState(val fingerprint: String, val present: List<String>)
  * @return null when git cannot report on [root]
  */
 internal fun readTreeState(root: Path): TreeState? {
-    val status = git(root, "status", "--porcelain=v2", "--branch", "--untracked-files=normal", "-z") ?: return null
+    val status = git(root, listOf("status", "--porcelain=v2", "--branch", "--untracked-files=normal", "-z")) ?: return null
     val records = status.split(NUL)
     val digest = MessageDigest.getInstance("SHA-256")
-    val present = ArrayList<String>()
-    val directories = ArrayList<String>()
+    val present = mutableListOf<String>()
+    val directories = mutableListOf<String>()
     var index = 0
     while (index < records.size) {
         val record = records[index++]
@@ -54,7 +54,7 @@ internal fun readTreeState(root: Path): TreeState? {
         }
     }
     if (directories.isNotEmpty()) {
-        val inside = git(root, "ls-files", "--others", "--exclude-standard", "-z", "--", *directories.toTypedArray()) ?: return null
+        val inside = git(root, listOf("ls-files", "--others", "--exclude-standard", "-z", "--") + directories) ?: return null
         inside.split(NUL).filter(String::isNotEmpty).take(UNTRACKED_LIMIT).forEach { path ->
             digest.add(path)
             digest.add(identity(root.resolve(path)))
@@ -85,7 +85,7 @@ internal fun readCommitted(root: Path, paths: List<String>): Map<String, String>
 
 /** Reads `git cat-file --batch` output: per request either `<name> missing` or `<id> <type> <bytes>` followed by the content. */
 private fun committed(output: ByteArray, paths: List<String>): Map<String, String> {
-    val contents = HashMap<String, String>()
+    val contents = mutableMapOf<String, String>()
     var position = 0
     for (path in paths) {
         val lineEnd = (position until output.size).firstOrNull { output[it] == LINE_FEED } ?: break
@@ -103,9 +103,9 @@ private fun committed(output: ByteArray, paths: List<String>): Map<String, Strin
     return contents
 }
 
-private fun git(root: Path, vararg args: String): String? =
+private fun git(root: Path, arguments: List<String>): String? =
     runCatching {
-        val process = ProcessBuilder(listOf("git", "-C", root.toString(), "--no-optional-locks") + args).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        val process = ProcessBuilder(listOf("git", "-C", root.toString(), "--no-optional-locks") + arguments).redirectError(ProcessBuilder.Redirect.DISCARD).start()
         val output = process.inputStream.readAllBytes().toString(Charsets.UTF_8)
         output.takeIf { process.waitFor() == 0 }
     }.getOrNull()

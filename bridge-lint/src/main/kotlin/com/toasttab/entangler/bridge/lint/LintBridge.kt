@@ -5,6 +5,7 @@ import com.android.tools.lint.UastEnvironment
 import com.toasttab.entangler.bridge.EventThread
 import java.io.File
 import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import java.util.function.Function
 
 /**
@@ -62,12 +63,13 @@ class Seat internal constructor(internal val key: String) {
 
 /** Compiler environments that outlive a lint run, least recently used first. */
 class Environments : AutoCloseable {
-    private val seats = LinkedHashMap<String, Seat>(16, 0.75f, true)
+    private val pooling = ReentrantLock()
+    private val seats = mutableMapOf<String, Seat>()
 
     /** Waits for the environment named [key] to be free and takes it. */
     fun enter(key: String): Seat {
         val seat =
-            synchronized(seats) {
+            pooling.withLock {
                 seats.getOrPut(key) { Seat(key) }.also { it.users++ }
             }
         seat.turn.lock()
@@ -78,10 +80,10 @@ class Environments : AutoCloseable {
     fun leave(seat: Seat, limit: Int) {
         seat.turn.unlock()
         val closing =
-            synchronized(seats) {
+            pooling.withLock {
                 seat.users--
                 seat.usedAt = System.nanoTime()
-                val evicted = seats.values.filter { it.users == 0 }.take((seats.size - limit).coerceAtLeast(0))
+                val evicted = seats.values.filter { it.users == 0 }.sortedBy { it.usedAt }.take((seats.size - limit).coerceAtLeast(0))
                 evicted.forEach { seats.remove(it.key) }
                 evicted
             }
@@ -90,9 +92,9 @@ class Environments : AutoCloseable {
 
     fun trim(idleMillis: Long, keep: Int): Int {
         val closing =
-            synchronized(seats) {
+            pooling.withLock {
                 val now = System.nanoTime()
-                val idle = seats.values.filter { it.users == 0 }
+                val idle = seats.values.filter { it.users == 0 }.sortedBy { it.usedAt }
                 val expired = idle.filter { now - it.usedAt > idleMillis * 1_000_000 }
                 val chosen = expired + (idle - expired.toSet()).take((seats.size - expired.size - keep).coerceAtLeast(0))
                 chosen.forEach { seats.remove(it.key) }
@@ -103,11 +105,11 @@ class Environments : AutoCloseable {
     }
 
     fun count(): Int =
-        synchronized(seats) { seats.values.count { it.environment != null } }
+        pooling.withLock { seats.values.count { it.environment != null } }
 
     override fun close() {
         val all =
-            synchronized(seats) {
+            pooling.withLock {
                 seats.values.toList().also { seats.clear() }
             }
         all.forEach(::dispose)

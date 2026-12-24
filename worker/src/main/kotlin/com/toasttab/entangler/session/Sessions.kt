@@ -8,6 +8,7 @@ import com.toasttab.entangler.workspace.Worktree
 import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.locks.ReentrantLock
 
 /** One version of a file and the analyses running or finished for it. */
 internal class Snapshot(val content: String, val hash: String, val analyses: Map<String, CompletableFuture<Analysis>>)
@@ -21,20 +22,22 @@ internal class FileState(val worktree: Worktree, val relPath: String) {
     var edited = false
 
     /** Analyses already folded into a reply, as `hash|analyzer`. */
-    val folded = HashSet<String>()
+    val folded = mutableSetOf<String>()
 
     /** Findings the agent has been told about, by signature. */
-    val delivered = LinkedHashMap<String, Finding>()
+    val delivered = mutableMapOf<String, Finding>()
 }
 
 internal class Session(val id: String, val harness: String) {
-    val files = LinkedHashMap<Path, FileState>()
+    /** Held while one of the session's events is handled, so its events are handled one at a time. */
+    val turn = ReentrantLock()
+    val files = mutableMapOf<Path, FileState>()
 
     /** When the session last sent an event, on the clock of the [Sessions] that holds it. */
     @Volatile
     var lastEvent = 0L
     var repoBaseline: CompletableFuture<Analysis?>? = null
-    val repoDelivered = HashSet<String>()
+    val repoDelivered = mutableSetOf<String>()
 }
 
 /** The sessions that sent an event within the idle limit. */
@@ -63,7 +66,7 @@ internal fun signature(finding: Finding, lines: List<String>): String =
 
 /** One key per finding, numbering repeats of the same signature so each is tracked on its own. */
 internal fun keys(findings: List<Finding>, lines: List<String>): List<String> {
-    val seen = HashMap<String, Int>()
+    val seen = mutableMapOf<String, Int>()
     return findings.map { finding ->
         val base = signature(finding, lines)
         "$base#${seen.merge(base, 1, Int::plus)}"
@@ -72,7 +75,7 @@ internal fun keys(findings: List<Finding>, lines: List<String>): List<String> {
 
 /** The findings in [current] that [baseline] does not account for. */
 internal fun introduced(current: List<Finding>, currentText: String, baseline: List<Finding>, baselineText: String?): List<Finding> {
-    val accounted = HashMap<String, Int>()
+    val accounted = mutableMapOf<String, Int>()
     val baselineLines = baselineText?.lines().orEmpty()
     for (finding in baseline) {
         accounted.merge(signature(finding, baselineLines), 1, Int::plus)
