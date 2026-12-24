@@ -52,7 +52,6 @@ internal class Settings(private val home: Home, environment: Map<String, String>
     val repoCheckThreads: Int = environment["ENTANGLER_REPO_CHECK_THREADS"]?.toIntOrNull() ?: 8
 
     /** How long one thread stays busy after each hook event to keep the processor at full speed. Zero, the default, never does. */
-    val keepWarmMillis: Long = TimeUnit.SECONDS.toMillis(environment["ENTANGLER_KEEP_WARM_SECONDS"]?.toLongOrNull() ?: 0)
 
     private val switches = Fresh<Path, String>(FRESH_MILLIS)
 
