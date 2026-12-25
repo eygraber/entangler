@@ -6,7 +6,6 @@ import org.gradle.api.Task
 import org.gradle.api.artifacts.Configuration
 import org.gradle.api.artifacts.FileCollectionDependency
 import org.gradle.api.artifacts.ProjectDependency
-import org.gradle.api.internal.provider.ProviderInternal
 import org.gradle.api.tasks.SourceSetContainer
 import java.io.File
 
@@ -40,8 +39,11 @@ internal class ProjectReader(
 ) {
     val checkout: String = File(root).canonicalPath
 
-    /** The name of each task's type, by the task's name, without creating the task. */
-    val types: Map<String, String> = project.tasks.names.associateWith { (project.tasks.named(it) as ProviderInternal<*>).type!!.name }
+    /** Each task's type, by the task's name, without creating the task. */
+    val classes: Map<String, Class<*>> = project.tasks.collectionSchema.elements.associate { it.name to it.publicType.concreteClass }
+
+    /** The name of each task's type, by the task's name. */
+    val types: Map<String, String> = classes.mapValues { it.value.name }
 
     /** The analyzer each task that only runs one analyzer runs, by the task's name. */
     val analysis = linkedMapOf<String, String>()
@@ -114,10 +116,11 @@ internal class ProjectReader(
             .map(project.configurations::getByName)
             .filter { it.isCanBeConsumed && !it.isCanBeResolved && it.outgoing.capabilities.isEmpty() }
             .map { elements ->
-                val byType = mutableMapOf<String?, MutableList<String>>()
-                (elements.outgoing.artifacts + elements.outgoing.variants.flatMap { it.artifacts }).forEach {
-                    byType.getOrPut(it.type) { mutableListOf() } += rel(it.file)
-                }
+                val byType = (
+                    elements.outgoing.artifacts + elements.outgoing.variants.flatMap {
+                        it.artifacts
+                    }
+                    ).groupBy({ it.type }, { rel(it.file) })
                 val android = byType["android-classes-jar"].orEmpty()
                 elements.name to (if (android.isEmpty()) byType["jar"].orEmpty() else android + byType["r-class-jar"].orEmpty()).distinct()
             }

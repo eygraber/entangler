@@ -8,6 +8,8 @@ import org.tomlj.TomlTable
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
+import java.time.Duration
+import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
@@ -17,24 +19,21 @@ import kotlin.io.path.isDirectory
  *
  * @property key names the analyzer in `tools/build.gradle.kts` and in the directory its jars are fetched into
  * @property groups the Maven groups and plugin ids a version catalog lists the analyzer's version under
- * @property module the group and name of the artifact a build names when it uses the analyzer as a plugin of another, or null
  */
 internal enum class Tool(
     val key: String,
-    val groups: List<String>,
-    private val module: String? = null
+    val groups: List<String>
 ) {
     DETEKT("detekt", listOf("dev.detekt")),
-    COMPOSE_DETEKT("compose-detekt", listOf("io.nlopez.compose.rules"), "io.nlopez.compose.rules:detekt"),
+    COMPOSE_DETEKT("compose-detekt", listOf("io.nlopez.compose.rules")),
 
     /** Its version follows the Android Gradle plugin's, which is what the groups name. See [lintVersion]. */
     ANDROID_LINT("android-lint", listOf("com.android.tools.build", "com.android.application", "com.android.library")),
-    ;
-
-    /** The version [coordinate] gives this tool, or null when it names something else. */
-    fun version(coordinate: String): String? =
-        module?.let { coordinate.removePrefix("$it:").takeIf { version -> version != coordinate } }
 }
+
+/** The version of the compose rules that [coordinate] has a build run as a detekt plugin, or null when it names something else. */
+internal fun composeDetektVersion(coordinate: String): String? =
+    coordinate.removePrefix(COMPOSE_DETEKT_MODULE).takeIf { it != coordinate }
 
 /** The lint version an Android Gradle plugin version runs: its own with 23 added to the major version. */
 internal fun lintVersion(agp: String): String? =
@@ -55,6 +54,7 @@ internal class Toolchain(
     private val directories = Fresh<Path, Boolean>(FRESH)
     private val artifacts = Fresh<Pair<Path, String>, Path?>(FRESH)
     private val fetching = ConcurrentHashMap.newKeySet<String>()
+    private val failed = ConcurrentHashMap<String, Instant>()
 
     /** What the catalog at [catalog] pins now, by key. Empty without the catalog. */
     fun versions(catalog: Path): Map<String, String> =
@@ -70,7 +70,8 @@ internal class Toolchain(
 
     /**
      * The directory of jars for [tool] at [version], or null while it is missing or being fetched. A missing tool is fetched in the
-     * background with the tool's own Gradle build, so it is there for later requests.
+     * background with the tool's own Gradle build, so it is there for later requests. A fetch that leaves it missing is not
+     * repeated for ten minutes.
      */
     fun tool(tool: Tool, version: String): Path? {
         val name = "${tool.key}-$version"
@@ -78,19 +79,20 @@ internal class Toolchain(
         if (name !in fetching && directories.get(directory) { it.isDirectory() }) {
             return directory
         }
-        if (fetching.add(name)) {
+        val resting = failed[name]?.let { Duration.between(it, Instant.now()) < FETCH_REST } == true
+        if (!resting && fetching.add(name)) {
             log("fetching ${tool.key} $version")
             Thread.ofVirtual().start {
                 val command = listOf(home.root.resolve("gradlew").toString(), "-q", ":tools:fetch", "-P${tool.key}.version=$version")
+                val output = ProcessBuilder.Redirect.appendTo(home.logs.resolve("fetch.log").toFile())
                 val exit =
                     runCatching {
-                        ProcessBuilder(
-                            command
-                        ).directory(
-                            home.root.toFile()
-                        ).redirectErrorStream(true).redirectOutput(home.logs.resolve("fetch.log").toFile()).start().waitFor()
+                        ProcessBuilder(command).directory(home.root.toFile()).redirectErrorStream(true).redirectOutput(output).start().waitFor()
                     }.getOrDefault(-1)
                 log("fetch ${tool.key} $version exit=$exit")
+                if (!directory.isDirectory()) {
+                    failed[name] = Instant.now()
+                }
                 fetching.remove(name)
             }
         }
@@ -137,4 +139,6 @@ internal fun catalogReferences(catalog: Path): Map<String, Set<String>> {
 }
 
 private val RICH_VERSION_KEYS = listOf("require", "strictly", "prefer")
+private const val COMPOSE_DETEKT_MODULE = "io.nlopez.compose.rules:detekt:"
+private val FETCH_REST = Duration.ofMinutes(10)
 private const val AGP_TO_LINT_MAJOR = 23

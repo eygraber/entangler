@@ -9,6 +9,7 @@ import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.name
 import kotlin.io.path.readText
 
 /** A repository, named by its main checkout. */
@@ -27,7 +28,7 @@ internal class Repo(
                 main.resolve(".git/worktrees").takeIf { it.isDirectory() }?.listDirectoryEntries().orEmpty().mapNotNull { entry ->
                     entry.resolve("gitdir").takeIf {
                         it.isRegularFile()
-                    }?.readText()?.trim()?.let { Path.of(it).parent }?.takeIf { it.isDirectory() }
+                    }?.readText()?.trim()?.let { entry.resolve(it).normalize().parent }?.takeIf { it.isDirectory() }
                 }
         }
 }
@@ -46,9 +47,7 @@ internal class Worktree(
     fun moduleOf(relPath: String): String? =
         modules.get(relPath.substringBeforeLast('/', "")) { start ->
             var directory = start
-            while (directory.isNotEmpty() && !root.resolve("$directory/build.gradle.kts").exists() &&
-                !root.resolve("$directory/build.gradle").exists()
-            ) {
+            while (directory.isNotEmpty() && BUILD_SCRIPTS.none { root.resolve("$directory/$it").exists() }) {
                 directory = directory.substringBeforeLast('/', "")
             }
             directory
@@ -57,12 +56,12 @@ internal class Worktree(
 
 /**
  * Maps a file to the worktree that contains it: the closest git checkout above it, when that has a Gradle wrapper at its root.
- * Files anywhere else are never read.
+ * Files anywhere else are never read. A checkout is known by its real path, so one reached through a link is the same worktree.
  */
 internal class Worktrees {
     private val repos = ConcurrentHashMap<Path, Repo>()
     private val byRoot = ConcurrentHashMap<Path, Worktree>()
-    private val roots = Fresh<Path, Path>(FRESH)
+    private val roots = Fresh<Path, Pair<Path, String>?>(FRESH)
 
     /** The repositories that held something asked about since the worker started. */
     fun repos(): List<Repo> =
@@ -70,17 +69,17 @@ internal class Worktrees {
 
     fun find(file: Path): Pair<Worktree, String>? {
         val absolute = file.toAbsolutePath().normalize()
-        val worktree = at(absolute.parent ?: return null) ?: return null
-        val relPath = worktree.root.relativize(absolute).toString()
+        val (root, within) = roots.get(absolute.parent ?: return null, ::checkout) ?: return null
+        val relPath = if (within.isEmpty()) absolute.name else "$within/${absolute.name}"
         if ("/build/" in "/$relPath") {
             return null
         }
-        return worktree to relPath
+        return worktree(root) to relPath
     }
 
     /** The worktree that holds [directory], which need not exist. */
     fun at(directory: Path): Worktree? =
-        roots.get(directory.toAbsolutePath().normalize(), ::checkout).takeIf { it != NOWHERE }?.let(::worktree)
+        roots.get(directory.toAbsolutePath().normalize(), ::checkout)?.let { worktree(it.first) }
 
     /**
      * The worktrees a shell command run in [directory] concerns: those it names by a path inside them, or else the ones it changes
@@ -122,31 +121,22 @@ internal class Worktrees {
     private fun expand(command: String): String =
         command.replace("~/", "$USER_HOME/").replace("\$HOME/", "$USER_HOME/")
 
-    /** The closest git checkout at or above [start] when it has a Gradle wrapper, else nowhere. */
-    private fun checkout(start: Path): Path {
+    /** The closest git checkout at or above [start] when it has a Gradle wrapper, by its real path, and where [start] is inside it. */
+    private fun checkout(start: Path): Pair<Path, String>? {
         var directory: Path? = start
         while (directory != null && !directory.resolve(".git").exists()) {
             directory = directory.parent
         }
-        return directory?.takeIf { it.resolve(WRAPPER).exists() } ?: NOWHERE
+        return directory?.takeIf { it.resolve(WRAPPER).exists() }?.let { it.toRealPath() to it.relativize(start).toString() }
     }
 
     private fun worktree(root: Path): Worktree =
         byRoot.computeIfAbsent(root) {
-            val marker = root.resolve(".git")
-            val gitDirectory = if (marker.isDirectory()) {
-                null
-            } else {
-                runCatching {
-                    marker.readText()
-                }.getOrNull()?.substringAfter("gitdir:")?.trim()
-            }
-            val main = gitDirectory?.takeIf { LINKED in it }?.let { Path.of(it.substringBefore(LINKED)) } ?: root
-            Worktree(root, repos.computeIfAbsent(main, ::Repo))
+            val main = gitDirectory(root)?.toString()?.takeIf { LINKED in it }?.let { Path.of(it.substringBefore(LINKED)) }
+            Worktree(root, repos.computeIfAbsent(main?.let { runCatching { it.toRealPath() }.getOrDefault(it) } ?: root, ::Repo))
         }
 }
 
-private val NOWHERE: Path = Path.of("")
 private val USER_HOME: String = System.getProperty("user.home")
 private const val LINKED = "/.git/worktrees/"
 private val CHECKOUTS = Duration.ofMinutes(1)

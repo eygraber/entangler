@@ -66,6 +66,33 @@ class WorktreesTest {
     }
 
     @Test
+    fun `a linked worktree whose git paths are relative belongs to the repository of its main checkout`() {
+        val relative = base.resolve("pool/slot-2")
+        main.resolve(".git/worktrees/slot-2").createDirectories()
+        relative.createDirectories()
+        main.resolve(".git/worktrees/slot-2/gitdir").writeText("../../../../pool/slot-2/.git\n")
+        relative.resolve(".git").writeText("gitdir: ../../repo/.git/worktrees/slot-2\n")
+        relative.resolve("gradlew").writeText("")
+
+        val worktree = worktrees.at(relative.resolve("app"))!!
+
+        assertThat(worktree.repo.main).isEqualTo(main)
+        assertThat(worktree.repo.checkouts()).containsExactly(main, linked, relative)
+    }
+
+    @Test
+    fun `a checkout reached through a link is the worktree at its real path`() {
+        val link = Files.createSymbolicLink(base.resolve("link"), main)
+
+        val (worktree, relPath) = worktrees.find(link.resolve("app/src/A.kt"))!!
+
+        assertThat(worktree.root).isEqualTo(main)
+        assertThat(relPath).isEqualTo("app/src/A.kt")
+        assertThat(worktrees.at(link.resolve("app"))).isSameInstanceAs(worktrees.at(main))
+        assertThat(worktrees.repos().map { it.main }).containsExactly(main)
+    }
+
+    @Test
     fun `a checkout without a Gradle wrapper holds nothing`() {
         val plain = base.resolve("plain")
         plain.resolve(".git").createDirectories()

@@ -8,6 +8,8 @@ import kotlinx.serialization.json.JsonObject
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
+import org.junit.jupiter.api.assertThrows
+import java.net.BindException
 import java.net.InetAddress
 import java.net.Socket
 import java.net.UnixDomainSocketAddress
@@ -97,6 +99,17 @@ class FrontsTest {
             socket.getOutputStream().write("$head\r\n\r\n$EVENT".toByteArray())
             socket.getInputStream().readAllBytes().toString(Charsets.UTF_8)
         }
+
+    @Test
+    fun `the port is known once it is listened on, and not when it is taken`() {
+        assertThat(fronts.httpPort).isNull()
+        val listened = port
+        assertThat(fronts.httpPort).isEqualTo(listened)
+        val second = Fronts({ ANSWER }, { DONE }, { _, _ -> TIMINGS }) { _, failure -> throw failure }
+
+        assertThrows<BindException> { second.listenHttp(port) }
+        assertThat(second.httpPort).isNull()
+    }
 
     @Test
     fun `an event a harness posts is handled and answered`() {

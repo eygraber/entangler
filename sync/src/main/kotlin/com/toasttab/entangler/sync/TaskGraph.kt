@@ -9,7 +9,8 @@ import org.gradle.api.tasks.TaskProvider
  * The tasks of this project that a task depends on, as far as its declared dependencies name them.
  *
  * @property names the tasks of this project among them
- * @property opaque whether a dependency is a task of another project or something that names no task
+ * @property opaque whether running the task does more than run those: a dependency is a task of another project or names no
+ * task, or, in a [TaskGraph], the task has work of its own
  */
 internal class Needs(
     val names: List<String>,
@@ -62,23 +63,17 @@ private fun ProjectReader.local(reference: String): String? {
  * the build's real work are not looked at, so they are not created.
  *
  * @property tasks the analyzers each task runs, for the tasks that run analyzers and nothing else
- * @property umbrellas the analyzers each task runs, for the tasks that run them among other work
+ * @property umbrellas the tasks that run analyzers among other work
  * @property checked the tasks `check` depends on, directly or through other tasks
  */
 internal class TaskGraph(
     private val reader: ProjectReader
 ) {
-    private class Edge(
-        val needs: List<String>,
-        val opaque: Boolean,
-        val acts: Boolean
-    )
-
     private val analysis = reader.analysis
-    private val edges = linkedMapOf<String, Edge>()
+    private val edges = linkedMapOf<String, Needs>()
 
     val tasks: Map<String, List<String>>
-    val umbrellas: Map<String, List<String>>
+    val umbrellas: List<String>
     val checked: Set<String>
 
     init {
@@ -89,17 +84,19 @@ internal class TaskGraph(
             try {
                 val realized = reader.task(name)
                 val needed = reader.needs(realized)
-                edges[name] = Edge(needed.names, needed.opaque, realized.actions.isNotEmpty())
+                edges[name] = Needs(needed.names, needed.opaque || realized.actions.isNotEmpty())
             } catch (_: Exception) {
             }
         }
         checked = mutableSetOf<String>().also { check("check", it) }
         val only = analysis.mapValuesTo(linkedMapOf()) { (_, analyzer) -> listOf(analyzer) }
-        val among = linkedMapOf<String, List<String>>()
+        val among = mutableListOf<String>()
         for (name in edges.keys) {
             val reached = reach(name, mutableSetOf())
-            if (reached.isNotEmpty()) {
-                (if (only(name, mutableSetOf())) only else among)[name] = reached.sorted()
+            if (reached.isNotEmpty() && only(name, mutableSetOf())) {
+                only[name] = reached.sorted()
+            } else if (reached.isNotEmpty()) {
+                among += name
             }
         }
         tasks = only
@@ -112,7 +109,7 @@ internal class TaskGraph(
         if (!seen.add(name) || edge == null) {
             return emptySet()
         }
-        return edge.needs.flatMapTo(linkedSetOf()) { reach(it, seen) }
+        return edge.names.flatMapTo(linkedSetOf()) { reach(it, seen) }
     }
 
     /** Whether [name] runs analyzers and nothing else. [following] holds the tasks that led here, which a cycle leads back to. */
@@ -121,15 +118,15 @@ internal class TaskGraph(
             return true
         }
         val edge = edges[name]
-        if (edge == null || edge.acts || edge.opaque || edge.needs.isEmpty() || !following.add(name)) {
+        if (edge == null || edge.opaque || edge.names.isEmpty() || !following.add(name)) {
             return false
         }
-        return edge.needs.all { only(it, following) }.also { following.remove(name) }
+        return edge.names.all { only(it, following) }.also { following.remove(name) }
     }
 
     private fun check(name: String, seen: MutableSet<String>) {
         if (seen.add(name)) {
-            edges[name]?.needs?.forEach { check(it, seen) }
+            edges[name]?.names?.forEach { check(it, seen) }
         }
     }
 }

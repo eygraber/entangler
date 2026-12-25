@@ -46,7 +46,7 @@ class TaskGraphTest {
             "verify",
             listOf("detekt", "spotless")
         )
-        assertThat(graph.umbrellas).containsExactly("release", listOf("detekt", "spotless"), "build", listOf("detekt", "spotless"))
+        assertThat(graph.umbrellas).containsExactly("release", "build")
     }
 
     @Test
@@ -73,7 +73,7 @@ class TaskGraphTest {
 
         val graph = graph()
 
-        assertThat(graph.umbrellas.keys).containsExactly("across", "unnamed", "unknown")
+        assertThat(graph.umbrellas).containsExactly("across", "unnamed", "unknown")
         assertThat(graph.tasks.keys).containsExactly("detekt", "spotlessCheck")
     }
 
@@ -84,7 +84,7 @@ class TaskGraphTest {
 
         val graph = graph()
 
-        assertThat(graph.umbrellas).containsExactly("one", listOf("detekt"), "two", listOf("detekt"))
+        assertThat(graph.umbrellas).containsExactly("one", "two")
     }
 
     @Test

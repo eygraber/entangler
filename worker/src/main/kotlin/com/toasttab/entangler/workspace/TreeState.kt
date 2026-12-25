@@ -44,14 +44,11 @@ internal class BranchChanges(
  * @return null when git cannot report on [root]
  */
 internal fun readTreeState(root: Path): TreeState? {
-    val status = git(root, listOf("status", "--porcelain=v2", "--branch", "--untracked-files=normal", "-z")) ?: return null
-    val records = status.split(NUL)
+    val status = git(root, listOf("status", "--porcelain=v2", "--branch", "--no-renames", "--untracked-files=normal", "-z")) ?: return null
     val present = mutableListOf<String>()
     val directories = mutableListOf<String>()
     var commit: String? = null
-    var index = 0
-    while (index < records.size) {
-        val record = records[index++]
+    for (record in status.split(NUL)) {
         val fieldsBeforePath = record.firstOrNull()?.let(FIELDS_BEFORE_PATH::get)
         if (fieldsBeforePath == null) {
             if (record.startsWith(COMMIT_HEADER)) {
@@ -60,9 +57,6 @@ internal fun readTreeState(root: Path): TreeState? {
             continue
         }
         val path = record.split(' ', limit = fieldsBeforePath + 1).getOrNull(fieldsBeforePath) ?: continue
-        if (record[0] == RENAMED) {
-            index++
-        }
         if (path.endsWith('/')) {
             directories += path
             continue
@@ -79,24 +73,28 @@ internal fun readTreeState(root: Path): TreeState? {
 }
 
 /**
+ * The git directory of the checkout at [root]: `.git` itself, or the directory that the `.git` file of a linked worktree or a
+ * submodule names, which git may have written relative to the checkout. Null when [root] is no checkout.
+ */
+internal fun gitDirectory(root: Path): Path? {
+    val dotGit = root.resolve(".git")
+    return when {
+        Files.isDirectory(dotGit) -> dotGit
+
+        Files.isRegularFile(dotGit) ->
+            runCatching { Files.readAllLines(dotGit) }.getOrDefault(emptyList())
+                .firstOrNull { it.startsWith(GIT_DIRECTORY) }?.removePrefix(GIT_DIRECTORY)?.trim()?.let { root.resolve(it).normalize() }
+
+        else -> null
+    }
+}
+
+/**
  * Whether a merge, rebase, cherry-pick or revert is unfinished in the worktree at [root]. Until it ends, what differs from the
  * worktree's commit is git's doing, conflict markers included.
  */
-internal fun operationUnderWay(root: Path): Boolean {
-    val dotGit = root.resolve(".git")
-    val directory =
-        when {
-            Files.isDirectory(dotGit) -> dotGit
-
-            Files.isRegularFile(dotGit) ->
-                runCatching {
-                    Files.readAllLines(dotGit)
-                }.getOrDefault(emptyList()).firstOrNull { it.startsWith(GIT_DIRECTORY) }?.removePrefix(GIT_DIRECTORY)?.trim()?.let(root::resolve)
-
-            else -> null
-        }
-    return directory != null && UNFINISHED.any { Files.exists(directory.resolve(it)) }
-}
+internal fun operationUnderWay(root: Path): Boolean =
+    gitDirectory(root)?.let { directory -> UNFINISHED.any { Files.exists(directory.resolve(it)) } } == true
 
 /** The commit the worktree at [root] is at, or null when git names none. */
 internal fun readHead(root: Path): String? =
@@ -202,10 +200,9 @@ internal val NOTHING = File("/dev/null")
 private val PIPES = Executors.newVirtualThreadPerTaskExecutor()
 private val GIT_LIMIT = Duration.ofSeconds(10)
 
-private const val NUL = '\u0000'
+internal const val NUL = '\u0000'
 private const val LINE_FEED: Byte = 10
 private const val UNTRACKED_LIMIT = 5_000
-private const val RENAMED = '2'
 private const val UNTRACKED = '?'
 private const val COMMIT_HEADER = "# branch.oid "
 private const val GIT_DIRECTORY = "gitdir: "
@@ -215,4 +212,4 @@ private val COMMIT_ID = Regex("[a-f0-9]{40,64}")
 private val COMMIT_MOVES = listOf("commit", "cherry-pick")
 
 /** In `git status --porcelain=v2`, how many space-separated fields come before the path, by the entry's first character. */
-private val FIELDS_BEFORE_PATH = mapOf('1' to 8, RENAMED to 9, 'u' to 10, UNTRACKED to 1)
+private val FIELDS_BEFORE_PATH = mapOf('1' to 8, 'u' to 10, UNTRACKED to 1)

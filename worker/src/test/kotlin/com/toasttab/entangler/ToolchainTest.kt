@@ -7,8 +7,10 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
 import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
+import kotlin.io.path.readLines
 import kotlin.io.path.writeText
 
 private const val VERSION = "9.9.9"
@@ -23,10 +25,18 @@ while [ ! -e "${'$'}here/go" ]; do sleep 0.05; done
 echo second > "${'$'}here/var/tools/detekt-$VERSION/second.jar"
 """
 
+/** Stands in for a fetch that cannot reach the repository: says what it was asked for and fetches nothing. */
+private const val FAILING_STAND_IN =
+    """#!/bin/sh
+echo "asked for ${'$'}@"
+exit 1
+"""
+
 class ToolchainTest {
     private val home = Home(Files.createTempDirectory("toolchain").toRealPath())
     private val go = home.root.resolve("go")
-    private val toolchain = Toolchain(home) {}
+    private val said = CopyOnWriteArrayList<String>()
+    private val toolchain = Toolchain(home) { said += it }
 
     init {
         home.logs.createDirectories()
@@ -51,5 +61,26 @@ class ToolchainTest {
 
         await { toolchain.tool(Tool.DETEKT, VERSION) != null }
         assertThat(directory.resolve("second.jar").exists()).isTrue()
+    }
+
+    @Test
+    fun `a fetch that leaves a tool missing is not repeated right away, and each fetch adds to the log`() {
+        home.root.resolve("gradlew").writeText(FAILING_STAND_IN)
+
+        assertThat(toolchain.tool(Tool.DETEKT, VERSION)).isNull()
+        await { "fetch detekt $VERSION exit=1" in said }
+        Thread.sleep(FRESH + Duration.ofMillis(100))
+        assertThat(toolchain.tool(Tool.DETEKT, VERSION)).isNull()
+        assertThat(toolchain.tool(Tool.ANDROID_LINT, VERSION)).isNull()
+        await { "fetch android-lint $VERSION exit=1" in said }
+
+        assertThat(
+            said.filter {
+                it.startsWith("fetching")
+            }
+        ).containsExactly("fetching detekt $VERSION", "fetching android-lint $VERSION").inOrder()
+        assertThat(home.logs.resolve("fetch.log").readLines())
+            .containsExactly("asked for -q :tools:fetch -Pdetekt.version=$VERSION", "asked for -q :tools:fetch -Pandroid-lint.version=$VERSION")
+            .inOrder()
     }
 }

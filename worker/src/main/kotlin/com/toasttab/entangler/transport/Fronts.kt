@@ -50,6 +50,11 @@ internal class Fronts(
     /** Open MCP connections. Each one is a live Codex session. */
     val mcpConnections = AtomicInteger()
 
+    /** The port listened on for HTTP, or null while none is. */
+    @Volatile
+    var httpPort: Int? = null
+        private set
+
     fun listenUnix(socket: Path) {
         Files.deleteIfExists(socket)
         val server = ServerSocketChannel.open(StandardProtocolFamily.UNIX)
@@ -95,6 +100,7 @@ internal class Fronts(
             }
         }
         server.start()
+        httpPort = bound
         return bound
     }
 
