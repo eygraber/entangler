@@ -3,12 +3,12 @@ package com.toasttab.entangler.transport
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import com.toasttab.entangler.harness.HookEvent
+import com.toasttab.entangler.harness.Replies
 import com.toasttab.entangler.obj
 import com.toasttab.entangler.parseObject
 import com.toasttab.entangler.readJsonObject
 import com.toasttab.entangler.str
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -83,15 +83,14 @@ internal class Fronts(
         val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), port), 64)
         val bound = server.address.port
         server.executor = handlers
-        server.createContext("/hook/") { exchange ->
+        server.createContext(CLAUDE_HOOK) { exchange ->
             try {
-                val parts = exchange.requestURI.path.split('/')
-                if (!permitted(exchange, parts, bound)) {
+                if (!permitted(exchange, bound)) {
                     exchange.sendResponseHeaders(403, -1)
                     return@createContext
                 }
                 val payload = parseObject(exchange.requestBody.readAllBytes().toString(Charsets.UTF_8))
-                val reply = (payload?.let { answer(parts[2], it) } ?: "{}").toByteArray()
+                val reply = (payload?.let { answer("claude", it) } ?: Replies.NONE).toByteArray()
                 exchange.responseHeaders.add("Content-Type", "application/json")
                 exchange.sendResponseHeaders(200, reply.size.toLong())
                 exchange.responseBody.use { it.write(reply) }
@@ -108,9 +107,9 @@ internal class Fronts(
      * Only a local client that is not a browser page may post events. A page's request names its origin, cannot carry JSON
      * without asking first, or names a host other than this one.
      */
-    private fun permitted(exchange: HttpExchange, parts: List<String>, port: Int): Boolean =
+    private fun permitted(exchange: HttpExchange, port: Int): Boolean =
         exchange.requestMethod == "POST" &&
-            parts.size == 3 &&
+            exchange.requestURI.path == CLAUDE_HOOK &&
             exchange.requestHeaders.getFirst("Origin") == null &&
             exchange.requestHeaders.getFirst("Content-Type")?.startsWith("application/json") == true &&
             exchange.requestHeaders.getFirst("Host") in setOf("127.0.0.1:$port", "localhost:$port")
@@ -132,7 +131,7 @@ internal class Fronts(
         val words = line.split(' ').filter { it.isNotEmpty() }
         val reply =
             when (words.firstOrNull()) {
-                "HOOK" -> readJsonObject(input)?.let(::parseObject)?.let { answer(words.getOrElse(1) { "claude" }, it) } ?: "{}"
+                "HOOK" -> readJsonObject(input)?.let(::parseObject)?.let { answer(words.getOrElse(1) { "claude" }, it) } ?: Replies.NONE
                 "CMD" -> admin(arguments(line))
                 "CHECK" -> checkContent(line, input)
                 else -> ""
@@ -216,7 +215,6 @@ internal class Fronts(
                 putJsonObject("error") {
                     put("code", -32601)
                     put("message", "method not found")
-                    put("data", JsonNull)
                 }
             }
         }
@@ -233,7 +231,7 @@ internal class Fronts(
             hook(HookEvent.parse(harness, payload))
         } catch (failure: Exception) {
             onError("hook", failure)
-            "{}"
+            Replies.NONE
         }
 
     private fun readLine(input: InputStream): String {
@@ -249,3 +247,6 @@ internal class Fronts(
 }
 
 internal const val MCP_TOOL = "static_analysis"
+
+/** The path Claude Code posts its hook events to. */
+internal const val CLAUDE_HOOK = "/hook/claude"

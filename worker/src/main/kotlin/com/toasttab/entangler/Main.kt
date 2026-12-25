@@ -114,7 +114,6 @@ internal class Worker(
         if (lock == null) {
             exitProcess(0)
         }
-        System.setProperty("java.awt.headless", "true")
         System.setProperty("kotlin.environment.keepalive", "true")
         System.setProperty("android.lint.skip.bytecode.verifier", "true")
         shadows.clear()

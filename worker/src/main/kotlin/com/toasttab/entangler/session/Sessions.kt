@@ -6,6 +6,7 @@ import com.toasttab.entangler.engine.Finding
 import com.toasttab.entangler.engine.Outcome
 import com.toasttab.entangler.monotonic
 import com.toasttab.entangler.workspace.SPOTLESS
+import com.toasttab.entangler.workspace.Survey
 import com.toasttab.entangler.workspace.Wiring
 import com.toasttab.entangler.workspace.Worktree
 import java.nio.file.Path
@@ -95,20 +96,6 @@ internal class FileState(
     /** The findings the agent has been told about, by key. One that is gone when a turn ends is forgotten, so it is told again if it comes back. */
     val delivered = mutableSetOf<String>()
 }
-
-/**
- * What a look at a checkout found that a shell command may have changed.
- *
- * @property commit the commit the checkout is at, or null when git names none
- * @property changed the source files a commit made here changed, or that differ from the checkout's commit and were modified
- * since the session last took them in, each with the content it had before, or null when it did not exist
- * @property modified when each of the differing files in [changed] was last modified
- */
-internal class Survey(
-    val commit: String?,
-    val changed: Map<String, String?>,
-    val modified: Map<String, FileTime>
-)
 
 /** A checkout the session works in, which is not always the directory it was started in. */
 internal class Checkout(

@@ -1,0 +1,90 @@
+package com.toasttab.entangler.session
+
+import com.toasttab.entangler.engine.Analysis
+import com.toasttab.entangler.harness.HookEvent
+import com.toasttab.entangler.monotonic
+import com.toasttab.entangler.toMicros
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.time.Duration
+import java.time.Instant
+
+/**
+ * What handling one event did, which becomes its line in the event log. The line holds file paths and what the analyzers said,
+ * and never a file's content.
+ *
+ * @property late the analyzers that had not finished when the reply was due
+ * @property pending how many analyses those were
+ * @property withheld how many findings went unsaid because their analyzer could not be believed
+ * @property unresolved at a turn's end, how many findings the session introduced are still there, or -1 at any other event
+ * @property resolved at a turn's end, how many findings the agent was told about are gone
+ * @property tasks what was made of the Gradle tasks a shell command asked for
+ */
+internal class Record {
+    private val analyses = mutableListOf<JsonObject>()
+    val late = sortedSetOf<String>()
+    var pending = 0
+    var withheld = 0
+    var unresolved = -1
+    var resolved = -1
+    var tasks: JsonObject? = null
+
+    /** Whether an analysis finished in time for the reply or was awaited in vain. */
+    val analyzed: Boolean
+        get() = analyses.isNotEmpty() || pending > 0
+
+    /** Notes the [analysis] of the file at [relPath] that went into the reply. */
+    fun note(relPath: String, analyzer: String, analysis: Analysis) {
+        analyses +=
+            buildJsonObject {
+                put("file", relPath)
+                put("analyzer", analyzer)
+                put("outcome", analysis.outcome.name)
+                put("micros", analysis.took.toMicros())
+                put("cached", analysis.cached)
+                put("findings", analysis.findings.size)
+                put("note", analysis.note)
+            }
+    }
+
+    /**
+     * The log's line for [event].
+     *
+     * @param started when handling it began, a [monotonic] reading
+     * @param fresh the findings its reply tells the agent for the first time
+     */
+    fun entry(event: HookEvent, started: Duration, fresh: List<Told>, blocked: Boolean): JsonObject =
+        buildJsonObject {
+            put("at", Instant.now().toEpochMilli())
+            put("session", event.session)
+            put("harness", event.harness)
+            put("event", event.name)
+            put("tool", event.tool)
+            put("micros", (monotonic() - started).toMicros())
+            put("pending", pending)
+            put("withheld", withheld)
+            put("blocked", blocked)
+            if (unresolved >= 0) {
+                put("unresolved", unresolved)
+                put("resolved", resolved)
+            }
+            tasks?.let { put("tasks", it) }
+            put("analyses", buildJsonArray { analyses.forEach(::add) })
+            put(
+                "told",
+                buildJsonArray {
+                    fresh.forEach { told ->
+                        addJsonObject {
+                            put("file", told.relPath)
+                            put("analyzer", told.finding.analyzer)
+                            put("rule", told.finding.rule)
+                            put("line", told.finding.line)
+                        }
+                    }
+                },
+            )
+        }
+}

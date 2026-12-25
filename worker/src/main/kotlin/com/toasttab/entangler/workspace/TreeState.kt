@@ -4,10 +4,12 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.io.path.readText
 
 /**
  * What git reports about a worktree: its commit and the files that differ from it.
@@ -36,6 +38,28 @@ internal class BranchChanges(
     val base: String,
     val files: List<String>
 )
+
+/**
+ * What a look at a checkout found that a shell command may have changed.
+ *
+ * @property commit the commit the checkout is at, or null when git names none
+ * @property changed the source files a commit made here changed, or that differ from the checkout's commit and were modified
+ * since they were last taken in, each with the content it had before, or null when it did not exist
+ * @property modified when each of the differing files in [changed] was last modified
+ */
+internal class Survey(
+    val commit: String?,
+    val changed: Map<String, String?>,
+    val modified: Map<String, FileTime>
+)
+
+/** Whether the file at [relPath] is one the analyzers read. */
+internal fun isSource(relPath: String): Boolean =
+    SOURCE_SUFFIXES.any(relPath::endsWith)
+
+/** What [file] holds, or null when it is no regular file or holds more than an analyzer is given. */
+internal fun readSource(file: Path): String? =
+    runCatching { file.takeIf { Files.isRegularFile(it) && Files.size(it) <= MAX_FILE_BYTES }?.readText() }.getOrNull()
 
 /**
  * Asks git for whole untracked directories, which it answers from its untracked cache, then lists the files inside those few.
@@ -95,6 +119,37 @@ internal fun gitDirectory(root: Path): Path? {
  */
 internal fun operationUnderWay(root: Path): Boolean =
     gitDirectory(root)?.let { directory -> UNFINISHED.any { Files.exists(directory.resolve(it)) } } == true
+
+/**
+ * What a shell command may have changed in the checkout at [root]: the source files changed by commits made here since it was
+ * at [since], and the ones that differ from its commit and were modified after [entered], or after the time [seen] gives for
+ * them. A look takes in so many files at a time and leaves the rest to the next.
+ *
+ * @return null when git cannot report on the checkout, or a merge or rebase is unfinished in it
+ */
+internal fun readSurvey(root: Path, since: String?, entered: FileTime, seen: Map<String, FileTime>): Survey? =
+    runCatching {
+        if (operationUnderWay(root)) {
+            return null
+        }
+        val tree = readTreeState(root) ?: return null
+        val changed = linkedMapOf<String, String?>()
+        if (since != null && tree.commit != null && tree.commit != since) {
+            for (commit in readCommitsSince(root, since)) {
+                val sources = commit.files.filter { isSource(it) && it !in changed }.take(MAX_DISCOVERED - changed.size)
+                val before = readCommitted(root, "${commit.id}^", sources)
+                sources.forEach { changed[it] = before[it] }
+            }
+        }
+        val modified =
+            tree.present.asSequence().filter { isSource(it) && it !in changed }.mapNotNull { relPath ->
+                val written = runCatching { Files.getLastModifiedTime(root.resolve(relPath)) }.getOrNull()
+                written?.takeIf { it > (seen[relPath] ?: entered) }?.let { relPath to it }
+            }.take(MAX_DISCOVERED - changed.size).toMap()
+        val committed = readCommitted(root, "HEAD", modified.keys.toList())
+        modified.keys.forEach { changed[it] = committed[it] }
+        Survey(tree.commit, changed, modified)
+    }.getOrNull()
 
 /** The commit the worktree at [root] is at, or null when git names none. */
 internal fun readHead(root: Path): String? =
@@ -203,6 +258,9 @@ private val GIT_LIMIT = Duration.ofSeconds(10)
 internal const val NUL = '\u0000'
 private const val LINE_FEED: Byte = 10
 private const val UNTRACKED_LIMIT = 5_000
+private const val MAX_DISCOVERED = 40
+private const val MAX_FILE_BYTES = 1_000_000L
+private val SOURCE_SUFFIXES = listOf(".kt", ".kts", ".java", ".proto", ".toml")
 private const val UNTRACKED = '?'
 private const val COMMIT_HEADER = "# branch.oid "
 private const val GIT_DIRECTORY = "gitdir: "
