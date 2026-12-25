@@ -1,5 +1,7 @@
 package com.toasttab.entangler.engine
 
+import com.toasttab.entangler.bridge.protocol.LintProtocol
+import com.toasttab.entangler.bridge.protocol.LintRequest
 import com.toasttab.entangler.workspace.ModuleClasspath
 import com.toasttab.entangler.workspace.Tool
 import com.toasttab.entangler.workspace.lintVersion
@@ -85,11 +87,11 @@ internal class LintAnalyzer(
     }
 
     override fun trim(idle: Duration, keep: Int) {
-        loaders.ask(BRIDGE, mapOf("command" to "trim", "idle" to idle, "keep" to keep))
+        loaders.ask(BRIDGE) { it.trim(idle, keep) }
     }
 
     override fun kept(): String =
-        "${loaders.ask(BRIDGE, mapOf("command" to "count")).sumOf { it["count"] as Int }} sessions"
+        "${loaders.ask(BRIDGE) { it.count() }.sum()} sessions"
 
     /** Every `lint.xml` that could apply to the target, from its directory up, whether or not it exists. */
     private fun directoryConfigs(target: Target): List<String> =
@@ -159,19 +161,19 @@ internal class LintAnalyzer(
                 args += "-Werror"
             }
             val request =
-                mapOf(
-                    "args" to args,
-                    "environment" to classpath.identity,
-                    "limit" to host.settings.sessionLimit,
-                    "empty" to emptyDirectory.toString(),
-                    "path" to shadow.file.toString(),
-                    "content" to target.content,
+                LintRequest(
+                    args = args,
+                    environment = classpath.identity,
+                    limit = host.settings.sessionLimit,
+                    empty = emptyDirectory.toString(),
+                    path = shadow.file.toString(),
+                    content = target.content,
                 )
-            val reply = loaders.use(inputs.toolStamp, inputs.toolClasspath) { it.ask(BRIDGE, request) }
-            check(reply["served"] == true) { "lint did not analyze the in-memory content" }
+            val reply = loaders.use(inputs.toolStamp, inputs.toolClasspath) { it.ask(BRIDGE) { bridge -> bridge.analyze(request) } }
+            check(reply.served) { "lint did not analyze the in-memory content" }
             val issues = if (report.exists()) issues(report, shadow) else null
             report.deleteIfExists()
-            Report(reply["exit"] as Int, issues, reply["reused"] == false)
+            Report(reply.exit, issues, !reply.reused)
         }
 
     private fun issues(report: Path, shadow: Shadow): List<Issue> {
@@ -224,7 +226,7 @@ internal class LintAnalyzer(
 }
 
 private val SEVERITY_FLAGS = listOf("--fatal" to "FATAL", "--error" to "ERROR", "--warning" to "WARNING", "--info" to "INFORMATIONAL")
-private const val BRIDGE = "com.toasttab.entangler.bridge.lint.LintBridge"
+private val BRIDGE = BridgeClass(LintProtocol::class.java, "com.toasttab.entangler.bridge.lint.LintBridge")
 private const val INTERNAL_ERROR = "LintError"
 
 /** Issues lint raises about its own run, the baseline and the checks it loaded, not about the file. */

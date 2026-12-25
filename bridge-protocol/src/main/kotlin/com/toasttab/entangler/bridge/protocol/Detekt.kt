@@ -1,0 +1,68 @@
+package com.toasttab.entangler.bridge.protocol
+
+import java.time.Duration
+
+/** detekt as the worker asks for it. Calls may overlap. */
+interface DetektProtocol {
+    fun analyze(request: DetektRequest): DetektReply
+
+    /** Closes the setups with or without type resolution unused for [idle], then the least recently used beyond [keep]. Returns how many it closed. */
+    fun trim(full: Boolean, idle: Duration, keep: Int): Int
+
+    /** How many setups with or without type resolution are alive. */
+    fun count(full: Boolean): Int
+}
+
+/**
+ * One file for detekt to analyze.
+ *
+ * @property setup names the configuration, rule jars and classpath, which requests with the same name share once built
+ * @property limit how many setups of this kind to keep
+ * @property full whether to run with type resolution
+ * @property basePath the checkout
+ * @property plugins the rule jars
+ * @property pluginsName names the contents of the rule jars
+ * @property jvmTarget null for detekt's own
+ * @property baseline the baseline to leave out what it lists, or null for none
+ */
+class DetektRequest(
+    val setup: String,
+    val limit: Int,
+    val full: Boolean,
+    val basePath: String,
+    val relPath: String,
+    val content: String,
+    val configs: List<String>,
+    val buildUponDefaultConfig: Boolean,
+    val plugins: List<String>,
+    val pluginsName: String,
+    val classpath: List<String>,
+    val friends: List<String>,
+    val jvmTarget: String?,
+    val baseline: String?,
+)
+
+/**
+ * @property errors the file's syntax error or each of its compiler errors, with which a request with type resolution has no issues
+ * @property reused whether an earlier request built the setup
+ */
+class DetektReply(
+    val issues: List<DetektIssue>,
+    val errors: List<CompileError>,
+    val reused: Boolean,
+)
+
+data class DetektIssue(
+    val rule: String,
+    val message: String,
+    val line: Int,
+    val column: Int,
+    val severity: String,
+    val suppressed: Boolean,
+)
+
+data class CompileError(
+    val line: Int,
+    val column: Int,
+    val message: String,
+)

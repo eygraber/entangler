@@ -4,9 +4,13 @@ import com.diffplug.spotless.FormatterStep
 import com.diffplug.spotless.LineEnding
 import com.diffplug.spotless.Lint
 import com.diffplug.spotless.SpotlessCache
-import com.toasttab.entangler.bridge.Bridge
-import com.toasttab.entangler.bridge.Reply
-import com.toasttab.entangler.bridge.Request
+import com.toasttab.entangler.bridge.protocol.SpotlessFailure
+import com.toasttab.entangler.bridge.protocol.SpotlessFormatted
+import com.toasttab.entangler.bridge.protocol.SpotlessLint
+import com.toasttab.entangler.bridge.protocol.SpotlessProtocol
+import com.toasttab.entangler.bridge.protocol.SpotlessReply
+import com.toasttab.entangler.bridge.protocol.SpotlessRequest
+import com.toasttab.entangler.bridge.protocol.SpotlessUnreadable
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
@@ -18,18 +22,9 @@ import java.util.concurrent.ConcurrentLinkedQueue
 /**
  * Runs the steps of one Spotless format as the build configured them, on the build's own Spotless: each step is the object the
  * build made, written out by the sync and read back here. Calls may overlap.
- *
- * Request keys: `content`, `path` (the file's real path), `root` (the checkout the file is in), `ending` (the line ending the
- * format leaves) and `steps`, in the format's order, each with `name`, `id`, `bytes` (the step as the sync wrote it), `local`
- * (for each file of the checkout that the step names, relative to the checkout, the file to read in its place) and, for a step
- * that reads the file it is handed and not the content, `file` (a file that holds the content, to hand it in place of `path`).
- *
- * Reply keys: `content` (the file as the format leaves it), `changed` (the names of the steps that rewrote it), `lints` (step,
- * line, code and detail of what a step reports and cannot correct, placed in `content`) and `failed` (step and reason, for a step
- * that could not work on the content at all). A reply with `unable` alone says why a step could not be read.
  */
 class SpotlessBridge :
-    Bridge,
+    SpotlessProtocol,
     AutoCloseable {
     private class Asked(
         val name: String,
@@ -40,32 +35,29 @@ class SpotlessBridge :
 
     private val idle = ConcurrentHashMap<String, ConcurrentLinkedQueue<FormatterStep>>()
 
-    override fun apply(request: Request): Reply {
-        val root = request["root"] as String
+    override fun format(request: SpotlessRequest): SpotlessReply {
         val asked = mutableListOf<Asked>()
         try {
-            for (described in request["steps"] as List<*>) {
-                val step = described as Map<*, *>
-                val local = (step["local"] as Map<*, *>).entries.associate { (inside, place) -> inside as String to place as String }
-                val key = "${step["id"]}|$root|$local"
+            for (step in request.steps) {
+                val key = "${step.id}|${request.root}|${step.local}"
                 val thawed =
                     try {
-                        idle[key]?.poll() ?: thaw(step["bytes"] as ByteArray, root, local)
+                        idle[key]?.poll() ?: thaw(step.bytes, request.root, step.local)
                     } catch (failure: Exception) {
-                        return mapOf("unable" to "${step["name"]}: $failure")
+                        return SpotlessUnreadable("${step.name}: $failure")
                     } catch (failure: LinkageError) {
-                        return mapOf("unable" to "${step["name"]}: $failure")
+                        return SpotlessUnreadable("${step.name}: $failure")
                     }
-                asked += Asked(step["name"] as String, key, thawed, (step["file"] as String?)?.let(::File))
+                asked += Asked(step.name, key, thawed, step.file?.let(::File))
             }
-            return run(asked, request["content"] as String, File(request["path"] as String), request["ending"] as String)
+            return run(asked, request.content, File(request.path), request.ending)
         } finally {
             asked.forEach(::keep)
         }
     }
 
     /** What Spotless's own check of a file does: every step in turn, a step that throws leaving the content as it found it. */
-    private fun run(asked: List<Asked>, original: String, file: File, ending: String): Reply {
+    private fun run(asked: List<Asked>, original: String, file: File, ending: String): SpotlessReply {
         var content = LineEnding.toUnix(original)
         val saw = mutableListOf<String>()
         val thrown = mutableListOf<Throwable?>()
@@ -84,24 +76,19 @@ class SpotlessBridge :
                     unlessFatal(failure)
                 }
         }
-        val lints = mutableListOf<List<String>>()
-        val failed = mutableListOf<List<String>>()
+        val lints = mutableListOf<SpotlessLint>()
+        val failed = mutableListOf<SpotlessFailure>()
         asked.forEachIndexed { index, one ->
             val first = thrown[index]
             val handed = one.file ?: file
             val failure = if (first == null || saw[index] == content) first else again(one.step, content, handed)
             val told = if (first == null) reported(one.step, content, handed) else failure?.let(::lintsOf)
             when {
-                told != null -> told.forEach { lints += listOf(one.name, it.lineStart.toString(), it.shortCode, it.detail.replace('\n', ' ')) }
-                failure != null -> failed += listOf(one.name, failure.toString().lineSequence().first())
+                told != null -> told.forEach { lints += SpotlessLint(one.name, it.lineStart, it.shortCode, it.detail.replace('\n', ' ')) }
+                failure != null -> failed += SpotlessFailure(one.name, failure.toString().lineSequence().first())
             }
         }
-        return mapOf(
-            "content" to if (ending == UNIX) content else content.replace(UNIX, ending),
-            "changed" to changed,
-            "lints" to lints,
-            "failed" to failed,
-        )
+        return SpotlessFormatted(if (ending == UNIX) content else content.replace(UNIX, ending), changed, lints, failed)
     }
 
     /** What [step] throws for [content], which is where the steps after it left what it first saw. */

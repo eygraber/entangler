@@ -1,9 +1,6 @@
 package com.toasttab.entangler.engine
 
 import com.toasttab.entangler.Disk
-import com.toasttab.entangler.bridge.Bridge
-import com.toasttab.entangler.bridge.Reply
-import com.toasttab.entangler.bridge.Request
 import com.toasttab.entangler.sha256
 import java.net.URLClassLoader
 import java.nio.file.Files
@@ -20,6 +17,14 @@ import kotlin.io.path.deleteRecursively
 import kotlin.io.path.writeText
 
 /**
+ * A bridge the worker creates inside an analyzer's loader: the class [name], which answers as [protocol].
+ */
+internal class BridgeClass<B : Any>(
+    val protocol: Class<B>,
+    val name: String
+)
+
+/**
  * An isolated class loader and the long-lived objects created inside it, which are closed with it.
  *
  * @property usedAt the count of requests when this was last asked for
@@ -30,13 +35,12 @@ internal class Hosted(
 ) : AutoCloseable {
     /** How many callers are using this now. */
     val users = AtomicInteger()
-    private val bridges = ConcurrentHashMap<String, Bridge>()
+    private val bridges = ConcurrentHashMap<String, Any>()
 
-    /** What the bridge of the class [className] answers [request] with. The bridge is created inside the loader on first use. */
-    @Suppress("UNCHECKED_CAST")
-    fun ask(className: String, request: Request): Reply =
+    /** What [call] makes of [bridge], which is created inside the loader on first use. */
+    fun <B : Any, T> ask(bridge: BridgeClass<B>, call: (B) -> T): T =
         withContextLoader(loader) {
-            bridges.computeIfAbsent(className) { loader.loadClass(it).getDeclaredConstructor().newInstance() as Bridge }.apply(request)
+            call(bridge.protocol.cast(bridges.computeIfAbsent(bridge.name) { loader.loadClass(it).getDeclaredConstructor().newInstance() }))
         }
 
     override fun close() {
@@ -51,8 +55,9 @@ internal class Hosted(
 }
 
 /**
- * Keeps one isolated class loader per analyzer classpath, with the platform loader as parent so analyzers cannot see each other
- * or the worker. The least recently used loaders beyond the limit are closed once nobody is using them.
+ * Keeps one isolated class loader per analyzer classpath. Its parent has the JDK and the bridge protocol, so analyzers cannot see
+ * each other or anything else of the worker. The least recently used loaders beyond the limit are closed once nobody is using
+ * them.
  */
 internal class Loaders(
     private val limit: Int
@@ -67,7 +72,7 @@ internal class Loaders(
     fun borrow(name: String, classpath: List<Path>): Hosted {
         val request = requests.incrementAndGet()
         return loaders.compute(name) { _, kept ->
-            (kept ?: Hosted(URLClassLoader(classpath.map { it.toUri().toURL() }.toTypedArray(), ClassLoader.getPlatformClassLoader()), request))
+            (kept ?: Hosted(URLClassLoader(classpath.map { it.toUri().toURL() }.toTypedArray(), ProtocolParent), request))
                 .also {
                     it.users.incrementAndGet()
                     it.usedAt = request
@@ -99,17 +104,30 @@ internal class Loaders(
         }
     }
 
-    /** What the bridge of the class [className] in each live loader answers [request] with, least recently used first. */
-    fun ask(className: String, request: Request): List<Reply> =
+    /** What [call] makes of [bridge] in each live loader, least recently used first. */
+    fun <B : Any, T : Any> ask(bridge: BridgeClass<B>, call: (B) -> T): List<T> =
         loaders.entries.sortedBy { it.value.usedAt }.mapNotNull { (name, _) ->
             val hosted = loaders.computeIfPresent(name) { _, kept -> kept.also { it.users.incrementAndGet() } } ?: return@mapNotNull null
             try {
-                hosted.ask(className, request)
+                hosted.ask(bridge, call)
             } finally {
                 release(hosted)
             }
         }
 }
+
+/**
+ * The parent of every analyzer's loader: the JDK's classes and the protocol's. What the worker hands a bridge must be an object
+ * of the class the bridge reads, so both sides get the protocol's classes from the worker's own loader.
+ */
+private object ProtocolParent : ClassLoader(getPlatformClassLoader()) {
+    private val worker = ProtocolParent::class.java.classLoader
+
+    override fun loadClass(name: String, resolve: Boolean): Class<*> =
+        if (name.startsWith(PROTOCOL_PACKAGE)) worker.loadClass(name) else super.loadClass(name, resolve)
+}
+
+private const val PROTOCOL_PACKAGE = "com.toasttab.entangler.bridge.protocol."
 
 internal inline fun <T> withContextLoader(loader: ClassLoader, block: () -> T): T {
     val thread = Thread.currentThread()
