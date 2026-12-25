@@ -34,12 +34,12 @@ internal class SpotlessAnalyzer(
      * What a run needs besides the content.
      *
      * @property loaded the jars of Spotless and of the bridge
-     * @property rules names the content of the jars a worktree built that the steps load
+     * @property loader names those jars as they are now and the content of the jars a worktree built that the steps load
      * @property settings names the steps and the content of the other files of the checkout that they read
      */
     private class Setup(
         val loaded: List<Path>,
-        val rules: String,
+        val loader: String,
         val formats: List<Format>,
         val settings: String
     ) : Prepared
@@ -56,7 +56,7 @@ internal class SpotlessAnalyzer(
     )
 
     override val id = SPOTLESS
-    private val loaders = Loaders(LOADER_LIMIT, host.disk)
+    private val loaders = Loaders(LOADER_LIMIT)
 
     override fun plan(target: Target): Plan {
         val setup =
@@ -64,7 +64,7 @@ internal class SpotlessAnalyzer(
                 is Unable -> return prepared.plan
                 is Setup -> prepared
             }
-        return Plan.Run("${host.disk.stamp(setup.loaded)}#${setup.rules}#${setup.settings}", null, null) {
+        return Plan.Run("${setup.loader}#${setup.settings}", null, null) {
             timed {
                 val results = setup.formats.map { run(setup, it, target, target.content) }
                 val failed = results.firstNotNullOfOrNull { it.failed }
@@ -123,7 +123,7 @@ internal class SpotlessAnalyzer(
         val named = formats.joinToString(",") { format -> "${format.name}:${format.ending.length}:${format.steps.joinToString("+") { it.id }}" }
         return Setup(
             loaded = lib + bridge,
-            rules = disk.identity(local.filter(::isJar)),
+            loader = "${disk.stamp(lib + bridge)}#${disk.identity(local.filter(::isJar))}",
             formats = formats,
             settings = "$named#${disk.identity(local.filterNot(::isJar))}",
         )
@@ -152,7 +152,7 @@ internal class SpotlessAnalyzer(
         }
 
     private fun run(setup: Setup, format: Format, target: Target, content: String, copy: Path?): Result {
-        val hosted = loaders.get(setup.loaded, emptyList(), setup.rules)
+        val hosted = loaders.get(setup.loader, setup.loaded)
         val bridge = hosted.part<Bridge>("bridge", BRIDGE)
         val request =
             mapOf(

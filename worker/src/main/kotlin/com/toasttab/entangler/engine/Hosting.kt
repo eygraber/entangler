@@ -42,36 +42,23 @@ internal class Hosted(
 
 /**
  * Keeps one isolated class loader per analyzer classpath, with the platform loader as parent so analyzers cannot see each other
- * or the worker. A changed jar gets a new loader, and the least recently used loader beyond the limit is closed.
+ * or the worker. The least recently used loader beyond the limit is closed.
  */
 internal class Loaders(
-    private val limit: Int,
-    private val disk: Disk
+    private val limit: Int
 ) {
     private val loaders = ConcurrentHashMap<String, Hosted>()
     private val requests = AtomicLong()
 
     /**
-     * @param fetched jars this tool fetched, which are the same files for every worktree
-     * @param built jars a worktree built, which worktrees share when their contents are equal
+     * The loader of [classpath] under [name], which names the jars as they are now and anything the objects in the loader go on to
+     * load themselves. A changed jar has a new name and so a new loader.
      */
-    fun get(fetched: List<Path>, built: List<Path>): Hosted =
-        get(fetched, built, "")
-
-    /** @param beside names what the objects in the loader go on to load themselves, so that each such set gets a loader of its own */
-    fun get(fetched: List<Path>, built: List<Path>, beside: String): Hosted {
+    fun get(name: String, classpath: List<Path>): Hosted {
         val request = requests.incrementAndGet()
         val hosted =
-            loaders.computeIfAbsent("${disk.stamp(fetched)}#${disk.identity(built)}#$beside") {
-                Hosted(
-                    URLClassLoader(
-                        (fetched + built).map {
-                            it.toUri().toURL()
-                        }.toTypedArray(),
-                        ClassLoader.getPlatformClassLoader()
-                    ),
-                    request
-                )
+            loaders.computeIfAbsent(name) {
+                Hosted(URLClassLoader(classpath.map { it.toUri().toURL() }.toTypedArray(), ClassLoader.getPlatformClassLoader()), request)
             }
         hosted.usedAt = request
         if (loaders.size > limit) {

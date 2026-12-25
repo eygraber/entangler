@@ -1,26 +1,38 @@
 package com.toasttab.entangler
 
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
 import java.util.HexFormat
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlin.io.path.isDirectory
 import kotlin.io.path.listDirectoryEntries
 
-/** Facts about files this tool does not own: analyzer jars, rule configuration, baselines and build outputs. */
-internal class Disk {
-    private class Read(
+/**
+ * Facts about files this tool does not own: analyzer jars, rule configuration, baselines and build outputs.
+ *
+ * @param freshMillis how long a file's stamp is believed before the file is read again
+ */
+internal class Disk(
+    freshMillis: Long
+) {
+    private class Read<V>(
         val stamp: String,
-        val value: String
+        val value: V
     )
 
-    private val stamps = Fresh<Path, String>(FRESH_MILLIS)
-    private val listings = Fresh<Path, List<Path>>(FRESH_MILLIS)
-    private val hashes = ConcurrentHashMap<Path, Read>()
-    private val texts = ConcurrentHashMap<Path, Read>()
+    private val stamps = Fresh<Path, String>(freshMillis)
+    private val listings = ConcurrentHashMap<Path, Read<List<Path>>>()
+    private val hashes = ConcurrentHashMap<Path, Read<String>>()
+    private val texts = ConcurrentHashMap<Path, Read<String>>()
 
-    /** Names each file's path, modification time and size. */
+    /**
+     * Names each file's path, modification time and size. A directory's change when an entry is added, removed or renamed, so its
+     * stamp names the files in it when none is rewritten under the name it has.
+     */
     fun stamp(files: List<Path?>): String =
         files.joinToString("|") { if (it == null) MISSING else stamps.get(it, ::stampOf) }
 
@@ -44,17 +56,23 @@ internal class Disk {
 
     /** The jars directly inside [directory], sorted. */
     fun jars(directory: Path): List<Path> =
-        listings.get(directory) { if (it.isDirectory()) it.listDirectoryEntries("*.jar").sorted() else emptyList() }
+        remembered(listings, directory, stamp(directory)) {
+            if (directory.isDirectory()) directory.listDirectoryEntries("*.jar").sorted() else emptyList()
+        }
 
-    private fun remembered(known: ConcurrentHashMap<Path, Read>, file: Path, stamp: String, read: () -> String): String {
+    private fun <V> remembered(known: ConcurrentHashMap<Path, Read<V>>, file: Path, stamp: String, read: () -> V): V {
         known[file]?.takeIf { it.stamp == stamp }?.let { return it.value }
         return read().also { known[file] = Read(stamp, it) }
     }
 
-    private fun stampOf(file: Path): String {
-        val probe = file.toFile()
-        return if (probe.exists()) "${probe.path}:${probe.lastModified()}:${probe.length()}" else MISSING
-    }
+    private fun stampOf(file: Path): String =
+        try {
+            file.fileSystem.provider().readAttributesIfExists(file, BasicFileAttributes::class.java)
+                ?.let { "$file:${it.lastModifiedTime().to(TimeUnit.NANOSECONDS)}:${it.size()}" }
+                ?: MISSING
+        } catch (_: IOException) {
+            MISSING
+        }
 }
 
 private const val MISSING = "-"

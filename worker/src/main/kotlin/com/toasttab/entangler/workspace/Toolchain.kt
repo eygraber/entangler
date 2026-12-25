@@ -68,13 +68,13 @@ internal class Toolchain(
     }
 
     /**
-     * The directory of jars for [tool] at [version], or null while it is missing. A missing tool is fetched in the background with
-     * the tool's own Gradle build, so it is there for later requests.
+     * The directory of jars for [tool] at [version], or null while it is missing or being fetched. A missing tool is fetched in the
+     * background with the tool's own Gradle build, so it is there for later requests.
      */
     fun tool(tool: Tool, version: String): Path? {
         val name = "${tool.key}-$version"
         val directory = home.tools.resolve(name)
-        if (directories.get(directory) { it.isDirectory() }) {
+        if (name !in fetching && directories.get(directory) { it.isDirectory() }) {
             return directory
         }
         if (fetching.add(name)) {
