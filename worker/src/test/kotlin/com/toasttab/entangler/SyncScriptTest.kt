@@ -78,6 +78,22 @@ class SyncScriptTest {
     }
 
     @Test
+    fun `a sync Gradle answers from its configuration cache, with projects isolated from each other, reports what the first did`() {
+        val build = FormattedBuild(RULES)
+        val flags = arrayOf("--configuration-cache", "-Dorg.gradle.unsafe.isolated-projects=true")
+
+        val first = build.sync(*flags).build()
+        val reported = build.reportedFiles()
+        build.reported.toFile().deleteRecursively()
+        val second = build.sync(*flags).build()
+
+        assertThat(first.output).contains(CONFIGURED)
+        assertThat(second.output).doesNotContain(CONFIGURED)
+        assertThat(reported.keys).containsAtLeast("%.json", "%other.json")
+        assertThat(build.reportedFiles()).isEqualTo(reported)
+    }
+
+    @Test
     fun `the detekt task that check runs is told apart from the ones the plugin registers for each source set`() {
         val detekt = synced.detekt!!
 

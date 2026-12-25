@@ -1,0 +1,20 @@
+package dev.detekt.gradle
+
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.SourceTask
+
+/** Stands in for the detekt plugin's task: what a sync reads of it, under the names the plugin gives them. */
+abstract class Detekt : SourceTask() {
+    abstract val libraries: ConfigurableFileCollection
+    abstract val config: ConfigurableFileCollection
+    abstract val baseline: RegularFileProperty
+    abstract val buildUponDefaultConfig: Property<Boolean>
+    abstract val jvmTarget: Property<String>
+}
+
+/** Stands in for the detekt plugin's extension. */
+abstract class DetektExtension {
+    abstract val toolVersion: Property<String>
+}

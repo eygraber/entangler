@@ -22,6 +22,9 @@ internal val KTLINT: String = System.getProperty("entangler.ktlint")
 
 internal const val RULES = "com.example:rules:1.0"
 
+/** What a [FormattedBuild] prints each time Gradle configures it. */
+internal const val CONFIGURED = "configured the fixture"
+
 /**
  * Publishes [group]:[name]:[version] into the Maven repository at [repository] with the file at [artifact] under the name [file],
  * or with an empty jar when there is none. [needs] are the coordinates it depends on.
@@ -120,6 +123,8 @@ internal class FormattedBuild(
                 dependencies.add(project.dependencies.create(files('hooked/rules.jar')))
             }
 
+            println '$CONFIGURED'
+
             tasks.register('analyze') { dependsOn 'detekt', 'spotlessCheck' }
             tasks.register('everything') { dependsOn 'detekt', ':other:prepare' }
             """.trimIndent()
@@ -147,20 +152,13 @@ internal class FormattedBuild(
 
     /** Gradle running the sync script in this build, which writes into [reported]. */
     fun sync(vararg more: String): GradleRunner =
-        GradleRunner.create()
-            .withProjectDir(root.toFile())
-            .withPluginClasspath(System.getProperty("entangler.syncPlugins").split(File.pathSeparator).map(::File))
-            .withArguments(
-                listOf(
-                    "-I",
-                    System.getProperty("entangler.syncScript"),
-                    "entanglerModel",
-                    "-Dentangler.out=$reported",
-                    "-Dentangler.root=$root",
-                    "-q"
-                ) +
-                    more
-            )
+        syncOf(root, reported, *more)
+
+    /** The text of every file the last sync wrote, by its path under [reported]. */
+    fun reportedFiles(): Map<String, String> =
+        Files.walk(reported).use { files ->
+            files.filter(Files::isRegularFile).toList().associate { reported.relativize(it).toString() to it.readText() }
+        }
 
     /** What the root project reported at the last sync. */
     fun rootProject(): ProjectWiring =

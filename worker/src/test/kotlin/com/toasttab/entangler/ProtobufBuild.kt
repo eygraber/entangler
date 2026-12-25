@@ -8,7 +8,6 @@ import com.toasttab.entangler.workspace.WiringReader
 import com.toasttab.entangler.workspace.Worktree
 import kotlinx.serialization.json.JsonObject
 import org.gradle.testkit.runner.GradleRunner
-import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
@@ -129,17 +128,7 @@ internal class ProtobufBuild {
 
     /** Gradle running the sync script in this build, which writes into [reported]. */
     fun sync(): GradleRunner =
-        GradleRunner.create()
-            .withProjectDir(root.toFile())
-            .withPluginClasspath(System.getProperty("entangler.syncPlugins").split(File.pathSeparator).map(::File))
-            .withArguments(
-                "-I",
-                System.getProperty("entangler.syncScript"),
-                "entanglerModel",
-                "-Dentangler.out=$reported",
-                "-Dentangler.root=$root",
-                "-q"
-            )
+        syncOf(root, reported)
 
     /** What the project named [name] reported at the last sync. */
     fun project(name: String): ProjectWiring =

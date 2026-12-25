@@ -1,0 +1,70 @@
+package com.toasttab.entangler.sync
+
+import org.gradle.api.DefaultTask
+import org.gradle.api.IsolatedAction
+import org.gradle.api.Plugin
+import org.gradle.api.Project
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.invocation.Gradle
+import org.gradle.api.provider.MapProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.TaskAction
+import java.io.File
+
+/** The task every project gets. */
+internal const val TASK = "entanglerModel"
+
+/**
+ * Applied by an init script to the build a worker syncs. Registers [TASK] in every project, which writes how the project's build
+ * wires its static analysis into the directory named by `-Dentangler.out`. Paths inside the checkout named by `-Dentangler.root`
+ * are relative to it.
+ */
+class ModelPlugin : Plugin<Gradle> {
+    override fun apply(gradle: Gradle) {
+        gradle.lifecycle.beforeProject(Register())
+    }
+}
+
+/** Gives a project its [TASK]. It holds nothing, so Gradle can hand a copy of it to each project. */
+internal class Register : IsolatedAction<Project> {
+    override fun execute(project: Project) {
+        project.tasks.register(TASK, ModelTask::class.java) { task ->
+            val root = project.providers.systemProperty("entangler.root").get()
+            val read = lazy { ProjectReader(project, root).read() }
+            task.model.set(project.provider { read.value.project })
+            task.states.set(project.provider { read.value.states })
+            task.target.set(File(project.providers.systemProperty("entangler.out").get(), "${project.path.replace(':', '%')}.json"))
+        }
+    }
+}
+
+/** Writes what a project reported, and each Spotless step it names that no project has written yet. */
+abstract class ModelTask : DefaultTask() {
+    /** The project's part of the model, as JSON. */
+    @get:Input
+    abstract val model: Property<String>
+
+    /** Each Spotless step the project's formats name, as JSON, by its id. */
+    @get:Input
+    abstract val states: MapProperty<String, String>
+
+    /** Where the project's part of the model goes. The steps go into `states` beside it. */
+    @get:OutputFile
+    abstract val target: RegularFileProperty
+
+    @TaskAction
+    fun write() {
+        val file = target.get().asFile
+        val directory = File(file.parentFile, "states")
+        directory.mkdirs()
+        states.get().forEach { (id, state) ->
+            val written = File(directory, "$id.json")
+            if (!written.exists()) {
+                written.writeText(state)
+            }
+        }
+        file.writeText(model.get())
+    }
+}
