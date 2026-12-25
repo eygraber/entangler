@@ -7,6 +7,7 @@ import com.toasttab.entangler.list
 import com.toasttab.entangler.lists
 import com.toasttab.entangler.long
 import com.toasttab.entangler.obj
+import com.toasttab.entangler.sha256
 import com.toasttab.entangler.str
 import com.toasttab.entangler.strings
 import kotlinx.serialization.json.JsonArray
@@ -61,10 +62,16 @@ internal class Tree(val path: String, val patterns: Patterns) {
         inside(relPath) != null
 }
 
-/** One detekt task of a project. [typed] says whether it runs with type resolution. Paths are relative to the checkout. */
+/**
+ * One detekt task of a project. Paths are relative to the checkout.
+ *
+ * @property typed whether it runs with type resolution
+ * @property checked whether the project's `check` task runs it
+ */
 internal class DetektTask(
     val name: String,
     val typed: Boolean,
+    val checked: Boolean,
     val configs: List<String>,
     val baseline: String?,
     val buildUponDefaultConfig: Boolean,
@@ -81,13 +88,18 @@ internal class DetektTask(
 }
 
 /**
+ * The detekt tasks that stand for what the build enforces. The detekt plugin also registers a task per source set or variant,
+ * which nothing runs unless the build says so.
+ *
  * @property plugins rule jars built in the repository, as paths, and published ones, as coordinates
- * @property plain the tasks without type resolution
- * @property typed the tasks with type resolution: those set up differently from every plain task when there are any, else all
+ * @property plain the tasks without type resolution that `check` runs, or all of them when it runs none
+ * @property typed the tasks with type resolution that `check` runs, and those set up differently from every task without it,
+ * which is how a build sets up one that it runs by name
  */
 internal class DetektWiring(val version: String?, val plugins: List<String>, tasks: List<DetektTask>) {
-    val plain: List<DetektTask> = tasks.filter { !it.typed }.sortedBy { it.name }
-    val typed: List<DetektTask> = tasks.filter { it.typed }.sortedBy { it.name }.let { all -> all.filter { task -> plain.none(task::configuredLike) }.ifEmpty { all } }
+    private val untyped = tasks.filter { !it.typed }.sortedBy { it.name }
+    val plain: List<DetektTask> = untyped.filter { it.checked }.ifEmpty { untyped }
+    val typed: List<DetektTask> = tasks.filter { it.typed && (it.checked || untyped.none(it::configuredLike)) }.sortedBy { it.name }
 
     fun task(relPath: String, typed: Boolean): DetektTask? =
         (if (typed) this.typed else plain).firstOrNull { it.covers(relPath) }
@@ -102,16 +114,23 @@ internal class LintWiring(val agp: String?, val version: String?, val checks: Li
 /**
  * ktlint as the project's Spotless formats run it.
  *
+ * @property rules rule set jars: built in the repository, as paths relative to the checkout, or published, as the absolute paths
+ * Gradle fetched them to, or as coordinates when it could not
+ * @property overrides the `.editorconfig` properties the build sets on top of the file
+ * @property overridesKey names [overrides], and is empty without any
  * @property others what the project's other Spotless formats read
  */
 internal class KtlintWiring(
     val version: String,
     val rules: List<String>,
     val editorConfig: String?,
+    val overrides: Map<String, String?>,
     private val targets: List<Tree>,
     private val excluded: List<Tree>,
     val others: List<Tree>,
 ) {
+    val overridesKey: String = if (overrides.isEmpty()) "" else sha256(overrides.toSortedMap().toString()).take(KEY_LENGTH)
+
     fun covers(relPath: String): Boolean =
         targets.any { it.covers(relPath) } && excluded.none { it.covers(relPath) }
 }
@@ -208,6 +227,7 @@ internal class WiringReader {
                     DetektTask(
                         name = shared(task.str("name").orEmpty()),
                         typed = task.bool("typed"),
+                        checked = task.bool("checked"),
                         configs = shared(task.strings("configs")),
                         baseline = task.str("baseline")?.let(::shared),
                         buildUponDefaultConfig = task.bool("buildUponDefaultConfig"),
@@ -233,6 +253,7 @@ internal class WiringReader {
             version = shared(source.str("version").orEmpty()),
             rules = shared(source.strings("rules")),
             editorConfig = source.str("editorConfig")?.let(::shared),
+            overrides = source.obj("overrides")?.entries?.associate { (name, value) -> shared(name) to (value as? JsonPrimitive)?.contentOrNull?.let(::shared) }.orEmpty(),
             targets = trees(source, "targets"),
             excluded = trees(source, "excluded"),
             others = trees(source, "others"),
@@ -388,10 +409,10 @@ internal class Wiring(
             ) + project.detekt?.plugins.orEmpty().mapNotNull { plugin -> Tool.COMPOSE_DETEKT.version(plugin)?.let { Tool.COMPOSE_DETEKT to it } }
         }
 
-    /** Every rule jar the projects name that is built in the repository. */
+    /** Every rule jar the projects name that is built in the repository. A published one that Gradle fetched is not. */
     fun artifacts(): Set<String> =
         models.flatMap { it.latest() }.flatMapTo(sortedSetOf()) { project ->
-            (project.detekt?.plugins.orEmpty() + project.lint?.checks.orEmpty() + project.ktlint?.rules.orEmpty()).filter { it.endsWith(".jar") }
+            (project.detekt?.plugins.orEmpty() + project.lint?.checks.orEmpty() + project.ktlint?.rules.orEmpty()).filter { it.endsWith(".jar") && !it.startsWith('/') }
         }
 
     private fun holding(relPath: String): List<ProjectWiring> =
@@ -412,6 +433,7 @@ internal class Wiring(
 }
 
 internal const val NO_SCRIPT = "none"
+private const val KEY_LENGTH = 16
 private val ANALYZERS = listOf("ktlint", "detekt", "detekt-tr", "lint")
 private const val COMMON_PER_ANALYZER = 4
 
