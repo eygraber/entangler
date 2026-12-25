@@ -5,6 +5,7 @@ import com.toasttab.entangler.Refreshed
 import com.toasttab.entangler.sha256
 import org.w3c.dom.Element
 import java.nio.file.Path
+import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
 import javax.xml.parsers.DocumentBuilderFactory
@@ -56,13 +57,13 @@ internal class ModuleClasspath(
  * Finds the lint model that covers a source set, in the session worktree or a donor, and turns it into a classpath.
  *
  * Each model the build writes names the source directories it covers, so which source sets exist and which are tests comes from
- * the models. [find] answers from what it last saw. When that is older than [freshMillis] it then looks again on [refresher], so
+ * the models. [find] answers from what it last saw. When that is older than [fresh] it then looks again on [refresher], so
  * the first request after a build may still get the classpath from before it.
  *
  * @param wiring where each module's build writes its lint models and what it builds for the modules that depend on it
  */
 internal class ModuleModels(
-    freshMillis: Long,
+    fresh: Duration,
     refresher: Executor,
     private val wiring: (Worktree) -> Wiring
 ) {
@@ -146,9 +147,9 @@ internal class ModuleModels(
         val classpath: ModuleClasspath?
     )
 
-    private val resolved = Refreshed<Sources, Resolved>(freshMillis, refresher, ::look)
+    private val resolved = Refreshed<Sources, Resolved>(fresh, refresher, ::look)
     private val coverages = ConcurrentHashMap<Path, Coverage>()
-    private val offers = Fresh<String, Offered>(freshMillis)
+    private val offers = Fresh<String, Offered>(fresh)
     private val declared = ConcurrentHashMap<String, List<Path>>()
     private val markers = ConcurrentHashMap<String, List<Path>>()
 

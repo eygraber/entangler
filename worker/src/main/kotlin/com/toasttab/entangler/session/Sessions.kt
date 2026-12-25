@@ -1,7 +1,6 @@
 package com.toasttab.entangler.session
 
 import com.github.benmanes.caffeine.cache.Caffeine
-import com.github.benmanes.caffeine.cache.Ticker
 import com.toasttab.entangler.engine.Analysis
 import com.toasttab.entangler.engine.Finding
 import com.toasttab.entangler.workspace.TreeState
@@ -9,6 +8,7 @@ import com.toasttab.entangler.workspace.Wiring
 import com.toasttab.entangler.workspace.Worktree
 import java.nio.file.Path
 import java.time.Duration
+import java.time.Instant
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.locks.ReentrantLock
 
@@ -70,9 +70,9 @@ internal class Session {
     val turn = ReentrantLock()
     val files = mutableMapOf<Path, FileState>()
 
-    /** When the session last sent an event, on the clock of the [Sessions] that holds it. */
+    /** When the session last sent an event. */
     @Volatile
-    var lastEvent = 0L
+    var lastEvent: Instant = Instant.EPOCH
 
     /** Findings in the files a branch changes that the agent was told about when it asked Gradle to check them. */
     val reviewed = mutableSetOf<String>()
@@ -86,12 +86,9 @@ internal class Session {
 
 /** The sessions that sent an event within the idle limit. */
 internal class Sessions(
-    idleLimitMillis: Long,
-    private val ticker: Ticker
+    idleLimit: Duration
 ) {
-    private val sessions = Caffeine.newBuilder().expireAfterAccess(
-        Duration.ofMillis(idleLimitMillis)
-    ).ticker(ticker).executor(Runnable::run).build<String, Session>()
+    private val sessions = Caffeine.newBuilder().expireAfterAccess(idleLimit).executor(Runnable::run).build<String, Session>()
 
     val size: Int
         get() {
@@ -100,11 +97,11 @@ internal class Sessions(
         }
 
     fun get(id: String): Session =
-        sessions.get(id) { Session() }.also { it.lastEvent = ticker.read() }
+        sessions.get(id) { Session() }.also { it.lastEvent = Instant.now() }
 
-    /** How many sessions sent an event within the last [millis]. */
-    fun active(millis: Long): Int {
-        val since = ticker.read() - millis * 1_000_000
+    /** How many sessions sent an event within the last [span]. */
+    fun active(span: Duration): Int {
+        val since = Instant.now() - span
         return sessions.asMap().values.count { it.lastEvent >= since }
     }
 }

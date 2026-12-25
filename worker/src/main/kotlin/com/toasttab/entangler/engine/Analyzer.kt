@@ -1,8 +1,10 @@
 package com.toasttab.entangler.engine
 
+import com.toasttab.entangler.monotonic
 import com.toasttab.entangler.sha256
 import com.toasttab.entangler.workspace.Worktree
 import java.nio.file.Path
+import java.time.Duration
 
 /** One problem reported by an analyzer, in the analyzer's own words. [line] and [column] are 1-based, or 0 when unknown. */
 internal data class Finding(
@@ -23,19 +25,19 @@ internal enum class Outcome {
 }
 
 /**
- * @property micros how long the run took once it had a thread, which includes waiting its turn for a kept compiler session
+ * @property took how long the run took once it had a thread, which includes waiting its turn for a kept compiler session
  * @property cold whether the run had to build the compiler session it used
  */
 internal class Analysis(
     val outcome: Outcome,
     val findings: List<Finding>,
     val note: String?,
-    val micros: Long,
+    val took: Duration,
     val cached: Boolean,
     val cold: Boolean = false
 ) {
     fun asCached(): Analysis =
-        Analysis(outcome, findings, note, micros, true)
+        Analysis(outcome, findings, note, took, true)
 }
 
 /** A file's content at one moment. Analyzers see [content], never the file on disk. */
@@ -79,8 +81,8 @@ internal interface Analyzer {
 
     fun plan(target: Target): Plan
 
-    /** Closes compiler sessions unused for [idleMillis], then the least recently used ones beyond [keep]. */
-    fun trim(idleMillis: Long, keep: Int) {
+    /** Closes compiler sessions unused for [idle], then the least recently used ones beyond [keep]. */
+    fun trim(idle: Duration, keep: Int) {
     }
 
     /** What the analyzer is keeping alive between requests, or null when it keeps nothing. */
@@ -97,7 +99,7 @@ internal class Verdict(
 )
 
 internal inline fun timed(block: () -> Verdict): Analysis {
-    val start = System.nanoTime()
+    val started = monotonic()
     val verdict = block()
-    return Analysis(verdict.outcome, verdict.findings, verdict.note, (System.nanoTime() - start) / 1_000, false, verdict.cold)
+    return Analysis(verdict.outcome, verdict.findings, verdict.note, monotonic() - started, false, verdict.cold)
 }

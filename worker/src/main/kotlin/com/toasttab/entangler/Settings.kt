@@ -1,7 +1,7 @@
 package com.toasttab.entangler
 
 import java.nio.file.Path
-import java.util.concurrent.TimeUnit
+import java.time.Duration
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
@@ -16,19 +16,22 @@ internal class Settings(
     private val home: Home,
     environment: Map<String, String>
 ) {
-    val editWaitMillis: Long = environment["ENTANGLER_EDIT_WAIT_MS"]?.toLongOrNull() ?: 400
-    val stopWaitMillis: Long = environment["ENTANGLER_STOP_WAIT_MS"]?.toLongOrNull() ?: 20_000
+    val editWait: Duration = Duration.ofMillis(environment["ENTANGLER_EDIT_WAIT_MS"]?.toLongOrNull() ?: 400)
+    val stopWait: Duration = Duration.ofMillis(environment["ENTANGLER_STOP_WAIT_MS"]?.toLongOrNull() ?: 20_000)
 
     /** How long advice about Gradle tasks waits for the analyzers before nothing is said. */
-    val taskWaitMillis: Long = environment["ENTANGLER_TASK_WAIT_MS"]?.toLongOrNull() ?: 15_000
+    val taskWait: Duration = Duration.ofMillis(environment["ENTANGLER_TASK_WAIT_MS"]?.toLongOrNull() ?: 15_000)
 
     /** How many compiler sessions each type-aware analyzer keeps alive, one per module classpath. */
     val sessionLimit: Int = environment["ENTANGLER_SESSIONS"]?.toIntOrNull() ?: 12
 
     /** How long a compiler session may go unused before it is closed. */
-    val sessionIdleMillis: Long = TimeUnit.MINUTES.toMillis(environment["ENTANGLER_SESSION_IDLE_MINUTES"]?.toLongOrNull() ?: 30)
+    val sessionIdle: Duration = Duration.ofMinutes(environment["ENTANGLER_SESSION_IDLE_MINUTES"]?.toLongOrNull() ?: 30)
 
-    private val modes = Fresh<Path, Mode>(FRESH_MILLIS)
+    /** How long the worker stays up with no event from any session. */
+    val idleLimit: Duration = Duration.ofMinutes(environment["ENTANGLER_IDLE_MINUTES"]?.toLongOrNull() ?: 120)
+
+    private val modes = Fresh<Path, Mode>(FRESH)
 
     /** The mode on disk, or [Mode.ON] when the file is missing or names no mode. */
     fun mode(): Mode =

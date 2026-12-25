@@ -5,16 +5,17 @@ import org.openjdk.jmh.annotations.Scope
 import org.openjdk.jmh.annotations.Setup
 import org.openjdk.jmh.annotations.State
 import org.openjdk.jmh.annotations.Threads
+import java.time.Duration
 import java.util.concurrent.ThreadLocalRandom
 
 private const val KEYS = 1_024
 private const val SESSIONS = 10
-private const val MINUTE_MILLIS = 60_000L
+private val MINUTE = Duration.ofMinutes(1)
 
 /** The short-lived memo in front of facts about files: which checkout a file is in, which module owns it, where its model is. */
 @State(Scope.Benchmark)
 class FreshBenchmark {
-    private val fresh = Fresh<String, String>(MINUTE_MILLIS)
+    private val fresh = Fresh<String, String>(MINUTE)
     private val keys = List(KEYS) { "module-$it/src/main/kotlin" }
     private var next = 0
 

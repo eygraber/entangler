@@ -1,12 +1,13 @@
 package com.toasttab.entangler.workspace
 
-import com.toasttab.entangler.FRESH_MILLIS
+import com.toasttab.entangler.FRESH
 import com.toasttab.entangler.Fresh
 import com.toasttab.entangler.Home
 import org.tomlj.Toml
 import org.tomlj.TomlTable
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
@@ -45,14 +46,14 @@ internal class Toolchain(
     private val log: (String) -> Unit
 ) {
     private class Versions(
-        val stamp: Long,
+        val stamp: FileTime,
         val values: Map<String, String>
     )
 
     private val versions = ConcurrentHashMap<Path, Versions>()
-    private val catalogs = Fresh<Path, Versions?>(FRESH_MILLIS)
-    private val directories = Fresh<Path, Boolean>(FRESH_MILLIS)
-    private val artifacts = Fresh<Pair<Path, String>, Path?>(FRESH_MILLIS)
+    private val catalogs = Fresh<Path, Versions?>(FRESH)
+    private val directories = Fresh<Path, Boolean>(FRESH)
+    private val artifacts = Fresh<Pair<Path, String>, Path?>(FRESH)
     private val fetching = ConcurrentHashMap.newKeySet<String>()
 
     /** What the catalog at [catalog] pins now, by key. Empty without the catalog. */
@@ -63,7 +64,7 @@ internal class Toolchain(
         if (!catalog.exists()) {
             return null
         }
-        val stamp = Files.getLastModifiedTime(catalog).toMillis()
+        val stamp = Files.getLastModifiedTime(catalog)
         return versions[catalog]?.takeIf { it.stamp == stamp } ?: Versions(stamp, catalogVersions(catalog)).also { versions[catalog] = it }
     }
 
@@ -101,7 +102,7 @@ internal class Toolchain(
         artifacts.get(worktree.root to relPath) {
             val roots = worktree.buildRoots()
             roots.first().resolve(relPath).takeIf { it.exists() }
-                ?: roots.map { it.resolve(relPath) }.filter { it.exists() }.maxByOrNull { Files.getLastModifiedTime(it).toMillis() }
+                ?: roots.map { it.resolve(relPath) }.filter { it.exists() }.maxByOrNull { Files.getLastModifiedTime(it) }
         }
 }
 

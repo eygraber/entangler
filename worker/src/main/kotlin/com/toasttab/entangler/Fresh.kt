@@ -6,20 +6,20 @@ import java.time.Duration
 import java.util.concurrent.Executor
 
 /** How long a fact about a file another program can change is believed before it is read again. */
-internal const val FRESH_MILLIS = 1_000L
+internal val FRESH: Duration = Duration.ofSeconds(1)
 
 /**
  * Remembers each answer for a short time, so a fact that another program can change is read at most once per interval. Requests
  * for a key that is being read wait for that read.
  */
 internal class Fresh<K : Any, V>(
-    millis: Long
+    interval: Duration
 ) {
     private class Answer<V>(
         val value: V
     )
 
-    private val answers = Caffeine.newBuilder().expireAfterWrite(Duration.ofMillis(millis)).executor(Runnable::run).build<K, Answer<V>>()
+    private val answers = Caffeine.newBuilder().expireAfterWrite(interval).executor(Runnable::run).build<K, Answer<V>>()
 
     fun get(key: K, read: (K) -> V): V =
         answers.get(key) { Answer(read(it)) }.value
@@ -37,12 +37,12 @@ internal class Fresh<K : Any, V>(
  * @param read the value for a key, given the value last read for it, or null the first time
  */
 internal class Refreshed<K : Any, V : Any>(
-    millis: Long,
+    interval: Duration,
     refresher: Executor,
     read: (K, V?) -> V
 ) {
     private val answers =
-        Caffeine.newBuilder().refreshAfterWrite(Duration.ofNanos((millis * 1_000_000).coerceAtLeast(1))).executor(refresher).build(
+        Caffeine.newBuilder().refreshAfterWrite(interval.coerceAtLeast(Duration.ofNanos(1))).executor(refresher).build(
             object : CacheLoader<K, V> {
                 override fun load(key: K): V =
                     read(key, null)

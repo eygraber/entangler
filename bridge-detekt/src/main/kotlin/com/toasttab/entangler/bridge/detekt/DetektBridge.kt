@@ -41,6 +41,8 @@ import org.jetbrains.kotlin.psi.KtFile
 import java.io.Writer
 import java.net.URLClassLoader
 import java.nio.file.Path
+import java.time.Duration
+import java.time.InstantSource
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
@@ -61,14 +63,14 @@ import kotlin.concurrent.withLock
  * error or each of its compiler errors, with which a request with type resolution reports no issues) and `reused` (an earlier
  * request built the setup).
  *
- * A request with `command` set to `trim` closes the setups of one kind (`full`) unused for `idleMillis`, then the least recently
+ * A request with `command` set to `trim` closes the setups of one kind (`full`) unused for `idle`, then the least recently
  * used beyond `keep`. With `count` it reports how many setups of that kind are alive.
  */
 class DetektBridge :
     Bridge,
     AutoCloseable {
-    private val lightSlots = Places(System::nanoTime, ::dispose)
-    private val fullSlots = Places(System::nanoTime, ::dispose)
+    private val lightSlots = Places(InstantSource.system(), ::dispose)
+    private val fullSlots = Places(InstantSource.system(), ::dispose)
     private val pluginLoaders = ConcurrentHashMap<String, PluginLoader>()
 
     init {
@@ -77,7 +79,7 @@ class DetektBridge :
 
     override fun apply(request: Request): Reply =
         when (request["command"]) {
-            "trim" -> mapOf("closed" to slots(request).trim(request["idleMillis"] as Long, request["keep"] as Int))
+            "trim" -> mapOf("closed" to slots(request).trim(request["idle"] as Duration, request["keep"] as Int))
             "count" -> mapOf("count" to slots(request).all().size)
             else -> analyze(request)
         }

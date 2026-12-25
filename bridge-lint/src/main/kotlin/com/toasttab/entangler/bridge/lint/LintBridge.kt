@@ -9,6 +9,8 @@ import com.toasttab.entangler.bridge.Places
 import com.toasttab.entangler.bridge.Reply
 import com.toasttab.entangler.bridge.Request
 import java.io.File
+import java.time.Duration
+import java.time.InstantSource
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -21,14 +23,14 @@ import kotlin.concurrent.withLock
  * Reply keys: `exit` (lint's exit code), `reused` (an earlier run built the environment) and `served` (lint analyzed the in-memory
  * content; a reply without it must not be used).
  *
- * A request with `command` set to `trim` closes the environments unused for `idleMillis`, then the least recently used beyond
+ * A request with `command` set to `trim` closes the environments unused for `idle`, then the least recently used beyond
  * `keep`. With `count` it reports how many are alive.
  */
 class LintBridge :
     Bridge,
     AutoCloseable {
     private val seats =
-        Places<Seat>(System::nanoTime) { seat ->
+        Places<Seat>(InstantSource.system()) { seat ->
             seat.environment?.dispose()
             seat.environment = null
         }
@@ -39,7 +41,7 @@ class LintBridge :
 
     override fun apply(request: Request): Reply =
         when (request["command"]) {
-            "trim" -> mapOf("closed" to seats.trim(request["idleMillis"] as Long, request["keep"] as Int))
+            "trim" -> mapOf("closed" to seats.trim(request["idle"] as Duration, request["keep"] as Int))
             "count" -> mapOf("count" to seats.all().count { it.environment != null })
             else -> analyze(request)
         }
