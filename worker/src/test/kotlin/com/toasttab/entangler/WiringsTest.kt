@@ -66,6 +66,21 @@ class WiringsTest {
     }
 
     @Test
+    fun `a model read by another version of the sync script answers until the next sync, and is not taken for current`() {
+        val synced = SyncedRepository()
+        synced.home.syncScript.parent.createDirectories()
+        synced.home.syncScript.writeText("// reports one thing\n")
+        synced.wirings().sync(synced.worktree)
+        assertEquals(emptyList(), synced.wirings().of(synced.worktree).unsynced)
+
+        synced.home.syncScript.writeText("// reports another\n")
+        val wirings = synced.wirings()
+
+        assertEquals("9.5.1", synced.agp(wirings))
+        assertEquals(listOf(""), wirings.of(synced.worktree).unsynced)
+    }
+
+    @Test
     fun `looking at a checkout that was never synced starts no sync, and a file that matters does`() {
         val synced = SyncedRepository()
         val wirings = synced.wirings()

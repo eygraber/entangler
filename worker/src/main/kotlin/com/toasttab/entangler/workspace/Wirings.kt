@@ -170,6 +170,7 @@ internal class Wirings(
     /**
      * Names the build logic of the build at [build] as the worktree has it: its root build scripts, `gradle.properties`, script
      * plugins, `buildSrc` and the builds it includes, committed or not. Settings scripts and version catalogs are not part of it.
+     * The sync script is, so a model read by another version of it is not taken for current.
      */
     private fun logic(root: Path, build: String, included: List<String>): String {
         val specs = LOGIC.map { if (build.isEmpty()) it else "$build/$it" } + included
@@ -179,7 +180,7 @@ internal class Wirings(
                 .filter {
                     it.length > PORCELAIN_PREFIX
                 }.map { it.substring(PORCELAIN_PREFIX) }.sorted().joinToString("\n") { "$it ${disk.identity(listOf(root.resolve(it)))}" }
-        return sha256("$tracked\n$changed").take(NAME_LENGTH)
+        return sha256("$tracked\n$changed\n${disk.identity(listOf(home.syncScript))}").take(NAME_LENGTH)
     }
 
     private fun request(worktree: Worktree, build: String, reason: String) {
