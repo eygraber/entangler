@@ -13,8 +13,9 @@ import com.toasttab.entangler.engine.Target
 import com.toasttab.entangler.engine.URGENT
 import com.toasttab.entangler.harness.HookEvent
 import com.toasttab.entangler.harness.Replies
-import com.toasttab.entangler.workspace.TaskProfile
+import com.toasttab.entangler.workspace.TaskTable
 import com.toasttab.entangler.workspace.TreeState
+import com.toasttab.entangler.workspace.Wirings
 import com.toasttab.entangler.workspace.Worktree
 import com.toasttab.entangler.workspace.Worktrees
 import com.toasttab.entangler.workspace.operationUnderWay
@@ -51,6 +52,7 @@ import kotlin.io.path.readText
  */
 internal class Guidance(
     private val worktrees: Worktrees,
+    private val wirings: Wirings,
     private val scheduler: Scheduler,
     private val repoChecks: RepoChecks,
     private val sessions: Sessions,
@@ -69,13 +71,16 @@ internal class Guidance(
         var tasks: JsonObject? = null
     }
 
+    /** A Gradle task a command asks for that does nothing but run [analyzers]. */
+    private class Asked(val name: String, val analyzers: Set<String>)
+
     /**
      * What the analyzers behind some Gradle tasks say about the files a branch changes.
      *
      * @property findings what the branch introduces, by file, or null when the analyzers could not say, for the reason [why] gives
      * @property answered the tasks [findings] answer for, which leaves out any whose analyzers could not say
      */
-    private class Review(val why: String, val files: List<String>, val findings: List<Pair<String, Finding>>?, val answered: List<TaskProfile>)
+    private class Review(val why: String, val files: List<String>, val findings: List<Pair<String, Finding>>?, val answered: List<Asked>)
 
     /**
      * What the agent is told about a shell command that asks Gradle for tasks the analyzers repeat. The command runs as it is.
@@ -425,14 +430,15 @@ internal class Guidance(
     private fun advise(session: Session, event: HookEvent, concerned: List<Checkout>, record: Record): Advice? {
         val asked = gradleTasks(event.command.orEmpty())
         val worktree = concerned.singleOrNull()?.worktree ?: return null
-        val covered = worktree.profile.tasks.filter { task -> asked.any(task.names::contains) }
+        val table = wirings.of(worktree).tasks
+        val covered = asked.distinct().mapNotNull { name -> table.covered[name]?.let { Asked(name, it) } }
         if (covered.isEmpty()) {
             return null
         }
-        val names = asked.filter { name -> covered.any { name in it.names } }.distinct()
-        val review = review(worktree, covered)
+        val names = covered.map { it.name }
+        val review = review(worktree, table, covered)
         val findings = review.findings
-        val about = names.filter { name -> review.answered.any { name in it.names } }
+        val about = review.answered.map { it.name }
         val verdict =
             when {
                 findings == null -> "not checked, ${review.why}"
@@ -463,7 +469,7 @@ internal class Guidance(
      * changes something it reads and its analyzers do not, when the branch changes more files than its analyzers are asked to take
      * at once, or when one of them could not check a file.
      */
-    private fun review(worktree: Worktree, covered: List<TaskProfile>): Review {
+    private fun review(worktree: Worktree, table: TaskTable, covered: List<Asked>): Review {
         val root = worktree.root
         if (operationUnderWay(root)) {
             return Review("a merge or rebase is unfinished", emptyList(), null, emptyList())
@@ -473,7 +479,7 @@ internal class Guidance(
         val sources = changes.files.filter { source(it) && worktrees.find(root.resolve(it)) != null }
         val unable =
             covered.associateWith { task ->
-                val alsoRead = changes.files.firstOrNull(task.alsoReads::covers)
+                val alsoRead = table.alsoReads(task.analyzers, changes.files)
                 when {
                     alsoRead != null -> "the branch changes $alsoRead"
                     sources.size > (if (task.analyzers.any(COMPILING::contains)) MAX_REVIEWED_COMPILING else MAX_REVIEWED) -> "the branch changes ${sources.size} source files"
@@ -544,9 +550,12 @@ internal class Guidance(
             "yourself what the analyzers find in a file, in seconds: $launcher check <file>...\n"
     }
 
-    /** What an agent is told when its session starts in a repository whose profile lists Gradle tasks the analyzers repeat. */
+    /**
+     * What an agent is told when its session starts in a repository whose builds have Gradle tasks the analyzers repeat. Starting
+     * in a checkout does not sync it: a session often works in another one.
+     */
     private fun standing(worktree: Worktree): String? {
-        val tasks = worktree.profile.tasks.flatMap { it.names }
+        val tasks = wirings.peek(worktree).tasks.common()
         if (tasks.isEmpty()) {
             return null
         }

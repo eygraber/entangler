@@ -54,8 +54,8 @@ import kotlin.concurrent.withLock
  * detekt's own code.
  *
  * Request keys: `setup`, `limit` (setups of this kind to keep), `full`, `basePath`, `configs`, `buildUponDefaultConfig`, `plugins`
- * (rule jars), `pluginsName` (names their contents), `classpath`, `friends`, `jvmTarget`, `relPath`, `content`, `context` (pairs of
- * relative path and content that the file may refer to) and `baseline`.
+ * (rule jars), `pluginsName` (names their contents), `classpath`, `friends`, `jvmTarget` (absent for detekt's own), `relPath`, `content`,
+ * `context` (pairs of relative path and content that the file may refer to) and `baseline`.
  * Reply keys: `issues` (rule, message, line, column, severity, suppressed), `errors` (line, column, message for each compiler error
  * in the file) and `reused` (an earlier request built the setup).
  *
@@ -227,7 +227,7 @@ private class Setup(request: Map<String, Any?>, val plugins: PluginLoader?) : Au
                     }
                 }
                 compiler {
-                    jvmTarget = request.text("jvmTarget")
+                    (request["jvmTarget"] as? String)?.let { jvmTarget = it }
                     classpath = request.texts("classpath").map(Path::of)
                     freeCompilerArgs = if (friends.isEmpty()) emptyList() else listOf("-Xfriend-paths=${friends.joinToString(",")}")
                 }

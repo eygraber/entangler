@@ -9,8 +9,8 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * The repository's own whole-repo checks, called in process from the distribution a worktree has built. They look at the whole
- * tree, so they run per worktree, not per file. Each check is its own job on [pool], so checks and worktrees run side by side.
+ * The host project's whole-repo checks, called in process from the distribution a worktree has built of its `repo-checks` build.
+ * A repository without that distribution has none. They look at the whole tree, so they run per worktree, not per file. Each check is its own job on [pool], so checks and worktrees run side by side.
  * The checks that took longest last time are queued first, because a run ends when its slowest check does.
  *
  * A worktree's last run answers for it until its [TreeState] or the checks' own jars change.
@@ -34,8 +34,7 @@ internal class RepoChecks(private val host: Host, private val pool: Pool) {
     private val lastRuns = Caffeine.newBuilder().maximumSize(RUN_LIMIT).executor(Runnable::run).build<Path, Run>()
 
     /**
-     * Starts every check, whatever ran before. The result is null when the profile declares no repo checks, no worktree has built
-     * them, or they could not be loaded.
+     * Starts every check, whatever ran before. The result is null when no worktree has built the checks or they could not be loaded.
      *
      * @param observe called after each check with its name and how many microseconds it took
      */
@@ -58,7 +57,7 @@ internal class RepoChecks(private val host: Host, private val pool: Pool) {
     }
 
     private fun reuse(worktree: Worktree, priority: Int, fingerprint: String): CompletableFuture<Analysis?> {
-        val distribution = worktree.profile.repoChecks?.let { host.toolchain.built(worktree, it.distribution) }
+        val distribution = host.toolchain.built(worktree, DISTRIBUTION)
         val seen = "$fingerprint|${distribution?.let { host.disk.stamp(host.disk.jars(it)) }}"
         var launched = false
         val run =
@@ -73,15 +72,14 @@ internal class RepoChecks(private val host: Host, private val pool: Pool) {
     }
 
     private fun launch(worktree: Worktree, priority: Int, observe: (String, Long) -> Unit, seen: String?): Run {
-        val profile = worktree.profile.repoChecks ?: return Run(seen, emptyList(), CompletableFuture.completedFuture(null))
-        val distribution = host.toolchain.built(worktree, profile.distribution) ?: return Run(seen, emptyList(), CompletableFuture.completedFuture(null))
+        val distribution = host.toolchain.built(worktree, DISTRIBUTION) ?: return Run(seen, emptyList(), CompletableFuture.completedFuture(null))
         val started = System.nanoTime()
         try {
             val loader = loaders.get(emptyList(), host.disk.jars(distribution)).loader
-            val holder = loader.loadClass(profile.checksHolder)
+            val holder = loader.loadClass(CHECKS_HOLDER)
             val companion = holder.getField("Companion").get(null)
             val checks = (companion.javaClass.methods.first { it.name.startsWith("getCHECKS") }.invoke(companion) as List<*>).filterNotNull()
-            val contextClass = loader.loadClass(profile.contextClass)
+            val contextClass = loader.loadClass(CONTEXT_CLASS)
             val context = contextClass.getConstructor(Path::class.java).newInstance(worktree.root)
             val runs = checks.associateWith { CompletableFuture<Checked>() }
             val jobs =
@@ -121,6 +119,9 @@ internal class RepoChecks(private val host: Host, private val pool: Pool) {
     }
 }
 
+private const val DISTRIBUTION = "repo-checks/build/install/repo-checks/lib"
+private const val CHECKS_HOLDER = "com.example.repochecks.RepoCheckList"
+private const val CONTEXT_CLASS = "com.example.repochecks.CheckContext"
 private const val LOADER_LIMIT = 3
 private const val RUN_LIMIT = 64L
 private val UNOBSERVED: (String, Long) -> Unit = { _, _ -> }

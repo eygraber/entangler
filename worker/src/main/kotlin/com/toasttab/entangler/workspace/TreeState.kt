@@ -98,14 +98,6 @@ internal fun operationUnderWay(root: Path): Boolean {
 internal fun readMainCheckout(path: Path): Path? =
     git(path, listOf("rev-parse", "--path-format=absolute", "--git-common-dir"))?.trim()?.takeIf(String::isNotEmpty)?.let(Path::of)?.parent
 
-/** What the repository at [root] is called on `origin`, as in `largeapp` for `git@host:org/largeapp.git`. Null without that remote. */
-internal fun readOriginName(root: Path): String? =
-    git(root, listOf("config", "--get", "remote.origin.url"))?.trim()?.let(::repositoryName)
-
-/** The last part of a remote's address, without `.git`. */
-internal fun repositoryName(address: String): String? =
-    address.trimEnd('/').removeSuffix(".git").substringAfterLast('/').substringAfterLast(':').takeIf(String::isNotEmpty)
-
 /** The commit the worktree at [root] is at, or null when git names none. */
 internal fun readHead(root: Path): String? =
     git(root, listOf("rev-parse", "--verify", "--quiet", "HEAD"))?.trim()?.takeIf(COMMIT_ID::matches)
@@ -176,7 +168,8 @@ private fun committed(output: ByteArray, paths: List<String>): Map<String, Strin
     return contents
 }
 
-private fun git(root: Path, arguments: List<String>): String? =
+/** What `git` prints for [arguments] in the checkout at [root], or null when it fails. */
+internal fun git(root: Path, arguments: List<String>): String? =
     runCatching {
         val process = ProcessBuilder(listOf("git", "-C", root.toString(), "--no-optional-locks") + arguments).redirectError(ProcessBuilder.Redirect.DISCARD).start()
         val output = process.inputStream.readAllBytes().toString(Charsets.UTF_8)

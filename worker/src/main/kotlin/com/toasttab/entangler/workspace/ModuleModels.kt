@@ -49,8 +49,10 @@ internal class ModuleClasspath(
  * Each model the build writes names the source directories it covers, so which source sets exist and which are tests comes from
  * the models. [find] answers from what it last saw. When that is older than [freshMillis] it then looks again on [refresher], so
  * the first request after a build may still get the classpath from before it.
+ *
+ * @param wiring where each module's build writes its lint models and what it builds for the modules that depend on it
  */
-internal class ModuleModels(private val freshMillis: Long, private val refresher: Executor) {
+internal class ModuleModels(private val freshMillis: Long, private val refresher: Executor, private val wiring: (Worktree) -> Wiring) {
     private sealed interface Library
 
     private class Jars(val paths: List<Path>) : Library
@@ -140,14 +142,16 @@ internal class ModuleModels(private val freshMillis: Long, private val refresher
         known.checked = System.nanoTime()
     }
 
-    private fun locate(worktree: Worktree, module: String, sources: String): Located? =
-        worktree.buildRoots()
-            .flatMap { root -> worktree.profile.models.locations.map { root to root.resolve("$module/$it") } }
+    private fun locate(worktree: Worktree, module: String, sources: String): Located? {
+        val models = wiring(worktree).at(module)?.lint?.models ?: return null
+        return worktree.buildRoots()
+            .flatMap { root -> models.map { root to root.resolve(it) } }
             .mapNotNull { (root, directory) ->
                 val covered = coverage(directory) ?: return@mapNotNull null
                 covered.test(sources)?.let { Located(root, directory, "$directory:${covered.stamp}", it) }
             }
             .maxByOrNull { if (it.root == worktree.root) Long.MAX_VALUE else it.stamp.substringAfterLast(':').toLong() }
+    }
 
     private fun coverage(directory: Path): Coverage? {
         val stamp = directory.resolve("module.xml").toFile().lastModified()
@@ -255,10 +259,9 @@ internal class ModuleModels(private val freshMillis: Long, private val refresher
      * else its class directories. An analyzer opens a jar once and lists a class directory on every lookup into it.
      */
     private fun offered(worktree: Worktree, root: Path, module: String): Offered {
-        val base = root.resolve(module)
         val compiled = compiled("$root|$module", declaredOutputs(worktree, root, module))
-        for (names in worktree.profile.models.dependencyJars) {
-            val jars = names.map { base.resolve(it.replace("{name}", base.fileName.toString())) }
+        for (names in wiring(worktree).at(module)?.offers.orEmpty()) {
+            val jars = names.map(root::resolve)
             val written = jars.map { it.toFile().lastModified() }
             if (written.first() == 0L) {
                 continue
@@ -293,14 +296,14 @@ internal class ModuleModels(private val freshMillis: Long, private val refresher
     private fun classOutputs(worktree: Worktree, root: Path, module: String): List<Path> =
         declaredOutputs(worktree, root, module).filter { it.exists() }
 
-    /** Where the main classes of [module] under [root] are compiled to, from its own lint model when it has one. */
+    /** Where the main classes of [module] under [root] are compiled to, from its own lint model when it has one, else as its build says. */
     private fun declaredOutputs(worktree: Worktree, root: Path, module: String): List<Path> {
         val key = "$root|$module"
         declared[key]?.let { return it }
+        val project = wiring(worktree).at(module)
+        val main = project?.lint?.models.orEmpty().firstNotNullOfOrNull { location -> coverage(root.resolve(location))?.takeIf { it.main.isNotEmpty() } }
+            ?: return (project?.classes?.ifEmpty { project.offers.firstOrNull().orEmpty() }).orEmpty().map(root::resolve)
         val base = root.resolve(module)
-        val models = worktree.profile.models
-        val main = models.locations.firstNotNullOfOrNull { location -> coverage(base.resolve(location))?.takeIf { it.main.isNotEmpty() } }
-            ?: return models.fallbackClasses.map { base.resolve(it) }
         return main.outputs.map { base.resolve(it) }.also { declared[key] = it }
     }
 

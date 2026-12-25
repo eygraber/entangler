@@ -1,0 +1,408 @@
+package com.toasttab.entangler.workspace
+
+import com.toasttab.entangler.FRESH_MILLIS
+import com.toasttab.entangler.Fresh
+import com.toasttab.entangler.bool
+import com.toasttab.entangler.list
+import com.toasttab.entangler.lists
+import com.toasttab.entangler.long
+import com.toasttab.entangler.obj
+import com.toasttab.entangler.str
+import com.toasttab.entangler.strings
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
+/** Ant-style include and exclude patterns, as Gradle applies them to a path relative to a directory. No includes allows every path. */
+internal class Patterns(includes: List<String>, excludes: List<String>) {
+    private val included = includes.map(::antRegex)
+    private val excluded = excludes.map(::antRegex)
+
+    fun allow(path: String): Boolean =
+        (included.isEmpty() || included.any { it.matches(path) }) && excluded.none { it.matches(path) }
+}
+
+/** `**` stands for any number of directories, `*` and `?` stay inside one name, and a trailing `/` means everything below. */
+internal fun antRegex(pattern: String): Regex {
+    val parts = (if (pattern.endsWith('/')) "$pattern**" else pattern).split('/')
+    return Regex(
+        buildString {
+            parts.forEachIndexed { index, part ->
+                val last = index == parts.lastIndex
+                if (part == "**") {
+                    append(if (last) ".*" else "(?:[^/]+/)*")
+                } else {
+                    append(part.split('*').joinToString("[^/]*") { name -> name.split('?').joinToString("[^/]") { Regex.escape(it) } })
+                    if (!last) {
+                        append('/')
+                    }
+                }
+            }
+        }
+    )
+}
+
+/** Files a Gradle task reads: the file at [path], or what is under the directory at [path] and passes [patterns]. */
+internal class Tree(val path: String, val patterns: Patterns) {
+    /** [relPath] relative to this tree when the tree holds it, else null. */
+    fun inside(relPath: String): String? {
+        val inside =
+            when {
+                relPath == path -> return relPath.substringAfterLast('/')
+                path.isEmpty() -> relPath
+                relPath.startsWith(path) && relPath[path.length] == '/' -> relPath.substring(path.length + 1)
+                else -> return null
+            }
+        return inside.takeIf(patterns::allow)
+    }
+
+    fun covers(relPath: String): Boolean =
+        inside(relPath) != null
+}
+
+/** One detekt task of a project. [typed] says whether it runs with type resolution. Paths are relative to the checkout. */
+internal class DetektTask(
+    val name: String,
+    val typed: Boolean,
+    val configs: List<String>,
+    val baseline: String?,
+    val buildUponDefaultConfig: Boolean,
+    val jvmTarget: String?,
+    private val sources: List<Tree>,
+    private val patterns: Patterns,
+) {
+    fun covers(relPath: String): Boolean =
+        sources.any { tree -> tree.inside(relPath)?.let(patterns::allow) == true }
+
+    /** Whether this task is set up as [other] is, whatever each reads. */
+    fun configuredLike(other: DetektTask): Boolean =
+        configs == other.configs && baseline == other.baseline && buildUponDefaultConfig == other.buildUponDefaultConfig
+}
+
+/**
+ * @property plugins rule jars built in the repository, as paths, and published ones, as coordinates
+ * @property plain the tasks without type resolution
+ * @property typed the tasks with type resolution: those set up differently from every plain task when there are any, else all
+ */
+internal class DetektWiring(val version: String?, val plugins: List<String>, tasks: List<DetektTask>) {
+    val plain: List<DetektTask> = tasks.filter { !it.typed }.sortedBy { it.name }
+    val typed: List<DetektTask> = tasks.filter { it.typed }.sortedBy { it.name }.let { all -> all.filter { task -> plain.none(task::configuredLike) }.ifEmpty { all } }
+
+    fun task(relPath: String, typed: Boolean): DetektTask? =
+        (if (typed) this.typed else plain).firstOrNull { it.covers(relPath) }
+}
+
+/**
+ * @property agp the Android Gradle plugin's version, which decides lint's unless [version] overrides it
+ * @property models where the project's build writes its lint models, relative to the checkout, the usual variant first
+ */
+internal class LintWiring(val agp: String?, val version: String?, val checks: List<String>, val config: String?, val baseline: String?, val models: List<String>)
+
+/**
+ * ktlint as the project's Spotless formats run it.
+ *
+ * @property others what the project's other Spotless formats read
+ */
+internal class KtlintWiring(
+    val version: String,
+    val rules: List<String>,
+    val editorConfig: String?,
+    private val targets: List<Tree>,
+    private val excluded: List<Tree>,
+    val others: List<Tree>,
+) {
+    fun covers(relPath: String): Boolean =
+        targets.any { it.covers(relPath) } && excluded.none { it.covers(relPath) }
+}
+
+/**
+ * How one Gradle project wires its static analysis, as the project reported it to a sync.
+ *
+ * @property build the directory of the project's build, relative to the checkout, and empty for the build at its root
+ * @property dir the project's directory, relative to the checkout, and empty for a project at its root
+ * @property scriptHash names the content its build script had when it reported
+ * @property offers the jars the project builds for the projects that compile against it, per variant, the usual variant first
+ * @property classes where a JVM project compiles its main classes to
+ * @property tasks the project's tasks that do nothing but run analyzers, each with the analyzers it runs
+ * @property umbrellas the project's tasks that run analyzers among other work
+ */
+internal class ProjectWiring(
+    val build: String,
+    val path: String,
+    val dir: String,
+    val script: String?,
+    val scriptHash: String,
+    val synced: Long,
+    val included: List<String>,
+    val detekt: DetektWiring?,
+    val lint: LintWiring?,
+    val ktlint: KtlintWiring?,
+    val offers: List<List<String>>,
+    val classes: List<String>,
+    val tasks: Map<String, Set<String>>,
+    val umbrellas: Set<String>,
+)
+
+/** A tool version that the catalog at [catalog], relative to the checkout, pinned under [key] when the model was synced. */
+internal class Follow(val tool: String, val version: String, val catalog: String, val key: String)
+
+/**
+ * One build's projects as synced from one state of its build logic. A project is here once for each build script it was synced
+ * with, the most recent first.
+ *
+ * @property logic names the build logic the projects were read under
+ */
+internal class BuildModel(val build: String, val logic: String, val follows: List<Follow>, entries: List<ProjectWiring>) {
+    private val byDir: Map<String, List<ProjectWiring>> = entries.sortedByDescending { it.synced }.groupBy { it.dir }
+    val synced: Long = entries.maxOfOrNull { it.synced } ?: 0
+    val included: List<String> = entries.firstOrNull { it.path == ":" }?.included.orEmpty()
+
+    fun at(dir: String): List<ProjectWiring> =
+        byDir[dir].orEmpty()
+
+    /** Each project as last synced. */
+    fun latest(): List<ProjectWiring> =
+        byDir.values.map { it.first() }
+}
+
+/** Reads project models, sharing equal strings and patterns between them. Not for use from two threads at once. */
+internal class WiringReader {
+    private val strings = HashMap<String, String>()
+    private val patterns = HashMap<Pair<List<String>, List<String>>, Patterns>()
+    private val sets = HashMap<List<String>, Set<String>>()
+
+    fun build(source: JsonObject): BuildModel {
+        val build = source.str("build").orEmpty()
+        val follows =
+            source.list("follows").filterIsInstance<JsonObject>().mapNotNull { follow ->
+                Follow(follow.str("tool") ?: return@mapNotNull null, follow.str("version").orEmpty(), follow.str("catalog").orEmpty(), follow.str("key").orEmpty())
+            }
+        return BuildModel(build, source.str("logic").orEmpty(), follows, source.list("projects").filterIsInstance<JsonObject>().map { project(build, it) })
+    }
+
+    fun project(build: String, source: JsonObject): ProjectWiring =
+        ProjectWiring(
+            build = build,
+            path = source.str("path").orEmpty(),
+            dir = shared(source.str("dir").orEmpty()),
+            script = source.str("script"),
+            scriptHash = source.str("scriptHash") ?: NO_SCRIPT,
+            synced = source.long("synced") ?: 0,
+            included = source.strings("included"),
+            detekt = source.obj("detekt")?.let(::detekt),
+            lint = source.obj("lint")?.let(::lint),
+            ktlint = source.obj("ktlint")?.let(::ktlint),
+            offers = source.lists("offers"),
+            classes = source.strings("classes"),
+            tasks = source.obj("tasks")?.entries?.associate { (name, analyzers) -> shared(name) to sharedSet(names(analyzers as? JsonArray)) }.orEmpty(),
+            umbrellas = source.obj("umbrellas")?.keys?.let { sharedSet(it.toList()) }.orEmpty(),
+        )
+
+    private fun detekt(source: JsonObject): DetektWiring =
+        DetektWiring(
+            version = source.str("version"),
+            plugins = shared(source.strings("plugins")),
+            tasks =
+                source.list("tasks").filterIsInstance<JsonObject>().map { task ->
+                    DetektTask(
+                        name = shared(task.str("name").orEmpty()),
+                        typed = task.bool("typed"),
+                        configs = shared(task.strings("configs")),
+                        baseline = task.str("baseline")?.let(::shared),
+                        buildUponDefaultConfig = task.bool("buildUponDefaultConfig"),
+                        jvmTarget = task.str("jvmTarget")?.let(::shared),
+                        sources = trees(task, "sources"),
+                        patterns = patterns(task),
+                    )
+                },
+        )
+
+    private fun lint(source: JsonObject): LintWiring =
+        LintWiring(
+            agp = source.str("agp")?.let(::shared),
+            version = source.str("version")?.let(::shared),
+            checks = shared(source.strings("checks")),
+            config = source.str("config")?.let(::shared),
+            baseline = source.str("baseline")?.let(::shared),
+            models = source.strings("models"),
+        )
+
+    private fun ktlint(source: JsonObject): KtlintWiring =
+        KtlintWiring(
+            version = shared(source.str("version").orEmpty()),
+            rules = shared(source.strings("rules")),
+            editorConfig = source.str("editorConfig")?.let(::shared),
+            targets = trees(source, "targets"),
+            excluded = trees(source, "excluded"),
+            others = trees(source, "others"),
+        )
+
+    private fun trees(source: JsonObject, key: String): List<Tree> =
+        source.list(key).filterIsInstance<JsonObject>().map { Tree(shared(it.str("path").orEmpty()), patterns(it)) }
+
+    private fun patterns(source: JsonObject): Patterns =
+        patterns.getOrPut(source.strings("includes") to source.strings("excludes")) { Patterns(source.strings("includes"), source.strings("excludes")) }
+
+    private fun names(source: JsonArray?): List<String> =
+        source.orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+
+    private fun shared(text: String): String =
+        strings.getOrPut(text) { text }
+
+    private fun shared(texts: List<String>): List<String> =
+        texts.map(::shared)
+
+    private fun sharedSet(names: List<String>): Set<String> =
+        sets.getOrPut(names.sorted()) { names.mapTo(mutableSetOf(), ::shared) }
+}
+
+/**
+ * The Gradle tasks that do nothing but repeat analyzers, across a worktree's projects. A name that is such a task in one project
+ * and an umbrella in another is left out.
+ *
+ * @property covered each task's name with the analyzers it runs
+ */
+internal class TaskTable(projects: Collection<ProjectWiring>) {
+    val covered: Map<String, Set<String>>
+    private val counts = mutableMapOf<String, Int>()
+    private val reads: Map<String, List<Tree>>
+
+    init {
+        val umbrellas = projects.flatMapTo(mutableSetOf()) { it.umbrellas }
+        val analyzers = mutableMapOf<String, MutableSet<String>>()
+        for (project in projects) {
+            for ((name, runs) in project.tasks) {
+                if (name !in umbrellas) {
+                    counts.merge(name, 1, Int::plus)
+                    analyzers.getOrPut(name) { sortedSetOf() } += runs
+                }
+            }
+        }
+        covered = analyzers
+        val everything = Patterns(emptyList(), emptyList())
+        val files = mutableMapOf<String, MutableSet<String>>()
+        val formats = mutableMapOf<Pair<String, Patterns>, Tree>()
+        for (project in projects) {
+            project.detekt?.let { detekt ->
+                files.getOrPut("detekt") { sortedSetOf() } += detekt.plain.flatMap { it.configs + listOfNotNull(it.baseline) } + detekt.plugins.mapNotNull(::sourceOf)
+                files.getOrPut("detekt-tr") { sortedSetOf() } += detekt.typed.flatMap { it.configs + listOfNotNull(it.baseline) } + detekt.plugins.mapNotNull(::sourceOf)
+            }
+            project.lint?.let { files.getOrPut("lint") { sortedSetOf() } += listOfNotNull(it.config, it.baseline) + it.checks.mapNotNull(::sourceOf) }
+            project.ktlint?.let { ktlint ->
+                files.getOrPut("ktlint") { sortedSetOf() } += ktlint.rules.mapNotNull(::sourceOf)
+                for (other in ktlint.others) {
+                    formats.putIfAbsent(other.path to other.patterns, other)
+                }
+            }
+        }
+        reads = files.mapValues { (analyzer, paths) -> paths.map { Tree(it, everything) } + if (analyzer == "ktlint") formats.values else emptyList() }
+    }
+
+    /** Up to four of each analyzer's task names, those found in the most projects, for telling an agent which tasks repeat the analyzers. */
+    fun common(): List<String> =
+        ANALYZERS.flatMap { analyzer ->
+            val names = covered.filterValues { analyzer in it }.keys
+            val most = names.maxOfOrNull(counts::getValue) ?: 0
+            names.filter { counts.getValue(it) * 2 >= most }.sortedWith(compareBy({ -counts.getValue(it) }, { it.length }, { it })).take(COMMON_PER_ANALYZER)
+        }.distinct()
+
+    /**
+     * The first of [files] that a task running [analyzers] reads and no analyzer here does: rule configuration, a baseline, the
+     * source of a rule jar, what other formats of the formatter cover, and for lint the resource and build files it also checks.
+     */
+    fun alsoReads(analyzers: Set<String>, files: List<String>): String? {
+        val trees = analyzers.flatMap { reads[it].orEmpty() }
+        val suffixes = if ("lint" in analyzers) LINT_ALSO_READS else emptyList()
+        return files.firstOrNull { file -> suffixes.any(file::endsWith) || trees.any { it.covers(file) } }
+    }
+
+    /** The project directory a jar under a `build` directory is built from, or null for a coordinate. */
+    private fun sourceOf(artifact: String): String? =
+        artifact.takeIf { it.endsWith(".jar") && "/build/" in it }?.substringBefore("/build/")
+}
+
+/**
+ * A worktree's static analysis wiring: for each of its builds, the model synced from build logic like the worktree's, or the
+ * newest model while there is none. Files are named relative to the worktree.
+ *
+ * @param scriptHash names the content a file of the worktree has now
+ * @param versions what a version catalog of the worktree pins now, by key
+ * @param stale called with a build and a reason when a lookup finds the build was not synced as the worktree is now
+ */
+internal class Wiring(
+    val models: List<BuildModel>,
+    private val scriptHash: (String) -> String,
+    private val versions: (String) -> Map<String, String>,
+    private val stale: (String, String) -> Unit,
+) {
+    private val holders = Fresh<String, List<ProjectWiring>>(FRESH_MILLIS)
+
+    val tasks: TaskTable by lazy { TaskTable(models.flatMap { it.latest() }) }
+
+    /** The detekt task that analyzes [relPath] with or without type resolution, and its project: the nearest project that has one. */
+    fun detekt(relPath: String, typed: Boolean): Pair<ProjectWiring, DetektTask>? =
+        holding(relPath).firstNotNullOfOrNull { project -> project.detekt?.task(relPath, typed)?.let { project to it } }
+
+    /** ktlint as the nearest project whose formatter covers [relPath] runs it. */
+    fun ktlint(relPath: String): KtlintWiring? =
+        holding(relPath).firstNotNullOfOrNull { project -> project.ktlint?.takeIf { it.covers(relPath) } }
+
+    /**
+     * The nearest synced project whose directory holds [relPath].
+     *
+     * @param nearest the closest directory above the file that has a build script, which needs a sync when it is not that project's
+     */
+    fun owner(relPath: String, nearest: String?): ProjectWiring? {
+        val owner = holding(relPath).firstOrNull() ?: return null
+        if (nearest != null && nearest != owner.dir) {
+            stale(owner.build, "$nearest is not synced")
+        }
+        return owner
+    }
+
+    /** The project at [dir] as synced with the build script it has now, else as last synced. */
+    fun at(dir: String): ProjectWiring? =
+        models.firstNotNullOfOrNull { current(it, dir) }
+
+    /** [synced] as the worktree's catalog has it now, when a catalog pinned it at the sync. */
+    fun version(tool: Tool, synced: String): String =
+        models.asSequence().flatMap { it.follows }.firstOrNull { it.tool == tool.key && it.version == synced }?.let { versions(it.catalog)[it.key] } ?: synced
+
+    /** Every analyzer version the projects name, as synced. */
+    fun tools(): Set<Pair<Tool, String>> =
+        models.flatMap { it.latest() }.flatMapTo(sortedSetOf(compareBy({ it.first }, { it.second }))) { project ->
+            listOfNotNull(
+                project.detekt?.version?.let { Tool.DETEKT to it },
+                project.ktlint?.let { Tool.KTLINT to it.version },
+                project.lint?.let { lint -> (lint.version ?: lint.agp?.let(::lintVersion))?.let { Tool.ANDROID_LINT to it } },
+            ) + project.detekt?.plugins.orEmpty().mapNotNull { plugin -> Tool.COMPOSE_DETEKT.version(plugin)?.let { Tool.COMPOSE_DETEKT to it } }
+        }
+
+    /** Every rule jar the projects name that is built in the repository. */
+    fun artifacts(): Set<String> =
+        models.flatMap { it.latest() }.flatMapTo(sortedSetOf()) { project ->
+            (project.detekt?.plugins.orEmpty() + project.lint?.checks.orEmpty() + project.ktlint?.rules.orEmpty()).filter { it.endsWith(".jar") }
+        }
+
+    private fun holding(relPath: String): List<ProjectWiring> =
+        holders.get(relPath.substringBeforeLast('/', "")) { start ->
+            generateSequence(start) { if (it.isEmpty()) null else it.substringBeforeLast('/', "") }.flatMap { dir -> models.asSequence().mapNotNull { current(it, dir) } }.toList()
+        }
+
+    private fun current(model: BuildModel, dir: String): ProjectWiring? {
+        val synced = model.at(dir)
+        if (synced.isEmpty()) {
+            return null
+        }
+        return synced.firstOrNull { it.scriptHash == (it.script?.let(scriptHash) ?: NO_SCRIPT) }
+            ?: synced.first().also { stale(model.build, "${it.script ?: it.dir} changed since it was synced") }
+    }
+}
+
+internal const val NO_SCRIPT = "none"
+private val ANALYZERS = listOf("ktlint", "detekt", "detekt-tr", "lint")
+private const val COMMON_PER_ANALYZER = 4
+
+/** What Android lint checks besides Kotlin and Java sources, which the lint analyzer here does not. */
+private val LINT_ALSO_READS = listOf(".xml", ".toml", ".gradle", ".gradle.kts")
