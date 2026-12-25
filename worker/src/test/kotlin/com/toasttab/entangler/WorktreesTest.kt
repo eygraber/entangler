@@ -23,7 +23,10 @@ class WorktreesTest {
     }
 
     private fun named(command: String): List<Path> =
-        worktrees.named(command).map { it.root }
+        concerned(command, null)
+
+    private fun concerned(command: String, directory: Path?): List<Path> =
+        worktrees.concerned(command, directory).map { it.root }
 
     @Test
     fun `a file belongs to the closest checkout above it`() {
@@ -111,5 +114,19 @@ class WorktreesTest {
     @Test
     fun `a command that mentions no checkout names nothing`() {
         assertThat(named("git status && ./gradlew detekt && cat app/src/A.kt > /dev/null")).isEmpty()
+    }
+
+    @Test
+    fun `a command that names no checkout concerns the one it changes into, or else the one it runs in`() {
+        assertThat(concerned("git status && ./gradlew detekt", linked.resolve("app"))).containsExactly(linked)
+        assertThat(concerned("cd app && ./gradlew detekt", linked)).containsExactly(linked)
+        assertThat(concerned("git fetch; cd '../../repo/app' && ./gradlew detekt", linked)).containsExactly(main)
+    }
+
+    @Test
+    fun `a command that changes into a directory outside every checkout concerns none`() {
+        assertThat(concerned("cd $base/elsewhere && ./gradlew detekt", linked)).isEmpty()
+        assertThat(concerned("cd .. && gradle build", linked)).isEmpty()
+        assertThat(concerned("cd ~/no-such-checkout-${System.nanoTime()} && ./gradlew detekt", linked)).isEmpty()
     }
 }

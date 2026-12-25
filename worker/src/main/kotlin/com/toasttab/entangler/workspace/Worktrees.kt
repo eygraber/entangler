@@ -88,10 +88,18 @@ internal class Worktrees {
     fun at(directory: Path): Worktree? =
         roots.get(directory.toAbsolutePath().normalize(), ::checkout).takeIf { it != NOWHERE }?.let(::worktree)
 
-    /** The worktrees [text] names by a path inside them, such as a shell command that changes into one. */
-    fun named(text: String): List<Worktree> {
-        val expanded = text.replace("~/", "$USER_HOME/").replace("\$HOME/", "$USER_HOME/")
-        return PATHS.findAll(expanded).mapNotNull { path -> runCatching { at(Path.of(path.value)) }.getOrNull() }.distinct().toList()
+    /**
+     * The worktrees a shell command run in [directory] concerns: those it names by a path inside them, or else the one it changes
+     * into, or else the one it runs in. A command that changes into a directory outside every worktree concerns none.
+     */
+    fun concerned(command: String, directory: Path?): List<Worktree> {
+        val expanded = command.replace("~/", "$USER_HOME/").replace("\$HOME/", "$USER_HOME/")
+        val named = PATHS.findAll(expanded).mapNotNull { path -> runCatching { at(Path.of(path.value)) }.getOrNull() }.distinct().toList()
+        if (named.isNotEmpty() || directory == null) {
+            return named
+        }
+        val into = CHANGE.find(expanded)?.groupValues?.get(1)
+        return listOfNotNull(runCatching { at(if (into == null) directory else directory.resolve(into)) }.getOrNull())
     }
 
     /** The closest git checkout at or above [start] when it has a Gradle wrapper, else nowhere. */
@@ -124,3 +132,6 @@ private const val LINKED = "/.git/worktrees/"
 
 /** An absolute path in a shell command: from a slash that starts a word up to whitespace, a quote or an operator. */
 private val PATHS = Regex("""(?<![\w./~-])/[^\s'"`;&|()<>$*?\\]+""")
+
+/** The directory the first `cd` of a shell command names. */
+private val CHANGE = Regex("""(?:^|[;&|(])\s*cd\s+["']?([^\s'"`;&|()<>]+)""")

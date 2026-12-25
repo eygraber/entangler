@@ -380,12 +380,13 @@ internal class Guidance(
     }
 
     /**
-     * The checkouts [event] concerns: the ones its shell command names, or else the one the session runs in. On first sight of a
-     * checkout, what the repository checks say is recorded before the session changes anything, and the analyzers are warmed.
+     * The checkouts [event] concerns: the ones its shell command concerns, or without a command the one the session runs in. On
+     * first sight of a checkout, what the repository checks say is recorded before the session changes anything, and the
+     * analyzers are warmed.
      */
     private fun enter(session: Session, event: HookEvent): List<Checkout> {
-        val named = event.command?.let(worktrees::named).orEmpty()
-        return named.ifEmpty { listOfNotNull(event.cwd?.let(worktrees::at)) }.map { checkout(session, it) }
+        val concerned = event.command?.let { worktrees.concerned(it, event.cwd) } ?: listOfNotNull(event.cwd?.let(worktrees::at))
+        return concerned.map { checkout(session, it) }
     }
 
     private fun checkout(session: Session, worktree: Worktree): Checkout =
