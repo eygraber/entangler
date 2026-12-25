@@ -9,8 +9,7 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension
 
 /**
  * Gives the project a `benchmarks` source set, which sees the internal declarations of its main sources, and runs it with
- * kotlinx-benchmark: [warmups] warmup iterations and [iterations] measured ones of [seconds] each, in one fork. The Gradle
- * property `benchmarkInclude` limits a run to the benchmarks it matches.
+ * kotlinx-benchmark: [warmups] warmup iterations and [iterations] measured ones of [seconds] each, in one fork.
  */
 fun Project.benchmarks(warmups: Int, iterations: Int, seconds: Long) {
     pluginManager.apply("org.jetbrains.kotlin.plugin.allopen")
@@ -26,8 +25,6 @@ fun Project.benchmarks(warmups: Int, iterations: Int, seconds: Long) {
         annotation("org.openjdk.jmh.annotations.State")
     }
 
-    val included = providers.gradleProperty("benchmarkInclude").orNull
-
     configure<BenchmarksExtension> {
         targets.register("benchmarks")
         configurations.named("main") {
@@ -38,9 +35,6 @@ fun Project.benchmarks(warmups: Int, iterations: Int, seconds: Long) {
             mode = "avgt"
             outputTimeUnit = "us"
             advanced("jvmForks", 1)
-            if (included != null) {
-                include(included)
-            }
         }
     }
 

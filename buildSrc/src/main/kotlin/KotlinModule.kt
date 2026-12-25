@@ -42,11 +42,11 @@ fun Project.kotlinModule() {
     }
 }
 
-/** Compiles the main Kotlin sources of each of the [directories] at the root of the build as part of the project's own. */
-fun Project.sharedSources(vararg directories: String) {
+/** Compiles the main Kotlin sources of [directory], at the root of the build, as part of the project's own. */
+fun Project.sharedSources(directory: String) {
     configure<KotlinJvmProjectExtension> {
         sourceSets.named("main") {
-            directories.forEach { kotlin.srcDir(layout.settingsDirectory.dir("$it/src/main/kotlin")) }
+            kotlin.srcDir(layout.settingsDirectory.dir("$directory/src/main/kotlin"))
         }
     }
 }

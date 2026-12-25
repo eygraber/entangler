@@ -55,11 +55,6 @@ class BaselinesBenchmark {
     @Benchmark
     fun sliceWithoutEntries(): Path =
         written.detekt(baseline, "Missing${next++}.kt")
-
-    /** Asks for a slice that is already written. */
-    @Benchmark
-    fun writtenSlice(): Path =
-        written.detekt(baseline, "File0.kt")
 }
 
 private fun detektBaseline(): String =
