@@ -15,21 +15,21 @@ internal class SessionHistory(
     private val serving = ConcurrentHashMap<String, String>()
 
     /**
-     * Notes a run in the session named [lane], kept for [purpose]. When the run [built] the session, returns why it was not
+     * Notes a run in the session named [session], kept for [purpose]. When the run [built] the session, returns why it was not
      * there: `first use`, `inputs changed` (another session served the purpose before), `closed idle`, or `evicted` (closed to
      * make room, or after a run in it failed).
      */
-    fun note(lane: String, purpose: String, built: Boolean): String? {
+    fun note(session: String, purpose: String, built: Boolean): String? {
         val time = now()
-        val last = used.put(lane, time)
-        val before = serving.put(purpose, lane)
+        val last = used.put(session, time)
+        val before = serving.put(purpose, session)
         if (!built) {
             return null
         }
         return when {
             last != null && time - last >= idleMillis -> "closed idle"
             last != null -> "evicted"
-            before != null && before != lane -> "inputs changed"
+            before != null && before != session -> "inputs changed"
             else -> "first use"
         }
     }

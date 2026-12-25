@@ -66,7 +66,7 @@ internal class Wirings(
     private val views = Refreshed<Worktree, Wiring>(VIEW_MILLIS, refresher, ::look)
     private val loaded = Caffeine.newBuilder().maximumSize(MODELS_KEPT).executor(Runnable::run).build<Path, Pair<String, BuildModel>>()
     private val attempts = ConcurrentHashMap<String, Attempt>()
-    private val syncing = Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon(true).name("sync").factory())
+    private val syncing = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("sync").factory())
 
     /** The worktree's wiring as last looked at. The first call for a worktree does the looking. Starts no sync. */
     fun of(worktree: Worktree): Wiring =

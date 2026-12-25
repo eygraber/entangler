@@ -23,7 +23,7 @@ internal enum class Outcome {
 }
 
 /**
- * @property micros how long the analyzer ran, not counting time spent queued
+ * @property micros how long the run took once it had a thread, which includes waiting its turn for a kept compiler session
  * @property cold whether the run had to build the compiler session it used
  */
 internal class Analysis(
@@ -38,32 +38,15 @@ internal class Analysis(
         Analysis(outcome, findings, note, micros, true)
 }
 
-/**
- * A file's content at one moment. Analyzers see [content], never the file on disk.
- *
- * @property verify whether an analyzer with a bridge also runs its command-line entry point and says where the two differ
- */
+/** A file's content at one moment. Analyzers see [content], never the file on disk. */
 internal class Target(
     val worktree: Worktree,
     val relPath: String,
-    val content: String,
-    val verify: Boolean = false
+    val content: String
 ) {
     val hash: String = sha256(content)
     val fileName: String = relPath.substringAfterLast('/')
     val real: Path = worktree.root.resolve(relPath)
-}
-
-/** How a type-aware analyzer runs one request. */
-internal enum class EnginePath {
-    /** Compiler sessions that stay alive between requests, with the analyzer's command-line entry point as the fallback. */
-    BRIDGE,
-
-    /** The analyzer's command-line entry point, which is what its Gradle plugin calls. */
-    CLI,
-
-    /** Both, reporting any difference. The command-line answer is the one used. */
-    VERIFY,
 }
 
 internal sealed interface Plan {
@@ -78,13 +61,13 @@ internal sealed interface Plan {
 
     /**
      * @property fingerprint names everything besides the content that determines the result
-     * @property lane what the run needs to itself, such as a kept compiler session, or null when it can run beside anything
-     * @property purpose what the kept session in [lane] is for, the same for a session and the one that replaces it when its
-     * inputs change, or null when the run keeps no session
+     * @property session names the compiler session the run keeps alive for later runs, or null when it keeps none
+     * @property purpose what [session] is for, the same for a session and the one that replaces it when its inputs change, or
+     * null when the run keeps no session
      */
     class Run(
         val fingerprint: String,
-        val lane: String?,
+        val session: String?,
         val purpose: String?,
         val body: () -> Analysis
     ) : Plan

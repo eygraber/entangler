@@ -42,7 +42,7 @@ class RebuiltJarTest {
 
 private val stdlib = Path.of(Unit::class.java.protectionDomain.codeSource.location.toURI()).toString()
 
-private fun request(setup: String, base: Path, jar: Path, content: String): Request =
+internal fun request(setup: String, base: Path, jar: Path, content: String): Request =
     mapOf(
         "setup" to setup,
         "limit" to 4,
@@ -59,7 +59,7 @@ private fun request(setup: String, base: Path, jar: Path, content: String): Requ
     )
 
 /** Compiles each class of package `lib` from its Java source and writes them all to [jar]. */
-private fun write(jar: Path, work: Path, vararg classes: Pair<String, String>) {
+internal fun write(jar: Path, work: Path, vararg classes: Pair<String, String>) {
     val sources = work.resolve("src/lib").createDirectories()
     val output = work.resolve("classes").createDirectories()
     val files =

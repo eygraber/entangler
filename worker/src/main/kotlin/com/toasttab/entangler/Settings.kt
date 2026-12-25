@@ -34,12 +34,6 @@ internal class Settings(
     /** How long an hour of metrics is kept. */
     val metricDays: Long = environment["ENTANGLER_METRIC_DAYS"]?.toLongOrNull() ?: 400
 
-    /**
-     * How many analyses run at once. The default is a third more than the cores, so that when every core is busy a short analysis
-     * shares one instead of waiting behind long ones.
-     */
-    val threads: Int = environment["ENTANGLER_THREADS"]?.toIntOrNull() ?: (Runtime.getRuntime().availableProcessors() * 4 / 3).coerceIn(2, 32)
-
     private val modes = Fresh<Path, Mode>(FRESH_MILLIS)
 
     /** The mode on disk, or [Mode.ON] when the file is missing or names no mode. */

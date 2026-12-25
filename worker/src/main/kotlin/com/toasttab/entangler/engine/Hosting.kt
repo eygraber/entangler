@@ -12,6 +12,8 @@ import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteIfExists
 import kotlin.io.path.deleteRecursively
@@ -139,10 +141,6 @@ internal class Shadows(
     private val counter = AtomicLong()
     private val kept = ConcurrentHashMap<String, Kept>()
 
-    /** A tree for one use, deleted when closed. */
-    fun create(target: Target): Shadow =
-        create(target.relPath, target.content)
-
     /** A tree for one use that holds [content] at [relPath], deleted when closed. */
     fun create(relPath: String, content: String): Shadow {
         val root = base.resolve("shadow/${ProcessHandle.current().pid()}-${counter.incrementAndGet()}")
@@ -153,13 +151,15 @@ internal class Shadows(
     }
 
     /**
-     * The tree that belongs to [lane], with the target's content in it. It outlives the use: closing removes only the target, and
-     * files that are already right are left alone. Only one job in the lane may hold it at a time.
+     * What [block] makes of the tree kept for [key], with the target's content in it. Callers take turns at a tree. It outlives the
+     * use: closing removes only the target, and files that are already right are left alone.
      */
-    fun kept(lane: String, target: Target): Shadow {
-        val shadow = kept.computeIfAbsent(lane) { Kept(base.resolve("shadow/${ProcessHandle.current().pid()}-${sha256(lane).take(16)}"), disk) }
-        shadow.open(target)
-        return shadow
+    fun <T> kept(key: String, target: Target, block: (Shadow) -> T): T {
+        val shadow = kept.computeIfAbsent(key) { Kept(base.resolve("shadow/${ProcessHandle.current().pid()}-${sha256(key).take(16)}"), disk) }
+        return shadow.turn.withLock {
+            shadow.open(target)
+            shadow.use(block)
+        }
     }
 
     /** Deletes every tree an earlier worker left behind. */
@@ -197,6 +197,7 @@ internal class Shadows(
         override val root: Path,
         private val disk: Disk
     ) : Shadow {
+        val turn = ReentrantLock(true)
         private val written = mutableMapOf<String, String>()
         private val directories = mutableSetOf<Path>()
 
