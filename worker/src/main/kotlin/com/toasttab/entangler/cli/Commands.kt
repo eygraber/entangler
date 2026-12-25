@@ -27,6 +27,8 @@ internal class Commands(
         when (words.firstOrNull()) {
             "status" -> status.render()
 
+            "ping" -> "${ProcessHandle.current().pid()}\n"
+
             "report" -> Report.render(events.file)
 
             "stats" -> {
