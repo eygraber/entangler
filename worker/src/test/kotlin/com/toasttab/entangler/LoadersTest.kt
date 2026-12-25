@@ -1,6 +1,7 @@
 package com.toasttab.entangler
 
 import com.google.common.truth.Truth.assertThat
+import com.toasttab.entangler.engine.Hosted
 import com.toasttab.entangler.engine.Loaders
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
@@ -16,31 +17,47 @@ class LoadersTest {
     private val directory = Files.createTempDirectory("loaders")
     private val loaders = Loaders(2)
 
+    private fun used(name: String): Hosted =
+        loaders.use(name, listOf(jar(name))) { it }
+
     @Test
     fun `one name gets one loader`() {
-        val jars = listOf(jar("a"))
-
-        assertThat(loaders.get("a", jars)).isSameInstanceAs(loaders.get("a", jars))
+        assertThat(used("a")).isSameInstanceAs(used("a"))
     }
 
     @Test
     fun `the same jars under a new name get a new loader`() {
         val jars = listOf(jar("a"))
 
-        assertThat(loaders.get("changed", jars)).isNotSameInstanceAs(loaders.get("a", jars))
+        assertThat(loaders.use("changed", jars) { it }).isNotSameInstanceAs(loaders.use("a", jars) { it })
     }
 
     @Test
     fun `the least recently used loader beyond the limit is replaced when it is asked for again`() {
-        val a = loaders.get("a", listOf(jar("a")))
-        val b = loaders.get("b", listOf(jar("b")))
-        loaders.get("a", listOf(jar("a")))
+        val a = used("a")
+        val b = used("b")
+        used("a")
 
-        val c = loaders.get("c", listOf(jar("c")))
+        used("c")
 
-        assertThat(loaders.all()).containsExactly(a, c).inOrder()
-        assertThat(loaders.get("a", listOf(jar("a")))).isSameInstanceAs(a)
-        assertThat(loaders.get("b", listOf(jar("b")))).isNotSameInstanceAs(b)
+        assertThat(used("a")).isSameInstanceAs(a)
+        assertThat(used("b")).isNotSameInstanceAs(b)
+    }
+
+    @Test
+    fun `a loader in use stays open, whatever else is asked for, until its use ends`() {
+        val held = loaders.borrow("a", listOf(jar("a")))
+        val b = used("b")
+        used("c")
+
+        assertThat(used("a")).isSameInstanceAs(held)
+        assertThat(used("b")).isNotSameInstanceAs(b)
+
+        loaders.release(held)
+        used("c")
+        used("d")
+
+        assertThat(used("a")).isNotSameInstanceAs(held)
     }
 
     @Test
@@ -53,7 +70,7 @@ class LoadersTest {
             List(THREADS) {
                 pool.submit<Any> {
                     together.await()
-                    loaders.get("a", jars)
+                    loaders.use("a", jars) { it }
                 }
             }
         together.countDown()

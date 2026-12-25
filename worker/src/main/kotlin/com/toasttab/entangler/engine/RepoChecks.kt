@@ -84,9 +84,10 @@ internal class RepoChecks(
     private fun launch(worktree: Worktree, priority: Int, observe: (String, Long) -> Unit, seen: String?): Run {
         val distribution = host.toolchain.built(worktree, DISTRIBUTION) ?: return Run(seen, emptyList(), CompletableFuture.completedFuture(null))
         val started = System.nanoTime()
+        val jars = host.disk.jars(distribution)
+        val hosted = loaders.borrow(host.disk.identity(jars), jars)
         try {
-            val jars = host.disk.jars(distribution)
-            val loader = loaders.get(host.disk.identity(jars), jars).loader
+            val loader = hosted.loader
             val holder = loader.loadClass(CHECKS_HOLDER)
             val companion = holder.getField("Companion").get(null)
             val checks = (companion.javaClass.methods.first { it.name.startsWith("getCHECKS") }.invoke(companion) as List<*>).filterNotNull()
@@ -109,8 +110,10 @@ internal class RepoChecks(
                         false
                     )
                 }
+            result.whenComplete { _, _ -> loaders.release(hosted) }
             return Run(seen, jobs, result)
         } catch (failure: Exception) {
+            loaders.release(hosted)
             host.report("repo checks could not start in ${worktree.root}: $failure")
             return Run(seen, emptyList(), CompletableFuture.completedFuture(null))
         }

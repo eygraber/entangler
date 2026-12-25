@@ -10,6 +10,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteIfExists
@@ -25,6 +26,8 @@ internal class Hosted(
     val loader: URLClassLoader,
     @Volatile var usedAt: Long
 ) : AutoCloseable {
+    /** How many callers are using this now. */
+    val users = AtomicInteger()
     private val bridges = ConcurrentHashMap<String, Bridge>()
 
     /** What the bridge of the class [className] answers [request] with. The bridge is created inside the loader on first use. */
@@ -47,7 +50,7 @@ internal class Hosted(
 
 /**
  * Keeps one isolated class loader per analyzer classpath, with the platform loader as parent so analyzers cannot see each other
- * or the worker. The least recently used loader beyond the limit is closed.
+ * or the worker. The least recently used loaders beyond the limit are closed once nobody is using them.
  */
 internal class Loaders(
     private val limit: Int
@@ -57,32 +60,53 @@ internal class Loaders(
 
     /**
      * The loader of [classpath] under [name], which names the jars as they are now and anything the objects in the loader go on to
-     * load themselves. A changed jar has a new name and so a new loader.
+     * load themselves. A changed jar has a new name and so a new loader. The caller is using the loader until it calls [release].
      */
-    fun get(name: String, classpath: List<Path>): Hosted {
+    fun borrow(name: String, classpath: List<Path>): Hosted {
         val request = requests.incrementAndGet()
-        val hosted =
-            loaders.computeIfAbsent(name) {
-                Hosted(URLClassLoader(classpath.map { it.toUri().toURL() }.toTypedArray(), ClassLoader.getPlatformClassLoader()), request)
-            }
-        hosted.usedAt = request
-        if (loaders.size > limit) {
-            loaders.entries.sortedBy { it.value.usedAt }.take((loaders.size - limit).coerceAtLeast(0)).forEach { (key, eldest) ->
-                if (loaders.remove(key, eldest)) {
-                    eldest.close()
+        return loaders.compute(name) { _, kept ->
+            (kept ?: Hosted(URLClassLoader(classpath.map { it.toUri().toURL() }.toTypedArray(), ClassLoader.getPlatformClassLoader()), request))
+                .also {
+                    it.users.incrementAndGet()
+                    it.usedAt = request
                 }
-            }
-        }
-        return hosted
+        }!!
     }
 
-    /** Every live loader, least recently used first. */
-    fun all(): List<Hosted> =
-        loaders.values.sortedBy { it.usedAt }
+    /** Ends one use of [hosted], then closes the least recently used loaders beyond the limit that nobody is using. */
+    fun release(hosted: Hosted) {
+        hosted.users.decrementAndGet()
+        val excess = loaders.size - limit
+        if (excess <= 0) {
+            return
+        }
+        val closing = mutableListOf<Hosted>()
+        loaders.entries.filter { it.value.users.get() == 0 }.sortedBy { it.value.usedAt }.take(excess).forEach { (name, _) ->
+            loaders.computeIfPresent(name) { _, kept -> if (kept.users.get() == 0) null.also { closing += kept } else kept }
+        }
+        closing.forEach(Hosted::close)
+    }
 
-    /** What the bridge of the class [className] in each live loader answers [request] with. */
+    /** What [block] makes of the loader of [classpath] under [name], which stays open while it runs. */
+    inline fun <T> use(name: String, classpath: List<Path>, block: (Hosted) -> T): T {
+        val hosted = borrow(name, classpath)
+        try {
+            return block(hosted)
+        } finally {
+            release(hosted)
+        }
+    }
+
+    /** What the bridge of the class [className] in each live loader answers [request] with, least recently used first. */
     fun ask(className: String, request: Request): List<Reply> =
-        all().map { it.ask(className, request) }
+        loaders.entries.sortedBy { it.value.usedAt }.mapNotNull { (name, _) ->
+            val hosted = loaders.computeIfPresent(name) { _, kept -> kept.also { it.users.incrementAndGet() } } ?: return@mapNotNull null
+            try {
+                hosted.ask(className, request)
+            } finally {
+                release(hosted)
+            }
+        }
 }
 
 internal inline fun <T> withContextLoader(loader: ClassLoader, block: () -> T): T {
