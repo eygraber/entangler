@@ -5,6 +5,7 @@ import com.pinterest.ktlint.rule.engine.api.Code
 import com.pinterest.ktlint.rule.engine.api.EditorConfigDefaults
 import com.pinterest.ktlint.rule.engine.api.EditorConfigOverride
 import com.pinterest.ktlint.rule.engine.api.KtLintRuleEngine
+import com.pinterest.ktlint.rule.engine.api.LintError
 import com.pinterest.ktlint.rule.engine.core.api.AutocorrectDecision
 import com.pinterest.ktlint.rule.engine.core.api.RuleId
 import com.pinterest.ktlint.rule.engine.core.api.RuleProvider
@@ -37,7 +38,7 @@ import java.util.function.Function
  * of each lint error in content that is not clean).
  *
  * With `format` set, the reply is `formatted` (the content as Spotless would rewrite it) and `errors` (the errors formatting
- * cannot correct, which make Spotless fail instead of rewriting the file).
+ * cannot correct, which make Spotless fail instead of rewriting the file, each once and at its place in `formatted`).
  */
 public class KtlintBridge : Function<Map<String, Any?>, Map<String, Any?>> {
     private val providers: Set<RuleProvider> =
@@ -48,30 +49,45 @@ public class KtlintBridge : Function<Map<String, Any?>, Map<String, Any?>> {
         val content = request["content"] as String
         val overrides = (request["overrides"] as? Map<*, *>).orEmpty().entries.associate { (name, value) -> name as String to value as String? }
         val engine = engine(Path.of(request["editorConfig"] as String), overrides, request["settings"] as String)
-        val code = Code.fromSnippetWithPath(content, Path.of(request["path"] as String))
+        val path = Path.of(request["path"] as String)
+        val code = Code.fromSnippetWithPath(content, path)
         if (request["format"] == true) {
-            return format(engine, code)
+            return format(engine, code, path)
         }
         if (formatsToItself(engine, code, content)) {
             return mapOf("clean" to true, "errors" to emptyList<List<String>>())
         }
         val errors = mutableListOf<List<String>>()
-        engine.lint(code) { error ->
-            errors += listOf(error.line.toString(), error.col.toString(), error.ruleId.value, error.detail.replace('\n', ' '))
-        }
+        engine.lint(code) { errors += described(it) }
         return mapOf("clean" to false, "errors" to errors)
     }
 
-    private fun format(engine: KtLintRuleEngine, code: Code): Map<String, Any?> {
-        val errors = mutableListOf<List<String>>()
+    private fun described(error: LintError): List<String> =
+        listOf(error.line.toString(), error.col.toString(), error.ruleId.value, error.detail.replace('\n', ' '))
+
+    /**
+     * ktlint reports an error once for each of its passes, at the place it had during that pass. So what the passes left is read
+     * from the formatted content, where each error is once and at its final place.
+     */
+    private fun format(engine: KtLintRuleEngine, code: Code, path: Path): Map<String, Any?> {
+        val during = mutableListOf<List<String>>()
         val formatted =
             engine.format(code, true, true) { error ->
                 if (!error.canBeAutoCorrected) {
-                    errors += listOf(error.line.toString(), error.col.toString(), error.ruleId.value, error.detail.replace('\n', ' '))
+                    during += described(error)
                 }
                 AutocorrectDecision.ALLOW_AUTOCORRECT
             }
-        return mapOf("formatted" to formatted, "errors" to errors)
+        if (during.isEmpty()) {
+            return mapOf("formatted" to formatted, "errors" to during)
+        }
+        val left = mutableListOf<List<String>>()
+        engine.lint(Code.fromSnippetWithPath(formatted, path)) { error ->
+            if (!error.canBeAutoCorrected) {
+                left += described(error)
+            }
+        }
+        return mapOf("formatted" to formatted, "errors" to left.ifEmpty { during.distinct() })
     }
 
     /** One formatting pass, which is what Spotless runs. It stops at the first error, because a file with one is not clean. */
@@ -122,7 +138,13 @@ public class KtlintBridge : Function<Map<String, Any?>, Map<String, Any?>> {
         val styled = CODE_STYLE in overrides || defaults.value.sections.any { CODE_STYLE in it.properties }
         val all = if (styled) overrides else overrides + (CODE_STYLE to SPOTLESS_CODE_STYLE)
         val properties = all.mapNotNull { (name, value) -> (known[name] ?: execution(name))?.let { it to value } }
-        return if (properties.isEmpty()) EditorConfigOverride.EMPTY_EDITOR_CONFIG_OVERRIDE else EditorConfigOverride.from(*properties.toTypedArray())
+        return if (properties.isEmpty()) {
+            EditorConfigOverride.EMPTY_EDITOR_CONFIG_OVERRIDE
+        } else {
+            EditorConfigOverride.from(
+                *properties.toTypedArray()
+            )
+        }
     }
 
     private fun execution(name: String): EditorConfigProperty<*>? {

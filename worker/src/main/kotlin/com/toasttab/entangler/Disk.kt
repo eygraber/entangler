@@ -10,7 +10,10 @@ import kotlin.io.path.listDirectoryEntries
 
 /** Facts about files this tool does not own: analyzer jars, rule configuration, baselines and build outputs. */
 internal class Disk {
-    private class Read(val stamp: String, val value: String)
+    private class Read(
+        val stamp: String,
+        val value: String
+    )
 
     private val stamps = Fresh<Path, String>(FRESH_MILLIS)
     private val listings = Fresh<Path, List<Path>>(FRESH_MILLIS)

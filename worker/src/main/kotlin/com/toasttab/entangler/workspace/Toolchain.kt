@@ -18,7 +18,11 @@ import kotlin.io.path.isDirectory
  * @property groups the Maven groups and plugin ids a version catalog lists the analyzer's version under
  * @property module the group and name of the artifact a build names when it uses the analyzer as a plugin of another, or null
  */
-internal enum class Tool(val key: String, val groups: List<String>, private val module: String? = null) {
+internal enum class Tool(
+    val key: String,
+    val groups: List<String>,
+    private val module: String? = null
+) {
     DETEKT("detekt", listOf("dev.detekt")),
     COMPOSE_DETEKT("compose-detekt", listOf("io.nlopez.compose.rules"), "io.nlopez.compose.rules:detekt"),
     KTLINT("ktlint", listOf("com.pinterest.ktlint")),
@@ -37,8 +41,14 @@ internal fun lintVersion(agp: String): String? =
     agp.substringBefore('.').toIntOrNull()?.let { "${it + AGP_TO_LINT_MAJOR}.${agp.substringAfter('.')}" }
 
 /** Locates the analyzer jars for the versions a build names, and the rule artifacts a worktree or a donor has built. */
-internal class Toolchain(private val home: Home, private val log: (String) -> Unit) {
-    private class Versions(val stamp: Long, val values: Map<String, String>)
+internal class Toolchain(
+    private val home: Home,
+    private val log: (String) -> Unit
+) {
+    private class Versions(
+        val stamp: Long,
+        val values: Map<String, String>
+    )
 
     private val versions = ConcurrentHashMap<Path, Versions>()
     private val catalogs = Fresh<Path, Versions?>(FRESH_MILLIS)
@@ -74,7 +84,11 @@ internal class Toolchain(private val home: Home, private val log: (String) -> Un
                 val command = listOf(home.root.resolve("gradlew").toString(), "-q", ":tools:fetch", "-P${tool.key}.version=$version")
                 val exit =
                     runCatching {
-                        ProcessBuilder(command).directory(home.root.toFile()).redirectErrorStream(true).redirectOutput(home.logs.resolve("fetch.log").toFile()).start().waitFor()
+                        ProcessBuilder(
+                            command
+                        ).directory(
+                            home.root.toFile()
+                        ).redirectErrorStream(true).redirectOutput(home.logs.resolve("fetch.log").toFile()).start().waitFor()
                     }.getOrDefault(-1)
                 log("fetch ${tool.key} $version exit=$exit")
                 fetching.remove(name)
@@ -108,7 +122,10 @@ internal fun catalogVersions(catalog: Path): Map<String, String> {
 internal fun catalogReferences(catalog: Path): Map<String, Set<String>> {
     val toml = Toml.parse(catalog)
     val references = mutableMapOf<String, MutableSet<String>>()
-    for ((section, owner) in listOf("libraries" to { entry: TomlTable -> entry.getString("module")?.substringBefore(':') ?: entry.getString("group") }, "plugins" to { entry: TomlTable -> entry.getString("id") })) {
+    for ((section, owner) in listOf(
+        "libraries" to { entry: TomlTable -> entry.getString("module")?.substringBefore(':') ?: entry.getString("group") },
+        "plugins" to { entry: TomlTable -> entry.getString("id") }
+    )) {
         val table = toml.getTable(section) ?: continue
         for (name in table.keySet()) {
             val entry = table.get(listOf(name)) as? TomlTable ?: continue

@@ -14,10 +14,19 @@ import kotlin.io.path.isRegularFile
 import kotlin.io.path.listDirectoryEntries
 
 /** What lint needs to know from an Android module's manifest. */
-internal class ManifestFacts(val packageName: String, val minSdk: String, val targetSdk: String, val merged: Path?)
+internal class ManifestFacts(
+    val packageName: String,
+    val minSdk: String,
+    val targetSdk: String,
+    val merged: Path?
+)
 
 /** Lint settings as the build wrote them into the module's lint model. */
-internal class LintOptions(val disabled: List<String>, val warningsAsErrors: Boolean, val severities: Map<String, String>)
+internal class LintOptions(
+    val disabled: List<String>,
+    val warningsAsErrors: Boolean,
+    val severities: Map<String, String>
+)
 
 /**
  * What a module's sources compile against, read from the lint model the Android Gradle plugin writes during a build.
@@ -52,12 +61,20 @@ internal class ModuleClasspath(
  *
  * @param wiring where each module's build writes its lint models and what it builds for the modules that depend on it
  */
-internal class ModuleModels(private val freshMillis: Long, private val refresher: Executor, private val wiring: (Worktree) -> Wiring) {
+internal class ModuleModels(
+    private val freshMillis: Long,
+    private val refresher: Executor,
+    private val wiring: (Worktree) -> Wiring
+) {
     private sealed interface Library
 
-    private class Jars(val paths: List<Path>) : Library
+    private class Jars(
+        val paths: List<Path>
+    ) : Library
 
-    private class Dependency(val module: String) : Library
+    private class Dependency(
+        val module: String
+    ) : Library
 
     private class Model(
         val stamp: String,
@@ -77,7 +94,14 @@ internal class ModuleModels(private val freshMillis: Long, private val refresher
      * What one lint model is for: the source directories it covers, relative to its module, by kind, and where the build puts
      * their classes.
      */
-    private class Coverage(val stamp: Long, val variant: String, val main: List<String>, val test: List<String>, val fixtures: List<String>, val outputs: List<String>) {
+    private class Coverage(
+        val stamp: Long,
+        val variant: String,
+        val main: List<String>,
+        val test: List<String>,
+        val fixtures: List<String>,
+        val outputs: List<String>
+    ) {
         /** Whether [sources] are test sources in this model, or null when it does not cover them. */
         fun test(sources: String): Boolean? =
             when {
@@ -91,9 +115,17 @@ internal class ModuleModels(private val freshMillis: Long, private val refresher
     }
 
     /** What a module gives the modules that compile against it. [written] changes when that is rebuilt. */
-    private class Offered(val entries: List<Path>, val written: Long)
+    private class Offered(
+        val entries: List<Path>,
+        val written: Long
+    )
 
-    private class Located(val root: Path, val directory: Path, val stamp: String, val test: Boolean)
+    private class Located(
+        val root: Path,
+        val directory: Path,
+        val stamp: String,
+        val test: Boolean
+    )
 
     private class Resolved {
         @Volatile
@@ -176,7 +208,10 @@ internal class ModuleModels(private val freshMillis: Long, private val refresher
     }
 
     private fun Element.sources(providers: String): List<String> =
-        children(providers).flatMap { it.children("sourceProvider") }.flatMap { it.getAttribute("javaDirectories").split(':') }.filter { it.isNotEmpty() && !it.startsWith("/") }
+        children(providers).flatMap { it.children("sourceProvider") }.flatMap { it.getAttribute("javaDirectories").split(':') }.filter {
+            it.isNotEmpty() &&
+                !it.startsWith("/")
+        }
 
     private fun parse(place: Located, module: String): Model? {
         val directory = place.directory
@@ -199,35 +234,40 @@ internal class ModuleModels(private val freshMillis: Long, private val refresher
             android = android,
             boot = moduleElement.getAttribute("bootClassPath").split(':').filter { it.isNotEmpty() }.map(Path::of),
             libraries =
-                document(directory.resolve("$variant-artifact-libraries.xml")).children("library").filter { it.getAttribute("name") in compileNames }.mapNotNull { library ->
-                    val jars = library.getAttribute("jars")
-                    val project = library.getAttribute("project")
-                    when {
-                        jars.isNotEmpty() -> Jars(jars.split(':').filter { it.isNotEmpty() }.map(Path::of).filter { it.exists() })
-                        project.isNotEmpty() -> Dependency(project.trim(':').replace(':', '/'))
-                        else -> null
-                    }
-                },
+            document(directory.resolve("$variant-artifact-libraries.xml")).children("library").filter {
+                it.getAttribute("name") in
+                    compileNames
+            }.mapNotNull { library ->
+                val jars = library.getAttribute("jars")
+                val project = library.getAttribute("project")
+                when {
+                    jars.isNotEmpty() -> Jars(jars.split(':').filter { it.isNotEmpty() }.map(Path::of).filter { it.exists() })
+                    project.isNotEmpty() -> Dependency(project.trim(':').replace(':', '/'))
+                    else -> null
+                }
+            },
             outputs = covered.outputs,
             compileTarget = moduleElement.getAttribute("compileTarget"),
             manifest =
-                if (android) {
-                    ManifestFacts(
-                        packageName = variantElement.getAttribute("package"),
-                        minSdk = variantElement.getAttribute("minSdkVersion").substringBefore('.'),
-                        targetSdk = variantElement.getAttribute("targetSdkVersion").substringBefore('.'),
-                        merged =
-                            variantElement.getAttribute("mergedManifest").takeIf { it.isNotEmpty() }?.let { place.root.resolve("$module/$it") }?.takeIf { it.isRegularFile() },
-                    )
-                } else {
-                    null
-                },
+            if (android) {
+                ManifestFacts(
+                    packageName = variantElement.getAttribute("package"),
+                    minSdk = variantElement.getAttribute("minSdkVersion").substringBefore('.'),
+                    targetSdk = variantElement.getAttribute("targetSdkVersion").substringBefore('.'),
+                    merged =
+                    variantElement.getAttribute("mergedManifest").takeIf {
+                        it.isNotEmpty()
+                    }?.let { place.root.resolve("$module/$it") }?.takeIf { it.isRegularFile() },
+                )
+            } else {
+                null
+            },
             lint =
-                LintOptions(
-                    disabled = options?.getAttribute("disable").orEmpty().split(',').filter { it.isNotEmpty() },
-                    warningsAsErrors = options?.getAttribute("warningsAsErrors") == "true",
-                    severities = options?.descendants("severity").orEmpty().associate { it.getAttribute("id") to it.getAttribute("severity") },
-                ),
+            LintOptions(
+                disabled = options?.getAttribute("disable").orEmpty().split(',').filter { it.isNotEmpty() },
+                warningsAsErrors = options?.getAttribute("warningsAsErrors") == "true",
+                severities = options?.descendants("severity").orEmpty().associate { it.getAttribute("id") to it.getAttribute("severity") },
+            ),
         )
     }
 
@@ -237,7 +277,16 @@ internal class ModuleModels(private val freshMillis: Long, private val refresher
         val ownRoot = if (classOutputs(worktree, worktree.root, module).isNotEmpty()) worktree.root else model.root
         val base = ownRoot.resolve(module)
         val own = (classOutputs(worktree, ownRoot, module) + model.outputs.map { base.resolve(it) }.filter { it.exists() }).distinct()
-        val compiled = maxOf(compiled("$ownRoot|$module", declaredOutputs(worktree, ownRoot, module)), compiled("$ownRoot|$module|${model.directory}", model.outputs.map { base.resolve(it) }))
+        val compiled =
+            maxOf(
+                compiled("$ownRoot|$module", declaredOutputs(worktree, ownRoot, module)),
+                compiled(
+                    "$ownRoot|$module|${model.directory}",
+                    model.outputs.map {
+                        base.resolve(it)
+                    }
+                )
+            )
         val written = offered.fold(compiled) { sum, offer -> 31 * sum + (offer?.written ?: 0) }
         val stamp = "${model.stamp}|$written"
         if (last?.stamp == stamp) {
@@ -248,7 +297,19 @@ internal class ModuleModels(private val freshMillis: Long, private val refresher
             entries += (library as? Jars)?.paths ?: offer!!.entries
         }
         entries += own
-        return ModuleClasspath(module, model.test, model.android, model.boot, entries.toList(), own, model.compileTarget, model.manifest, model.lint, model.directory, stamp)
+        return ModuleClasspath(
+            module,
+            model.test,
+            model.android,
+            model.boot,
+            entries.toList(),
+            own,
+            model.compileTarget,
+            model.manifest,
+            model.lint,
+            model.directory,
+            stamp,
+        )
     }
 
     private fun offer(worktree: Worktree, root: Path, module: String): Offered =
@@ -301,8 +362,11 @@ internal class ModuleModels(private val freshMillis: Long, private val refresher
         val key = "$root|$module"
         declared[key]?.let { return it }
         val project = wiring(worktree).at(module)
-        val main = project?.lint?.models.orEmpty().firstNotNullOfOrNull { location -> coverage(root.resolve(location))?.takeIf { it.main.isNotEmpty() } }
-            ?: return (project?.classes?.ifEmpty { project.offers.firstOrNull().orEmpty() }).orEmpty().map(root::resolve)
+        val main =
+            project?.lint?.models.orEmpty().firstNotNullOfOrNull { location ->
+                coverage(root.resolve(location))?.takeIf { it.main.isNotEmpty() }
+            }
+                ?: return (project?.classes?.ifEmpty { project.offers.firstOrNull().orEmpty() }).orEmpty().map(root::resolve)
         val base = root.resolve(module)
         return main.outputs.map { base.resolve(it) }.also { declared[key] = it }
     }

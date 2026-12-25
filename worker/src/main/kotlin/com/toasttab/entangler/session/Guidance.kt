@@ -72,7 +72,10 @@ internal class Guidance(
     }
 
     /** A Gradle task a command asks for that does nothing but run [analyzers]. */
-    private class Asked(val name: String, val analyzers: Set<String>)
+    private class Asked(
+        val name: String,
+        val analyzers: Set<String>
+    )
 
     /**
      * What the analyzers behind some Gradle tasks say about the files a branch changes.
@@ -80,14 +83,22 @@ internal class Guidance(
      * @property findings what the branch introduces, by file, or null when the analyzers could not say, for the reason [why] gives
      * @property answered the tasks [findings] answer for, which leaves out any whose analyzers could not say
      */
-    private class Review(val why: String, val files: List<String>, val findings: List<Pair<String, Finding>>?, val answered: List<Asked>)
+    private class Review(
+        val why: String,
+        val files: List<String>,
+        val findings: List<Pair<String, Finding>>?,
+        val answered: List<Asked>
+    )
 
     /**
      * What the agent is told about a shell command that asks Gradle for tasks the analyzers repeat. The command runs as it is.
      *
      * @property told the findings [note] lists
      */
-    private class Advice(val note: String, val told: List<Pair<String, Finding>>)
+    private class Advice(
+        val note: String,
+        val told: List<Pair<String, Finding>>
+    )
 
     private val background = Executors.newVirtualThreadPerTaskExecutor()
 
@@ -113,6 +124,7 @@ internal class Guidance(
             val concerned = enter(session, event)
             when (event.name) {
                 "SessionStart" -> advice = concerned.firstOrNull()?.let { standing(it.worktree) }
+
                 "PreToolUse" -> {
                     before(session, event)
                     if (event.command != null) {
@@ -124,6 +136,7 @@ internal class Guidance(
                         fresh += found.filterNot { (state, finding) -> (state.relPath to finding) in advised?.told.orEmpty() }
                     }
                 }
+
                 "PostToolUse" -> {
                     fold(session, 0)
                     fresh += after(session, event, record)
@@ -131,10 +144,12 @@ internal class Guidance(
                         concerned.forEach { look(session, it) }
                     }
                 }
+
                 "UserPromptSubmit" -> {
                     fold(session, 0)
                     fresh += gather(session, 0, record)
                 }
+
                 "Stop" -> blocked = stop(session, event, record)
             }
             if (event.name == "PostToolUse" && event.editsFiles && (record.analyses.isNotEmpty() || record.pending > 0)) {
@@ -143,12 +158,24 @@ internal class Guidance(
             val told = fresh.isNotEmpty() || blocked != null || advice != null
             log.append(entry(event, started, record, fresh, blocked != null))
             if (told) {
-                fresh.groupingBy { it.second.analyzer }.eachCount().forEach { (analyzer, count) -> metrics.record("findings told|$analyzer", count.toLong()) }
+                fresh.groupingBy {
+                    it.second.analyzer
+                }.eachCount().forEach { (analyzer, count) -> metrics.record("findings told|$analyzer", count.toLong()) }
             }
             return when {
                 !told -> Replies.NONE
+
                 blocked != null -> Replies.block(blocked)
-                else -> Replies.context(event.name, listOfNotNull(advice, render(EDIT_HEADER, fresh).takeIf { fresh.isNotEmpty() }).joinToString("\n"))
+
+                else -> Replies.context(
+                    event.name,
+                    listOfNotNull(
+                        advice,
+                        render(EDIT_HEADER, fresh).takeIf {
+                            fresh.isNotEmpty()
+                        }
+                    ).joinToString("\n")
+                )
             }
         }
     }
@@ -187,7 +214,10 @@ internal class Guidance(
 
     private fun stop(session: Session, event: HookEvent, record: Record): String? {
         val asked = System.nanoTime()
-        val looks = session.checkouts.values.map { checkout -> checkout to CompletableFuture.supplyAsync({ survey(checkout.worktree, checkout.commit) }, background) }
+        val looks = session.checkouts.values.map { checkout ->
+            checkout to
+                CompletableFuture.supplyAsync({ survey(checkout.worktree, checkout.commit) }, background)
+        }
         val trees =
             looks.associate { (checkout, look) ->
                 checkout.survey = null
@@ -282,7 +312,12 @@ internal class Guidance(
             if (analysis == null || analysis.outcome == Outcome.DEGRADED || trusted != true) {
                 emptyList()
             } else {
-                introduced(analysis.findings, current.content, state.baseline?.analyses?.get(analyzer)?.getNow(null)?.findings.orEmpty(), state.baseline?.content)
+                introduced(
+                    analysis.findings,
+                    current.content,
+                    state.baseline?.analyses?.get(analyzer)?.getNow(null)?.findings.orEmpty(),
+                    state.baseline?.content
+                )
             }
         }
     }
@@ -350,7 +385,12 @@ internal class Guidance(
         val look =
             CompletableFuture.supplyAsync(
                 {
-                    survey(checkout.worktree, since).also { metrics.record("tree state after a shell command µs", (System.nanoTime() - asked) / 1_000) }
+                    survey(checkout.worktree, since).also {
+                        metrics.record(
+                            "tree state after a shell command µs",
+                            (System.nanoTime() - asked) / 1_000
+                        )
+                    }
                 },
                 background,
             )
@@ -484,7 +524,18 @@ internal class Guidance(
                 val alsoRead = table.alsoReads(task.analyzers, changes.files)
                 when {
                     alsoRead != null -> "the branch changes $alsoRead"
-                    sources.size > (if (task.analyzers.any(COMPILING::contains)) MAX_REVIEWED_COMPILING else MAX_REVIEWED) -> "the branch changes ${sources.size} source files"
+
+                    sources.size > (
+                        if (task.analyzers.any(
+                                COMPILING::contains
+                            )
+                        ) {
+                            MAX_REVIEWED_COMPILING
+                        } else {
+                            MAX_REVIEWED
+                        }
+                        ) -> "the branch changes ${sources.size} source files"
+
                     else -> null
                 }
             }
@@ -511,8 +562,12 @@ internal class Guidance(
                 val analysis = await(now.analyses[analyzer] ?: continue, deadline)
                 val baseline = then?.get(analyzer)?.let { await(it, deadline) }
                 when {
-                    analysis == null || (then?.get(analyzer) != null && baseline == null) -> failed[analyzer] = "$analyzer did not finish in time"
-                    analysis.outcome != Outcome.OK || trusted(now, analyzer, deadline) != true -> failed[analyzer] = "$analyzer could not check $relPath"
+                    analysis == null || (then?.get(analyzer) != null && baseline == null) -> failed[analyzer] =
+                        "$analyzer did not finish in time"
+
+                    analysis.outcome != Outcome.OK || trusted(now, analyzer, deadline) != true -> failed[analyzer] =
+                        "$analyzer could not check $relPath"
+
                     else -> {
                         val known = baseline?.takeIf { it.outcome == Outcome.OK }?.findings.orEmpty()
                         findings += introduced(analysis.findings, now.content, known, before[relPath]).map { relPath to it }
@@ -547,9 +602,11 @@ internal class Guidance(
 
     private fun notNeeded(tasks: List<String>, files: List<String>): String {
         val changed = if (files.size == 1) "1 source file" else "${files.size} source files"
-        return "entangler: ${tasks.joinToString(", ")} in that command ${if (tasks.size == 1) "repeats" else "repeat"} analyzers that had already checked the " +
-            "$changed this branch changes and found no problems. Leave ${if (tasks.size == 1) "it" else "them"} out of later commands. To see for " +
-            "yourself what the analyzers find in a file, in seconds: $launcher check <file>...\n"
+        val repeats = if (tasks.size == 1) "repeats" else "repeat"
+        val them = if (tasks.size == 1) "it" else "them"
+        return "entangler: ${tasks.joinToString(", ")} in that command $repeats analyzers that had already checked the $changed this branch " +
+            "changes and found no problems. Leave $them out of later commands. To see for yourself what the analyzers find in a file, in " +
+            "seconds: $launcher check <file>...\n"
     }
 
     /** What an agent is told when its session starts in a repository whose builds have Gradle tasks the analyzers repeat. */
@@ -558,12 +615,13 @@ internal class Guidance(
         if (tasks.isEmpty()) {
             return null
         }
-        return "entangler: this repository's static analysis runs here as you work. The analyzers behind the Gradle tasks ${tasks.joinToString(", ")} check " +
-            "each source file you change, by an edit or through the shell. Their findings on your changes reach you with a later tool call, and " +
-            "anything left is reported before you finish. Do not run those tasks through Gradle to validate your changes: they repeat the same " +
-            "analyzers and take minutes. The same goes for an umbrella task that includes them, such as check or build: run the tasks you do need, " +
-            "such as the tests, by name. To verify files yourself, run $launcher check <file>... which prints what each analyzer finds, in seconds. " +
-            "To format a file as the repository's formatter would: $launcher format <file>\n"
+        return "entangler: this repository's static analysis runs here as you work. The analyzers behind the Gradle tasks " +
+            "${tasks.joinToString(", ")} check each source file you change, by an edit or through the shell. Their findings on your " +
+            "changes reach you with a later tool call, and anything left is reported before you finish. Do not run those tasks through " +
+            "Gradle to validate your changes: they repeat the same analyzers and take minutes. The same goes for an umbrella task that " +
+            "includes them, such as check or build: run the tasks you do need, such as the tests, by name. To verify files yourself, run " +
+            "$launcher check <file>... which prints what each analyzer finds, in seconds. To format a file as the repository's formatter " +
+            "would: $launcher format <file>\n"
     }
 
     private fun state(session: Session, file: Path): FileState? {
@@ -597,7 +655,13 @@ internal class Guidance(
 
     private fun headContent(state: FileState): String? =
         runCatching {
-            val process = ProcessBuilder("git", "-C", state.worktree.root.toString(), "show", "HEAD:${state.relPath}").redirectError(ProcessBuilder.Redirect.DISCARD).start()
+            val process = ProcessBuilder(
+                "git",
+                "-C",
+                state.worktree.root.toString(),
+                "show",
+                "HEAD:${state.relPath}"
+            ).redirectError(ProcessBuilder.Redirect.DISCARD).start()
             val output = process.inputStream.readAllBytes().toString(Charsets.UTF_8)
             output.takeIf { process.waitFor() == 0 }
         }.getOrNull()

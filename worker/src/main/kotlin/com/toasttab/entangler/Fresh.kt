@@ -10,8 +10,12 @@ internal const val FRESH_MILLIS = 1_000L
  * Remembers each answer for a short time, so a fact that another program can change is read at most once per interval. Requests
  * for a key that is being read wait for that read.
  */
-internal class Fresh<K : Any, V>(millis: Long) {
-    private class Answer<V>(val value: V)
+internal class Fresh<K : Any, V>(
+    millis: Long
+) {
+    private class Answer<V>(
+        val value: V
+    )
 
     private val answers = Caffeine.newBuilder().expireAfterWrite(Duration.ofMillis(millis)).executor(Runnable::run).build<K, Answer<V>>()
 

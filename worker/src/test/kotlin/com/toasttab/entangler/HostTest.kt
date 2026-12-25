@@ -14,7 +14,10 @@ private fun missingClasspath(app: String): String? {
 class HostTest {
     @Test
     fun `a module that does not run Android lint has no classpath, and says why`() {
-        assertEquals("app does not run Android lint, whose model is where a classpath comes from", missingClasspath("""{"path": ":app", "dir": "app"}"""))
+        assertEquals(
+            "app does not run Android lint, whose model is where a classpath comes from",
+            missingClasspath("""{"path": ":app", "dir": "app"}""")
+        )
     }
 
     @Test

@@ -22,7 +22,9 @@ import kotlin.concurrent.withLock
  * A request with `command` set to `trim` closes the environments unused for `idleMillis`, then the least recently used beyond
  * `keep`. With `count` it reports how many are alive.
  */
-class LintBridge : Function<Map<String, Any?>, Map<String, Any?>>, AutoCloseable {
+class LintBridge :
+    Function<Map<String, Any?>, Map<String, Any?>>,
+    AutoCloseable {
     private val seats =
         Places<Seat>(System::nanoTime) { seat ->
             seat.environment?.dispose()
@@ -60,7 +62,9 @@ class LintBridge : Function<Map<String, Any?>, Map<String, Any?>>, AutoCloseable
 }
 
 /** The place of one compiler environment, held by one run at a time. */
-class Seat internal constructor(key: String) : Place(key) {
+class Seat internal constructor(
+    key: String
+) : Place(key) {
     internal val turn = ReentrantLock()
 
     /** The environment an earlier run left here. Null until a run builds one, and again after a run that failed. */

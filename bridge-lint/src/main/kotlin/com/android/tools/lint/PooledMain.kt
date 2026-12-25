@@ -90,7 +90,11 @@ class PooledMain(
         }
     }
 
-    private inner class PooledClient(flags: LintCliFlags, state: ArgumentState, clientName: String) : MainLintClient(flags, state, clientName) {
+    private inner class PooledClient(
+        flags: LintCliFlags,
+        state: ArgumentState,
+        clientName: String
+    ) : MainLintClient(flags, state, clientName) {
         override fun initializeProjects(driver: LintDriver?, knownProjects: Collection<Project>) {
             val projects = knownProjects.flatMap { listOf(it) + it.allLibraries }.distinct()
             val manual = projects.filterIsInstance<ManualProject>()
@@ -135,7 +139,9 @@ class PooledMain(
         override fun getUastParser(project: Project?): UastParser =
             if (pooled) InMemoryParser(project) else super.getUastParser(project)
 
-        private inner class InMemoryParser(project: Project?) : LintCliUastParser(project) {
+        private inner class InMemoryParser(
+            project: Project?
+        ) : LintCliUastParser(project) {
             override fun parse(context: JavaContext): UFile? {
                 if (context.uastFile != null) {
                     return context.uastFile
@@ -165,10 +171,17 @@ class PooledMain(
     }
 }
 
-private class Folders(val main: List<File>, val test: List<File>, val generated: List<File>)
+private class Folders(
+    val main: List<File>,
+    val test: List<File>,
+    val generated: List<File>
+)
 
 /** An in-memory file that reports the path the content belongs at, so lint maps it back to the file it listed. */
-private class PathedFile(private val real: File, text: String) : LightVirtualFile(real.name, KotlinFileType.INSTANCE, text) {
+private class PathedFile(
+    private val real: File,
+    text: String
+) : LightVirtualFile(real.name, KotlinFileType.INSTANCE, text) {
     override fun getPath(): String =
         real.path
 }

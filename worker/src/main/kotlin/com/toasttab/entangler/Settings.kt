@@ -11,7 +11,10 @@ internal enum class Mode {
 }
 
 /** Limits read from the environment at start, and the mode, read from a file under `var/` at each use so it can change while running. */
-internal class Settings(private val home: Home, environment: Map<String, String>) {
+internal class Settings(
+    private val home: Home,
+    environment: Map<String, String>
+) {
     val editWaitMillis: Long = environment["ENTANGLER_EDIT_WAIT_MS"]?.toLongOrNull() ?: 400
     val stopWaitMillis: Long = environment["ENTANGLER_STOP_WAIT_MS"]?.toLongOrNull() ?: 20_000
 

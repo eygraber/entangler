@@ -3,7 +3,10 @@ package com.toasttab.entangler.engine
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Stops the use of a fast path after [limit] failures in a row, and lets it be tried again after [restMillis]. */
-internal class Breaker(private val limit: Int, private val restMillis: Long) {
+internal class Breaker(
+    private val limit: Int,
+    private val restMillis: Long
+) {
     private val failures = AtomicInteger()
 
     @Volatile

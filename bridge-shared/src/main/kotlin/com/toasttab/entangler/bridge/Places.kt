@@ -4,7 +4,9 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Where something long-lived is kept between requests. [key] names what it is built from. */
-open class Place(val key: String) {
+open class Place(
+    val key: String
+) {
     internal val users = AtomicInteger()
 
     @Volatile
@@ -23,7 +25,10 @@ open class Place(val key: String) {
  * @param now a clock in nanoseconds
  * @param dispose releases what a place holds. It is called once, after the place is removed and its last user has left.
  */
-class Places<P : Place>(private val now: () -> Long, private val dispose: (P) -> Unit) : AutoCloseable {
+class Places<P : Place>(
+    private val now: () -> Long,
+    private val dispose: (P) -> Unit
+) : AutoCloseable {
     private val places = ConcurrentHashMap<String, P>()
 
     /** The place for [key], made by [create] when there is none. The caller uses it until it calls [leave]. */
@@ -90,5 +95,8 @@ class Places<P : Place>(private val now: () -> Long, private val dispose: (P) ->
         return evicted
     }
 
-    private class Unused<P>(val place: P, val usedAt: Long)
+    private class Unused<P>(
+        val place: P,
+        val usedAt: Long
+    )
 }

@@ -17,7 +17,9 @@ import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.readText
 
 /** A registered repository, named by its main checkout. */
-internal class Repo(val main: Path) {
+internal class Repo(
+    val main: Path
+) {
     @Volatile
     private var listed: Pair<Long, List<Path>> = 0L to emptyList()
 
@@ -33,14 +35,19 @@ internal class Repo(val main: Path) {
         val all =
             listOf(main) +
                 main.resolve(".git/worktrees").takeIf { it.isDirectory() }?.listDirectoryEntries().orEmpty().mapNotNull { entry ->
-                    entry.resolve("gitdir").takeIf { it.isRegularFile() }?.readText()?.trim()?.let { Path.of(it).parent }?.takeIf { it.isDirectory() }
+                    entry.resolve("gitdir").takeIf {
+                        it.isRegularFile()
+                    }?.readText()?.trim()?.let { Path.of(it).parent }?.takeIf { it.isDirectory() }
                 }
         listed = System.currentTimeMillis() to all
         return all
     }
 }
 
-internal class Worktree(val root: Path, val repo: Repo) {
+internal class Worktree(
+    val root: Path,
+    val repo: Repo
+) {
     private val modules = Fresh<String, String>(FRESH_MILLIS)
 
     /** This worktree first, then the repository's others. */
@@ -51,7 +58,9 @@ internal class Worktree(val root: Path, val repo: Repo) {
     fun moduleOf(relPath: String): String? =
         modules.get(relPath.substringBeforeLast('/', "")) { start ->
             var directory = start
-            while (directory.isNotEmpty() && !root.resolve("$directory/build.gradle.kts").exists() && !root.resolve("$directory/build.gradle").exists()) {
+            while (directory.isNotEmpty() && !root.resolve("$directory/build.gradle.kts").exists() &&
+                !root.resolve("$directory/build.gradle").exists()
+            ) {
                 directory = directory.substringBeforeLast('/', "")
             }
             directory
@@ -59,7 +68,9 @@ internal class Worktree(val root: Path, val repo: Repo) {
 }
 
 /** Maps a file to the registered worktree that contains it. Files anywhere else are never read. */
-internal class Worktrees(private val home: Home) {
+internal class Worktrees(
+    private val home: Home
+) {
     private val byRoot = ConcurrentHashMap<Path, Worktree>()
     private val roots = Fresh<Path, Path>(FRESH_MILLIS)
     private val stamps = Fresh<Path, String>(FRESH_MILLIS)
@@ -74,7 +85,15 @@ internal class Worktrees(private val home: Home) {
         if (stamp == known) {
             return repos
         }
-        val entries = if (stamp.isEmpty()) emptyList() else (runCatching { json.parseToJsonElement(file.readText()) }.getOrNull() as? JsonArray).orEmpty()
+        val entries = if (stamp.isEmpty()) {
+            emptyList()
+        } else {
+            (
+                runCatching {
+                    json.parseToJsonElement(file.readText())
+                }.getOrNull() as? JsonArray
+                ).orEmpty()
+        }
         val parsed = entries.filterIsInstance<JsonObject>().mapNotNull { entry -> entry.str("root")?.let { Repo(Path.of(it)) } }
         byRoot.clear()
         loaded = stamp to parsed

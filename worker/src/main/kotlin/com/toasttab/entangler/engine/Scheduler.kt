@@ -23,7 +23,9 @@ internal class Scheduler(
     private val onError: (String, Throwable) -> Unit,
 ) {
     /** A run in progress, which every request for its key shares. [waitedOn] says someone asked for it with a reply to give. */
-    private class Flight(@Volatile var waitedOn: Boolean) : CompletableFuture<Analysis>() {
+    private class Flight(
+        @Volatile var waitedOn: Boolean
+    ) : CompletableFuture<Analysis>() {
         lateinit var job: Pool.Job
     }
 
@@ -39,7 +41,9 @@ internal class Scheduler(
             metrics.record("gap before an urgent check ms", (now - lastUrgent.getAndSet(now)) / 1_000_000)
             metrics.record("jobs waiting at an urgent check", pool.backlog().toLong())
         }
-        return analyzers.filter { it.id in only }.mapNotNull { analyzer -> submit(analyzer, target, priority)?.let { analyzer.id to it } }.toMap()
+        return analyzers.filter {
+            it.id in only
+        }.mapNotNull { analyzer -> submit(analyzer, target, priority)?.let { analyzer.id to it } }.toMap()
     }
 
     /** Closes compiler sessions unused for [idleMillis], then the least recently used ones beyond [keep] per analyzer. */
@@ -67,7 +71,13 @@ internal class Scheduler(
             }
         return when (plan) {
             Plan.NotApplicable -> null
-            is Plan.Skip -> answered(analyzer, "skipped, ${plan.code}", CompletableFuture.completedFuture(Analysis(Outcome.SKIPPED, emptyList(), plan.reason, 0, false)))
+
+            is Plan.Skip -> answered(
+                analyzer,
+                "skipped, ${plan.code}",
+                CompletableFuture.completedFuture(Analysis(Outcome.SKIPPED, emptyList(), plan.reason, 0, false))
+            )
+
             is Plan.Run -> run(analyzer, target, plan, priority)
         }
     }
@@ -83,7 +93,11 @@ internal class Scheduler(
         }
         cache.stored(key)?.let { return answered(analyzer, "from disk", CompletableFuture.completedFuture(it)) }
         if (priority >= SPECULATIVE && pool.backlog() > BACKLOG_LIMIT) {
-            return answered(analyzer, "skipped, backlog", CompletableFuture.completedFuture(Analysis(Outcome.SKIPPED, emptyList(), "backlog", 0, false)))
+            return answered(
+                analyzer,
+                "skipped, backlog",
+                CompletableFuture.completedFuture(Analysis(Outcome.SKIPPED, emptyList(), "backlog", 0, false))
+            )
         }
         val flight = cache.begin(key) { fly(analyzer, key, plan, priority) }
         if (flight is Flight) {
@@ -100,9 +114,15 @@ internal class Scheduler(
         val queued = System.nanoTime()
         flight.job =
             pool.submit(priority, plan.lane) {
-                metrics.record("wait for a thread µs|${analyzer.id}|${if (priority == URGENT) "urgent" else "speculative"}", (System.nanoTime() - queued) / 1_000)
+                metrics.record(
+                    "wait for a thread µs|${analyzer.id}|${if (priority == URGENT) "urgent" else "speculative"}",
+                    (System.nanoTime() - queued) / 1_000
+                )
                 val analysis = analyze(analyzer, plan)
-                metrics.record("analysis µs|${analyzer.id}|${analysis.outcome}|${if (analysis.cold) "new session" else "kept session"}", analysis.micros)
+                metrics.record(
+                    "analysis µs|${analyzer.id}|${analysis.outcome}|${if (analysis.cold) "new session" else "kept session"}",
+                    analysis.micros
+                )
                 if (plan.lane != null && plan.purpose != null) {
                     history.note(plan.lane, plan.purpose, analysis.cold)?.let { why ->
                         metrics.record("sessions built|${analyzer.id}|$why|${if (flight.waitedOn) "waited on" else "ahead of need"}", 1)

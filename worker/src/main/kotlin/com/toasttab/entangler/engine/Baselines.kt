@@ -19,11 +19,22 @@ import kotlin.io.path.outputStream
  * Cuts a per-file baseline out of a repo-wide one, so the analyzer still does its own baseline matching without parsing megabytes
  * of XML on every run. Entries are copied byte for byte.
  */
-internal class Baselines(private val scratch: Path, private val disk: Disk) {
+internal class Baselines(
+    private val scratch: Path,
+    private val disk: Disk
+) {
     /** Where one entry of a baseline is in its file, in bytes. */
-    private class Span(val start: Long, val end: Long)
+    private class Span(
+        val start: Long,
+        val end: Long
+    )
 
-    private class Index(val stamp: String, val head: ByteArray, val tail: ByteArray, val spans: Map<String, List<Span>>) {
+    private class Index(
+        val stamp: String,
+        val head: ByteArray,
+        val tail: ByteArray,
+        val spans: Map<String, List<Span>>
+    ) {
         val slices = ConcurrentHashMap<String, Lazy<Path>>()
     }
 
@@ -83,7 +94,8 @@ internal class Baselines(private val scratch: Path, private val disk: Disk) {
             val firstColon = bytes.indexOf(COLON, at)
             val secondColon = bytes.indexOf(COLON, firstColon + 1)
             if (firstColon in at..<end && secondColon in firstColon..<end) {
-                spans.getOrPut(bytes.decodeToString(firstColon + 1, secondColon)) { mutableListOf() } += Span(at.toLong(), end + ID_CLOSE.size.toLong())
+                spans.getOrPut(bytes.decodeToString(firstColon + 1, secondColon)) { mutableListOf() } +=
+                    Span(at.toLong(), end + ID_CLOSE.size.toLong())
             }
             at = bytes.indexOf(ID_OPEN, end)
         }
@@ -166,6 +178,7 @@ private val ISSUE_OPEN = "<issue ".toByteArray()
 private val ISSUE_CLOSE = "</issue>".toByteArray()
 private val ISSUES_CLOSE = "</issues>".toByteArray()
 private val FILE = " file=\"".toByteArray()
-private val DETEKT_HEAD = "<?xml version=\"1.0\" ?>\n<SmellBaseline>\n<ManuallySuppressedIssues></ManuallySuppressedIssues>\n<CurrentIssues>\n".toByteArray()
+private val DETEKT_HEAD =
+    ("<?xml version=\"1.0\" ?>\n<SmellBaseline>\n" + "<ManuallySuppressedIssues></ManuallySuppressedIssues>\n<CurrentIssues>\n").toByteArray()
 private val DETEKT_TAIL = "</CurrentIssues>\n</SmellBaseline>\n".toByteArray()
 private val LINT_TAIL = "</issues>\n".toByteArray()

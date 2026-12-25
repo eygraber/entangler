@@ -5,7 +5,9 @@ import java.nio.file.Path
 import java.util.function.Function
 
 /** ktlint as Spotless runs it, including the repository's own rule set, through a bridge loaded next to the ktlint jars. */
-internal class KtlintAnalyzer(private val host: Host) : Analyzer {
+internal class KtlintAnalyzer(
+    private val host: Host
+) : Analyzer {
     private sealed interface Prepared
 
     /**
@@ -13,9 +15,17 @@ internal class KtlintAnalyzer(private val host: Host) : Analyzer {
      *
      * @property settings names the `.editorconfig` content and the overrides
      */
-    private class Setup(val fetched: List<Path>, val built: List<Path>, val editorConfig: Path, val overrides: Map<String, String?>, val settings: String) : Prepared
+    private class Setup(
+        val fetched: List<Path>,
+        val built: List<Path>,
+        val editorConfig: Path,
+        val overrides: Map<String, String?>,
+        val settings: String
+    ) : Prepared
 
-    private class Unable(val plan: Plan) : Prepared
+    private class Unable(
+        val plan: Plan
+    ) : Prepared
 
     override val id = "ktlint"
     private val loaders = Loaders(LOADER_LIMIT, host.disk)
@@ -30,7 +40,13 @@ internal class KtlintAnalyzer(private val host: Host) : Analyzer {
             timed {
                 val reply = ask(setup, target, false)
                 val findings = errors(reply)
-                val all = if (findings.isEmpty() && reply["clean"] != true) listOf(Finding(id, "format", "ktlint would reformat this file", 0, 0)) else findings
+                val all = if (findings.isEmpty() &&
+                    reply["clean"] != true
+                ) {
+                    listOf(Finding(id, "format", "ktlint would reformat this file", 0, 0))
+                } else {
+                    findings
+                }
                 Verdict(Outcome.OK, all)
             }
         }
@@ -48,14 +64,25 @@ internal class KtlintAnalyzer(private val host: Host) : Analyzer {
         val disk = host.disk
         val wiring = host.wirings.of(worktree)
         val ktlint = wiring.ktlint(target.relPath) ?: return Unable(Plan.NotApplicable)
-        val tool = host.toolchain.tool(Tool.KTLINT, wiring.version(Tool.KTLINT, ktlint.version)) ?: return Unable(Plan.Skip("tool", "ktlint is not fetched yet"))
+        val tool =
+            host.toolchain.tool(Tool.KTLINT, wiring.version(Tool.KTLINT, ktlint.version))
+                ?: return Unable(Plan.Skip("tool", "ktlint is not fetched yet"))
         val rules =
             ktlint.rules.map { rule ->
                 when {
-                    !rule.endsWith(".jar") -> return Unable(Plan.Skip("rules", "Gradle could not fetch the ktlint rule set $rule at the last sync"))
+                    !rule.endsWith(
+                        ".jar"
+                    ) -> return Unable(Plan.Skip("rules", "Gradle could not fetch the ktlint rule set $rule at the last sync"))
+
                     rule.startsWith('/') ->
                         Path.of(rule).takeIf(disk::exists)
-                            ?: return Unable(Plan.Skip("rules", "the ktlint rule set ${rule.substringAfterLast('/')} that Gradle fetched is gone: run bin/entangle sync"))
+                            ?: return Unable(
+                                Plan.Skip(
+                                    "rules",
+                                    "the ktlint rule set ${rule.substringAfterLast('/')} that Gradle fetched is gone: run bin/entangle sync"
+                                )
+                            )
+
                     else -> host.toolchain.built(worktree, rule) ?: return Unable(Plan.Skip("rules", "no worktree has built $rule"))
                 }
             }
@@ -84,17 +111,37 @@ internal class KtlintAnalyzer(private val host: Host) : Analyzer {
     }
 
     private fun errors(reply: Map<String, Any?>): List<Finding> =
-        (reply["errors"] as List<*>).map { it as List<*> }.map { Finding(id, it[2] as String, it[3] as String, (it[0] as String).toInt(), (it[1] as String).toInt()) }
+        (reply["errors"] as List<*>).map {
+            it as List<*>
+        }.map { Finding(id, it[2] as String, it[3] as String, (it[0] as String).toInt(), (it[1] as String).toInt()) }
 }
 
 /** What formatting a file came to. */
 internal sealed interface Formatting {
-    class Unable(val reason: String) : Formatting
+    class Unable(
+        val reason: String
+    ) : Formatting
 
-    /** @property uncorrected the errors formatting cannot correct, which keep Spotless from rewriting the file */
-    class Done(val content: String, val uncorrected: List<Finding>) : Formatting
+    /**
+     * @property content the file as formatting leaves it
+     * @property uncorrected the errors formatting cannot correct, which keep Spotless from rewriting the file, placed in [content]
+     */
+    class Done(
+        val content: String,
+        val uncorrected: List<Finding>
+    ) : Formatting {
+        /** Each uncorrected error, followed by the line of [content] it is on: the file itself may have it on another line. */
+        fun uncorrectedLines(): List<String> {
+            val formatted = content.lines()
+            return uncorrected.flatMap { error ->
+                val line = formatted.getOrNull(error.line - 1)?.trim()?.take(SHOWN_LENGTH)?.takeIf { it.isNotEmpty() }
+                listOfNotNull("${error.rule}: ${error.message.take(SHOWN_LENGTH)}", line?.let { "  $it" })
+            }
+        }
+    }
 }
 
 private const val BRIDGE = "com.toasttab.entangler.bridge.ktlint.KtlintBridge"
 private const val LOADER_LIMIT = 2
 private const val EDITOR_CONFIG = ".editorconfig"
+private const val SHOWN_LENGTH = 240

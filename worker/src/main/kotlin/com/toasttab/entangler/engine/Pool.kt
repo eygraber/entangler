@@ -18,9 +18,18 @@ internal const val SPECULATIVE = 2
  * A lane names something only one job may use at a time, such as a kept compiler session. A job without a lane has a lane to
  * itself. Every waiting job is held here, so [executor] only receives a job when a thread is free for it.
  */
-internal class Pool(private val threads: Int, private val executor: ExecutorService, private val onError: (String, Throwable) -> Unit) {
+internal class Pool(
+    private val threads: Int,
+    private val executor: ExecutorService,
+    private val onError: (String, Throwable) -> Unit
+) {
     /** A submitted job. Its priority only ever becomes more urgent. */
-    class Job(var priority: Int, val order: Long, val lane: String?, val body: () -> Unit)
+    class Job(
+        var priority: Int,
+        val order: Long,
+        val lane: String?,
+        val body: () -> Unit
+    )
 
     constructor(name: String, threads: Int, onError: (String, Throwable) -> Unit) :
         this(threads, Executors.newFixedThreadPool(threads, Thread.ofPlatform().name("$name-", 1).daemon(true).factory()), onError)

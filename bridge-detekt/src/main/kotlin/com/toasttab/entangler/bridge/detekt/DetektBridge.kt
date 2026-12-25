@@ -62,7 +62,9 @@ import kotlin.concurrent.withLock
  * A request with `command` set to `trim` closes the setups of one kind (`full`) unused for `idleMillis`, then the least recently
  * used beyond `keep`. With `count` it reports how many setups of that kind are alive.
  */
-class DetektBridge : Function<Map<String, Any?>, Map<String, Any?>>, AutoCloseable {
+class DetektBridge :
+    Function<Map<String, Any?>, Map<String, Any?>>,
+    AutoCloseable {
     private val lightSlots = Places(System::nanoTime, ::dispose)
     private val fullSlots = Places(System::nanoTime, ::dispose)
     private val pluginLoaders = ConcurrentHashMap<String, PluginLoader>()
@@ -117,7 +119,10 @@ class DetektBridge : Function<Map<String, Any?>, Map<String, Any?>>, AutoCloseab
     /** Adds the compiler errors in [target] to [errors], then runs the rules with type resolution. */
     private fun typed(setup: Setup, target: KtFile, errors: MutableList<List<String>>): List<Issue> =
         analyze(target) {
-            target.collectDiagnostics(KaDiagnosticCheckerFilter.ONLY_COMMON_CHECKERS).filter { it.severity == KaSeverity.ERROR && it.factoryName !in ONE_FILE_ERRORS }.forEach { diagnostic ->
+            target.collectDiagnostics(KaDiagnosticCheckerFilter.ONLY_COMMON_CHECKERS).filter {
+                it.severity == KaSeverity.ERROR &&
+                    it.factoryName !in ONE_FILE_ERRORS
+            }.forEach { diagnostic ->
                 val start = getLineAndColumnRangeInPsiFile(diagnostic.psi.containingFile, diagnostic.psi.textRange).start
                 errors += listOf(start.line.toString(), start.column.toString(), diagnostic.defaultMessage)
             }
@@ -141,7 +146,17 @@ class DetektBridge : Function<Map<String, Any?>, Map<String, Any?>>, AutoCloseab
             return null
         }
         return pluginLoaders.compute(request.text("pluginsName")) { name, loader ->
-            (loader ?: PluginLoader(name, URLClassLoader(jars.map { Path.of(it).toUri().toURL() }.toTypedArray(), javaClass.classLoader))).also { it.users.incrementAndGet() }
+            (
+                loader ?: PluginLoader(
+                    name,
+                    URLClassLoader(
+                        jars.map {
+                            Path.of(it).toUri().toURL()
+                        }.toTypedArray(),
+                        javaClass.classLoader
+                    )
+                )
+                ).also { it.users.incrementAndGet() }
         }
     }
 
@@ -180,12 +195,17 @@ class DetektBridge : Function<Map<String, Any?>, Map<String, Any?>>, AutoCloseab
 }
 
 /** Rule jars loaded once and shared by every setup that names the same contents. [users] changes only inside the map's `compute` for [name]. */
-private class PluginLoader(val name: String, val loader: URLClassLoader) {
+private class PluginLoader(
+    val name: String,
+    val loader: URLClassLoader
+) {
     val users = AtomicInteger()
 }
 
 /** Where one setup lives. The setup is guarded by this slot. */
-private class Slot(key: String) : Place(key) {
+private class Slot(
+    key: String
+) : Place(key) {
     private val changing = ReentrantLock()
     private var setup: Setup? = null
 
@@ -196,7 +216,10 @@ private class Slot(key: String) : Place(key) {
         changing.withLock { setup.also { setup = null } }
 }
 
-private class Setup(request: Map<String, Any?>, val plugins: PluginLoader?) : AutoCloseable {
+private class Setup(
+    request: Map<String, Any?>,
+    val plugins: PluginLoader?
+) : AutoCloseable {
     val full = request["full"] == true
     private val base = Path.of(request.text("basePath"))
     private val mode = if (full) AnalysisMode.Full else AnalysisMode.Light
@@ -272,7 +295,10 @@ private class Setup(request: Map<String, Any?>, val plugins: PluginLoader?) : Au
 }
 
 /** An in-memory file that reports the path the content belongs at, so path filters, baselines and rules see the real location. */
-private class PathedFile(private val real: Path, text: String) : LightVirtualFile(real.fileName.toString(), KotlinFileType.INSTANCE, text) {
+private class PathedFile(
+    private val real: Path,
+    text: String
+) : LightVirtualFile(real.fileName.toString(), KotlinFileType.INSTANCE, text) {
     override fun getPath(): String =
         real.toString()
 }

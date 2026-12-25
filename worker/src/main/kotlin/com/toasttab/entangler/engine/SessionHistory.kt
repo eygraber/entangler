@@ -7,7 +7,10 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * @param idleMillis how long a session goes unused before it is closed
  */
-internal class SessionHistory(private val idleMillis: Long, private val now: () -> Long) {
+internal class SessionHistory(
+    private val idleMillis: Long,
+    private val now: () -> Long
+) {
     private val used = ConcurrentHashMap<String, Long>()
     private val serving = ConcurrentHashMap<String, String>()
 

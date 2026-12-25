@@ -3,7 +3,9 @@ package com.toasttab.entangler
 import java.nio.file.Path
 
 /** Where the tool keeps its own state. Everything it writes lives under [root]. */
-internal class Home(val root: Path) {
+internal class Home(
+    val root: Path
+) {
     val run: Path = root.resolve("var/run")
     val socket: Path = run.resolve("worker.sock")
     val lock: Path = run.resolve("worker.lock")

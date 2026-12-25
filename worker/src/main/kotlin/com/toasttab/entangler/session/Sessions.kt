@@ -12,10 +12,17 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.locks.ReentrantLock
 
 /** One version of a file and the analyses running or finished for it. */
-internal class Snapshot(val content: String, val hash: String, val analyses: Map<String, CompletableFuture<Analysis>>)
+internal class Snapshot(
+    val content: String,
+    val hash: String,
+    val analyses: Map<String, CompletableFuture<Analysis>>
+)
 
 /** What a session knows about one file it has changed. */
-internal class FileState(val worktree: Worktree, val relPath: String) {
+internal class FileState(
+    val worktree: Worktree,
+    val relPath: String
+) {
     /** The file before the session first changed it. Null content means the file did not exist. */
     var baseline: Snapshot? = null
     var baselineKnown = false
@@ -36,10 +43,15 @@ internal class FileState(val worktree: Worktree, val relPath: String) {
  * @property changed the source files that differ from the checkout's commit or that a commit made here changed, each with the
  * content it had before, or null when it did not exist
  */
-internal class Survey(val tree: TreeState?, val changed: Map<String, String?>)
+internal class Survey(
+    val tree: TreeState?,
+    val changed: Map<String, String?>
+)
 
 /** A checkout the session works in, which is not always the directory it was started in. */
-internal class Checkout(val worktree: Worktree) {
+internal class Checkout(
+    val worktree: Worktree
+) {
     /** The commit the checkout was at when the session last looked. */
     var commit: String? = null
 
@@ -50,7 +62,10 @@ internal class Checkout(val worktree: Worktree) {
     var repoBaseline: CompletableFuture<Analysis?>? = null
 }
 
-internal class Session(val id: String, val harness: String) {
+internal class Session(
+    val id: String,
+    val harness: String
+) {
     /** Held while one of the session's events is handled, so its events are handled one at a time. */
     val turn = ReentrantLock()
     val files = mutableMapOf<Path, FileState>()
@@ -68,8 +83,13 @@ internal class Session(val id: String, val harness: String) {
 }
 
 /** The sessions that sent an event within the idle limit. */
-internal class Sessions(idleLimitMillis: Long, private val ticker: Ticker) {
-    private val sessions = Caffeine.newBuilder().expireAfterAccess(Duration.ofMillis(idleLimitMillis)).ticker(ticker).executor(Runnable::run).build<String, Session>()
+internal class Sessions(
+    idleLimitMillis: Long,
+    private val ticker: Ticker
+) {
+    private val sessions = Caffeine.newBuilder().expireAfterAccess(
+        Duration.ofMillis(idleLimitMillis)
+    ).ticker(ticker).executor(Runnable::run).build<String, Session>()
 
     val size: Int
         get() {

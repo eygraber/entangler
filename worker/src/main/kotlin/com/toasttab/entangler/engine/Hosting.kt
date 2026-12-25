@@ -18,7 +18,10 @@ import kotlin.io.path.writeText
  *
  * @property usedAt the count of requests when this was last asked for
  */
-internal class Hosted(val loader: URLClassLoader, @Volatile var usedAt: Long) : AutoCloseable {
+internal class Hosted(
+    val loader: URLClassLoader,
+    @Volatile var usedAt: Long
+) : AutoCloseable {
     private val parts = ConcurrentHashMap<String, Any>()
 
     /** The object named [name], created inside the loader on first use. */
@@ -41,7 +44,10 @@ internal class Hosted(val loader: URLClassLoader, @Volatile var usedAt: Long) : 
  * Keeps one isolated class loader per analyzer classpath, with the platform loader as parent so analyzers cannot see each other
  * or the worker. A changed jar gets a new loader, and the least recently used loader beyond the limit is closed.
  */
-internal class Loaders(private val limit: Int, private val disk: Disk) {
+internal class Loaders(
+    private val limit: Int,
+    private val disk: Disk
+) {
     private val loaders = ConcurrentHashMap<String, Hosted>()
     private val requests = AtomicLong()
 
@@ -53,7 +59,15 @@ internal class Loaders(private val limit: Int, private val disk: Disk) {
         val request = requests.incrementAndGet()
         val hosted =
             loaders.computeIfAbsent("${disk.stamp(fetched)}#${disk.identity(built)}") {
-                Hosted(URLClassLoader((fetched + built).map { it.toUri().toURL() }.toTypedArray(), ClassLoader.getPlatformClassLoader()), request)
+                Hosted(
+                    URLClassLoader(
+                        (fetched + built).map {
+                            it.toUri().toURL()
+                        }.toTypedArray(),
+                        ClassLoader.getPlatformClassLoader()
+                    ),
+                    request
+                )
             }
         hosted.usedAt = request
         if (loaders.size > limit) {
@@ -94,7 +108,10 @@ internal interface Shadow : AutoCloseable {
     fun mirror(source: Path, relPath: String): Path?
 }
 
-internal class Shadows(private val base: Path, private val disk: Disk) {
+internal class Shadows(
+    private val base: Path,
+    private val disk: Disk
+) {
     private val counter = AtomicLong()
     private val kept = ConcurrentHashMap<String, Kept>()
 
@@ -124,7 +141,10 @@ internal class Shadows(private val base: Path, private val disk: Disk) {
     }
 
     @OptIn(kotlin.io.path.ExperimentalPathApi::class)
-    private class Throwaway(override val root: Path, override val file: Path) : Shadow {
+    private class Throwaway(
+        override val root: Path,
+        override val file: Path
+    ) : Shadow {
         override fun write(relPath: String, text: String): Path =
             root.resolve(relPath).also {
                 it.parent.createDirectories()
@@ -145,7 +165,10 @@ internal class Shadows(private val base: Path, private val disk: Disk) {
         }
     }
 
-    private class Kept(override val root: Path, private val disk: Disk) : Shadow {
+    private class Kept(
+        override val root: Path,
+        private val disk: Disk
+    ) : Shadow {
         private val written = mutableMapOf<String, String>()
         private val directories = mutableSetOf<Path>()
 

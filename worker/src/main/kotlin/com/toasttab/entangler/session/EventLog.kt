@@ -11,7 +11,9 @@ import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 
 /** Append-only record of every hook event and what the worker did with it. This is the trial's data. */
-internal class EventLog(private val directory: Path) {
+internal class EventLog(
+    private val directory: Path
+) {
     val file: Path = directory.resolve("events.jsonl")
     private val appending = ReentrantLock()
 

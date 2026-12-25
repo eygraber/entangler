@@ -13,10 +13,19 @@ import java.util.concurrent.atomic.AtomicInteger
  * disk later on a thread of its own, so no analysis waits for a write. Results that arrive faster than the disk takes them stay in
  * memory only. A store that keeps failing is dropped, leaving the results in memory.
  */
-internal class ResultCache(private val store: ResultStore?, memoryLimit: Int, private val onError: (String, Throwable) -> Unit) : AutoCloseable {
-    private class Change(val key: String, val analysis: Analysis?)
+internal class ResultCache(
+    private val store: ResultStore?,
+    memoryLimit: Int,
+    private val onError: (String, Throwable) -> Unit
+) : AutoCloseable {
+    private class Change(
+        val key: String,
+        val analysis: Analysis?
+    )
 
-    private val memory = Caffeine.newBuilder().maximumSize(memoryLimit.toLong()).executor(Runnable::run).recordStats().buildAsync<String, Analysis>()
+    private val memory = Caffeine.newBuilder().maximumSize(
+        memoryLimit.toLong()
+    ).executor(Runnable::run).recordStats().buildAsync<String, Analysis>()
     private val changes = LinkedBlockingQueue<Change>(QUEUE_LIMIT)
     private val failures = AtomicInteger()
 
@@ -103,7 +112,12 @@ internal class ResultCache(private val store: ResultStore?, memoryLimit: Int, pr
                 if (first != null) {
                     val batch = mutableListOf(first)
                     changes.drainTo(batch, BATCH_LIMIT)
-                    store.write(batch.mapNotNull { change -> change.analysis?.let { change.key to it } }, batch.filter { it.analysis == null }.map { it.key })
+                    store.write(
+                        batch.mapNotNull { change ->
+                            change.analysis?.let { change.key to it }
+                        },
+                        batch.filter { it.analysis == null }.map { it.key }
+                    )
                 }
                 if (System.currentTimeMillis() - purgedAt > PURGE_INTERVAL_MILLIS) {
                     purgedAt = System.currentTimeMillis()
