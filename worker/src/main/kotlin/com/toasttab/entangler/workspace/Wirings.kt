@@ -93,9 +93,14 @@ internal class Wirings(
         return builds.joinToString("") { build -> syncing.submit<String> { run(worktree, build) }.get() }
     }
 
-    /** The worktree's wiring as it would be used now, for reporting. Asks for no sync, whatever it finds. */
+    /** The worktree's wiring for reporting its tasks, tools and artifacts: as last looked at, else as it would be used now. Asks for no sync. */
     fun peek(worktree: Worktree): Wiring =
-        wiring(worktree, builds(worktree.root).mapNotNull { build -> find(worktree, build).let { (exact, newest) -> exact ?: newest } }) { _, _ -> }
+        views[worktree.root]?.wiring
+            ?: wiring(worktree, builds(worktree.root).mapNotNull { build -> find(worktree, build).let { (exact, newest) -> exact ?: newest } }) { _, _ -> }
+
+    /** Whether every build of the worktree has a model synced from build logic like its own. Asks for no sync. */
+    fun exact(worktree: Worktree): Boolean =
+        builds(worktree.root).let { builds -> builds.isNotEmpty() && builds.all { find(worktree, it).first != null } }
 
     /** One line per build of the worktree: the model it would use now and any sync under way or failed. Asks for no sync. */
     fun describe(worktree: Worktree): List<String> =

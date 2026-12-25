@@ -320,7 +320,8 @@ internal class Guidance(
 
     /**
      * The checkouts [event] concerns: the ones its shell command names, or else the one the session runs in. On first sight of a
-     * checkout, what the repository checks say is recorded before the session changes anything, and the analyzers are warmed.
+     * checkout, what the repository checks say is recorded before the session changes anything, and the analyzers are warmed when
+     * the checkout is synced as it is now. Seeing a checkout does not sync it.
      */
     private fun enter(session: Session, event: HookEvent): List<Checkout> {
         val named = event.command?.let(worktrees::named).orEmpty()
@@ -332,7 +333,11 @@ internal class Guidance(
             Checkout(worktree).also {
                 it.commit = readHead(worktree.root)
                 it.repoBaseline = repoChecks.current(worktree, SPECULATIVE, null)
-                warm(worktree)
+                background.execute {
+                    if (wirings.exact(worktree)) {
+                        warm(worktree)
+                    }
+                }
             }
         }
 
