@@ -4,6 +4,9 @@ import com.diffplug.spotless.FormatterStep
 import com.diffplug.spotless.LineEnding
 import com.diffplug.spotless.Lint
 import com.diffplug.spotless.SpotlessCache
+import com.toasttab.entangler.bridge.Bridge
+import com.toasttab.entangler.bridge.Reply
+import com.toasttab.entangler.bridge.Request
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
@@ -11,7 +14,6 @@ import java.io.ObjectInputStream
 import java.io.ObjectStreamClass
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.function.Function
 
 /**
  * Runs the steps of one Spotless format as the build configured them, on the build's own Spotless: each step is the object the
@@ -25,8 +27,8 @@ import java.util.function.Function
  * line, code and detail of what a step reports and cannot correct, placed in `content`) and `failed` (step and reason, for a step
  * that could not work on the content at all). A reply with `unable` alone says why a step could not be read.
  */
-public class SpotlessBridge :
-    Function<Map<String, Any?>, Map<String, Any?>>,
+class SpotlessBridge :
+    Bridge,
     AutoCloseable {
     private class Asked(
         val name: String,
@@ -36,7 +38,7 @@ public class SpotlessBridge :
 
     private val idle = ConcurrentHashMap<String, ConcurrentLinkedQueue<FormatterStep>>()
 
-    override fun apply(request: Map<String, Any?>): Map<String, Any?> {
+    override fun apply(request: Request): Reply {
         val root = request["root"] as String
         val asked = mutableListOf<Asked>()
         try {
@@ -61,7 +63,7 @@ public class SpotlessBridge :
     }
 
     /** What Spotless's own check of a file does: every step in turn, a step that throws leaving the content as it found it. */
-    private fun run(asked: List<Asked>, original: String, file: File, ending: String): Map<String, Any?> {
+    private fun run(asked: List<Asked>, original: String, file: File, ending: String): Reply {
         var content = LineEnding.toUnix(original)
         val saw = mutableListOf<String>()
         val thrown = mutableListOf<Throwable?>()
