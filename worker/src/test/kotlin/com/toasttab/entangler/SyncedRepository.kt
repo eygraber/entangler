@@ -1,5 +1,6 @@
 package com.toasttab.entangler
 
+import com.google.common.truth.Truth.assertThat
 import com.toasttab.entangler.workspace.Repo
 import com.toasttab.entangler.workspace.Toolchain
 import com.toasttab.entangler.workspace.Wirings
@@ -10,7 +11,6 @@ import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.readLines
 import kotlin.io.path.writeText
-import kotlin.test.assertEquals
 
 /** Stands in for Gradle: reports whatever is in `reported` beside it, the Spotless steps under `states` included, and notes that it ran. */
 internal const val GRADLE_STAND_IN =
@@ -117,6 +117,6 @@ internal class SyncedRepository {
         while (models().size < count && System.currentTimeMillis() < deadline) {
             Thread.sleep(50)
         }
-        assertEquals(count, models().size)
+        assertThat(models().size).isEqualTo(count)
     }
 }

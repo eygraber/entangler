@@ -1,5 +1,6 @@
 package com.toasttab.entangler
 
+import com.google.common.truth.Truth.assertThat
 import com.toasttab.entangler.workspace.ModuleClasspath
 import com.toasttab.entangler.workspace.ModuleModels
 import com.toasttab.entangler.workspace.NO_SCRIPT
@@ -7,20 +8,12 @@ import com.toasttab.entangler.workspace.Repo
 import com.toasttab.entangler.workspace.Wiring
 import com.toasttab.entangler.workspace.WiringReader
 import com.toasttab.entangler.workspace.Worktree
+import org.junit.jupiter.api.Test
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
-import kotlin.test.Test
-import kotlin.test.assertContains
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
 
 private const val MODEL =
     """{
@@ -94,17 +87,15 @@ class ModuleModelsTest {
     fun `a module on the classpath is the jars its build made`() {
         val checkout = Checkout()
 
-        assertEquals(
-            listOf(
+        assertThat(checkout.entries())
+            .containsExactly(
                 "lib/build/jar/debug/classes.jar",
                 "lib/build/jar/debug/R.jar",
                 "plain/build/libs/plain.jar",
                 "external/external.jar",
-                "app/build/classes"
-            ),
-            checkout.entries(),
-        )
-        assertEquals(listOf("app/build/classes"), checkout.find().friends.map { checkout.root.relativize(it).toString() })
+                "app/build/classes",
+            ).inOrder()
+        assertThat(checkout.find().friends.map { checkout.root.relativize(it).toString() }).containsExactly("app/build/classes")
     }
 
     @Test
@@ -114,9 +105,9 @@ class ModuleModelsTest {
 
         val entries = checkout.entries()
 
-        assertContains(entries, "lib/build/classes")
-        assertFalse("lib/build/jar/debug/classes.jar" in entries)
-        assertContains(entries, "plain/build/libs/plain.jar")
+        assertThat(entries).contains("lib/build/classes")
+        assertThat(entries).doesNotContain("lib/build/jar/debug/classes.jar")
+        assertThat(entries).contains("plain/build/libs/plain.jar")
     }
 
     @Test
@@ -124,14 +115,14 @@ class ModuleModelsTest {
         val checkout = Checkout()
         Files.delete(checkout.root.resolve("lib/build/jar/debug/classes.jar"))
 
-        assertEquals("lib/build/classes", checkout.entries().first())
+        assertThat(checkout.entries().first()).isEqualTo("lib/build/classes")
     }
 
     @Test
     fun `nothing rebuilt keeps the classpath`() {
         val checkout = Checkout()
 
-        assertSame(checkout.find(), checkout.find())
+        assertThat(checkout.find()).isSameInstanceAs(checkout.find())
     }
 
     @Test
@@ -142,8 +133,8 @@ class ModuleModelsTest {
 
         val after = checkout.find()
 
-        assertEquals(before.entries, after.entries)
-        assertNotEquals(before.identity, after.identity)
+        assertThat(after.entries).isEqualTo(before.entries)
+        assertThat(after.identity).isNotEqualTo(before.identity)
     }
 
     @Test
@@ -152,17 +143,17 @@ class ModuleModelsTest {
         val before = checkout.find()
         checkout.file("app/build/classes/META-INF/app.kotlin_module", COMPILED + 9_000)
 
-        assertNotEquals(before.identity, checkout.find().identity)
+        assertThat(checkout.find().identity).isNotEqualTo(before.identity)
     }
 
     @Test
     fun `a model covers the source directories it names`() {
         val checkout = Checkout()
 
-        assertNotNull(checkout.find("src/debug"))
-        assertNull(checkout.find("src/test"))
-        assertNull(checkout.find("src/testFixtures"))
-        assertNull(checkout.find("elsewhere"))
+        assertThat(checkout.find("src/debug")).isNotNull()
+        assertThat(checkout.find("src/test")).isNull()
+        assertThat(checkout.find("src/testFixtures")).isNull()
+        assertThat(checkout.find("elsewhere")).isNull()
     }
 
     @Test
@@ -175,11 +166,11 @@ class ModuleModelsTest {
 
         val test = checkout.find("src/test")!!
 
-        assertTrue(test.test)
-        assertFalse(checkout.find().test)
-        assertEquals(checkout.root.resolve("app/build/model/debugUnitTest"), test.origin)
-        assertEquals(listOf(checkout.root.resolve("app/build/classes")), test.friends)
-        assertNotNull(checkout.find("src/sharedTest"))
+        assertThat(test.test).isTrue()
+        assertThat(checkout.find().test).isFalse()
+        assertThat(test.origin).isEqualTo(checkout.root.resolve("app/build/model/debugUnitTest"))
+        assertThat(test.friends).containsExactly(checkout.root.resolve("app/build/classes"))
+        assertThat(checkout.find("src/sharedTest")).isNotNull()
     }
 
     @Test
@@ -193,26 +184,27 @@ class ModuleModelsTest {
         checkout.file("app/build/fixtures/META-INF/app_fixtures.kotlin_module", COMPILED)
 
         val fixtures = checkout.find("src/testFixtures")!!
+        val friends = fixtures.friends.map { checkout.root.relativize(it).toString() }
 
-        assertFalse(fixtures.test)
-        assertEquals(listOf("app/build/classes", "app/build/fixtures"), fixtures.friends.map { checkout.root.relativize(it).toString() })
-        assertEquals(fixtures.friends, fixtures.entries.takeLast(2))
+        assertThat(fixtures.test).isFalse()
+        assertThat(friends).containsExactly("app/build/classes", "app/build/fixtures").inOrder()
+        assertThat(fixtures.entries.takeLast(2)).isEqualTo(fixtures.friends)
 
         checkout.file("app/build/fixtures/META-INF/app_fixtures.kotlin_module", COMPILED + 9_000)
-        assertNotEquals(fixtures.identity, checkout.find("src/testFixtures")!!.identity)
+        assertThat(checkout.find("src/testFixtures")!!.identity).isNotEqualTo(fixtures.identity)
     }
 
     @Test
     fun `a model built later is found`() {
         val checkout = Checkout()
-        assertNull(checkout.find("src/androidTest"))
+        assertThat(checkout.find("src/androidTest")).isNull()
 
         checkout.model(
             "debugUnitTest",
             """<testSourceProviders><sourceProvider javaDirectories="src/androidTest/kotlin"/></testSourceProviders><artifact type="ANDROID_TEST"/>"""
         )
 
-        assertNotNull(checkout.find("src/androidTest"))
+        assertThat(checkout.find("src/androidTest")).isNotNull()
     }
 
     @Test
@@ -222,10 +214,10 @@ class ModuleModelsTest {
         Files.delete(checkout.root.resolve("plain/build/classes/META-INF/plain.kotlin_module"))
         Files.delete(checkout.root.resolve("plain/build/classes/META-INF"))
         Files.delete(checkout.root.resolve("plain/build/classes"))
-        assertFalse(checkout.entries().any { it.startsWith("plain/") })
+        assertThat(checkout.entries().filter { it.startsWith("plain/") }).isEmpty()
 
         checkout.file("plain/build/classes/META-INF/plain.kotlin_module", COMPILED + 9_000)
 
-        assertContains(checkout.entries(), "plain/build/classes")
+        assertThat(checkout.entries()).contains("plain/build/classes")
     }
 }
