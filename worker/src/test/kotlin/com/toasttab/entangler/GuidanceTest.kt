@@ -21,12 +21,11 @@ import com.toasttab.entangler.workspace.Worktrees
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
-import java.nio.file.attribute.FileTime
 import java.time.Duration
-import java.time.Instant
 import java.time.InstantSource
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
+import kotlin.io.path.readLines
 import kotlin.io.path.writeText
 
 private const val SOURCE = "app/src/A.kt"
@@ -45,12 +44,18 @@ private const val BROKEN = "class A {\n    val old = name!!\n    broken\n}\n"
 private const val SHELL = ""","tool_name":"Bash","tool_input":{"command":"python3 rewrite.py"}"""
 private const val GRADLE = ""","tool_name":"Bash","tool_input":{"command":"./gradlew detekt"}"""
 private const val SPACED = "app/src/Two Words.kt"
+private val TWENTY = "class A {\n" + "    val a = name!!\n".repeat(20) + "}\n"
+private const val LINTED = """"lint": {"agp": "9.5.1", "models": []}, "tasks": {"lint": ["lint"], """
+
+/** The lines of the findings [said] lists, in its order. */
+private fun lines(said: String): List<Int> =
+    said.lines().filter { "detekt Marked" in it }.map { it.trim().substringBefore(':').toInt() }
 private const val SPACED_EDIT = ""","tool_name":"Edit","tool_input":{"file_path":"$SPACED","old_string":"a","new_string":"b"}"""
 
 /**
  * Stands in for detekt once the checkout's builds are synced: reports every line that asserts a value is not null, and as
  * unformatted every line that ends in a space. Content with `broken` in it does not compile. While it is not [able], it covers
- * a file and cannot run.
+ * a file and cannot run. While it is not [strict], its rules let an assertion be.
  */
 private class Marked(
     private val wirings: Wirings
@@ -60,18 +65,22 @@ private class Marked(
     @Volatile
     var able = true
 
+    @Volatile
+    var strict = true
+
     override fun plan(target: Target): Plan =
         if (wirings.of(target.worktree).models.isEmpty()) {
             Plan.NotApplicable
         } else if (!able) {
             Plan.Skip("classpath", "nothing is built yet")
         } else {
-            Plan.Run("marked", null, null) {
+            val strict = strict
+            Plan.Run("marked $strict", null, null) {
                 Verdict(
                     if ("broken" in target.content) Outcome.DEGRADED else Outcome.OK,
                     target.content.lines().mapIndexedNotNull { index, line ->
                         when {
-                            "!!" in line -> Finding("detekt", "Marked", "asserts a value is not null", index + 1, 1)
+                            "!!" in line && strict -> Finding("detekt", "Marked", "asserts a value is not null", index + 1, 1)
                             line.endsWith(" ") -> Finding("detekt", UNFORMATTED, "ends in a space", index + 1, 1)
                             else -> null
                         }
@@ -226,10 +235,66 @@ class GuidanceTest {
     }
 
     @Test
+    fun `files a shell command commits are taken in so many at a time too`() {
+        sync()
+        hook("SessionStart")
+        repeat(45) { synced.main.resolve("app/src/Many$it.kt").writeText(MARKED) }
+        synced.git("add", ".")
+        synced.git("commit", "--quiet", "-m", "many")
+
+        hook("PostToolUse", SHELL)
+        hook("Stop")
+        val reason = parseObject(hook("Stop"))!!.str("reason")
+
+        assertThat(reason).contains("and 30 more\n")
+    }
+
+    @Test
+    fun `a file edited through a link to its checkout is the file a shell command changes`() {
+        sync()
+        val linked = Files.createSymbolicLink(synced.base.resolve("link"), synced.main).resolve(SOURCE)
+        val edit = ""","tool_name":"Edit","tool_input":{"file_path":"$linked","old_string":"a","new_string":"b"}"""
+        hook("PreToolUse", edit)
+        synced.main.resolve(SOURCE).writeText(AFTER)
+        hook("PostToolUse", edit)
+        synced.main.resolve(SOURCE).writeText(LONGER)
+
+        hook("PostToolUse", SHELL)
+        val reason = parseObject(hook("Stop"))!!.str("reason")!!
+
+        assertThat(reason.lines().filter { "detekt Marked" in it }.map { it.trim().substringBefore(' ') }).containsExactly("3:1", "4:1")
+    }
+
+    @Test
+    fun `nothing is told about a file whose earlier content git cannot read`() {
+        sync()
+        corrupt(synced.main, BEFORE)
+        synced.main.resolve(SOURCE).writeText(AFTER)
+
+        hook("PostToolUse", EDIT)
+
+        assertThat(hook("Stop")).isEqualTo(Replies.NONE)
+    }
+
+    @Test
+    fun `a file too large to read before an edit is compared with what its commit holds`() {
+        sync()
+        synced.main.resolve(SOURCE).writeText(BEFORE + "// filler\n".repeat(120_000))
+        synced.git("commit", "--quiet", "-am", "large")
+
+        hook("PreToolUse", EDIT)
+        synced.main.resolve(SOURCE).writeText(AFTER)
+        hook("PostToolUse", EDIT)
+        val reason = parseObject(hook("Stop"))!!.str("reason")
+
+        assertThat(reason).contains("3:1 detekt Marked")
+        assertThat(reason).doesNotContain("2:1 detekt Marked")
+    }
+
+    @Test
     fun `a file that differed before the session came to its checkout is not the session's`() {
         sync()
         synced.main.resolve(OTHER).writeText(MARKED)
-        Files.setLastModifiedTime(synced.main.resolve(OTHER), FileTime.from(Instant.now() - Duration.ofMinutes(1)))
         hook("SessionStart")
 
         hook("PostToolUse", SHELL)
@@ -249,6 +314,60 @@ class GuidanceTest {
 
         assertThat(reason).contains("$OTHER\n  2:1 detekt Marked")
         assertThat(hook("UserPromptSubmit")).isEqualTo(Replies.NONE)
+    }
+
+    @Test
+    fun `findings a reply has no room for go out with the next`() {
+        sync()
+        synced.main.resolve(SOURCE).writeText(TWENTY)
+        hook("PostToolUse", EDIT)
+        settle()
+
+        val first = said(hook("UserPromptSubmit"))
+        val second = said(hook("UserPromptSubmit"))
+
+        assertThat(lines(first)).containsExactlyElementsIn(2..16).inOrder()
+        assertThat(first).contains("and 5 more\n")
+        assertThat(lines(second)).containsExactlyElementsIn(17..21).inOrder()
+        assertThat(second).doesNotContain("more")
+    }
+
+    @Test
+    fun `a turn's end lists first what it tells for the first time`() {
+        sync()
+        synced.main.resolve(SOURCE).writeText(TWENTY)
+        hook("PostToolUse", EDIT)
+        settle()
+        hook("UserPromptSubmit")
+
+        val reason = parseObject(hook("Stop"))!!.str("reason")!!
+
+        assertThat(lines(reason)).containsExactlyElementsIn((17..21) + (2..11)).inOrder()
+        assertThat(reason).contains("and 5 more\n")
+    }
+
+    @Test
+    fun `a file is checked again at a turn's end when the analyzer's rules have changed and the file has not`() {
+        sync()
+        synced.main.resolve(SOURCE).writeText(AFTER)
+        hook("PostToolUse", EDIT)
+        settle()
+        marked.strict = false
+
+        assertThat(hook("Stop")).isEqualTo(Replies.NONE)
+    }
+
+    @Test
+    fun `an analysis that went into a reply is not noted again at a turn's end that finds nothing changed`() {
+        sync()
+        synced.main.resolve(SOURCE).writeText(AFTER)
+        hook("PostToolUse", EDIT)
+        settle()
+        hook("UserPromptSubmit")
+
+        hook("Stop")
+
+        assertThat(parseObject(events.file.readLines().last())!!.list("analyses")).isEmpty()
     }
 
     @Test
@@ -292,6 +411,20 @@ class GuidanceTest {
     }
 
     @Test
+    fun `findings an answer about gradle tasks has no room for go out with the next`() {
+        sync()
+        branchFromHere()
+        synced.main.resolve(SOURCE).writeText(TWENTY)
+
+        val first = said(hook("PreToolUse", GRADLE))
+        val second = said(hook("PreToolUse", GRADLE))
+
+        assertThat(lines(first)).containsExactlyElementsIn(2..16).inOrder()
+        assertThat(first).contains("and 5 more\n")
+        assertThat(lines(second)).containsExactlyElementsIn(17..21).inOrder()
+    }
+
+    @Test
     fun `gradle tasks that repeat the analyzers are said to be unneeded when the analyzers find nothing`() {
         sync()
         branchFromHere()
@@ -300,6 +433,45 @@ class GuidanceTest {
         val advised = said(hook("PreToolUse", GRADLE))
 
         assertThat(advised).contains("detekt in that command repeats analyzers that had already checked the 1 source file this branch changes")
+    }
+
+    @Test
+    fun `nothing is said about gradle tasks when git cannot read what the branch started from`() {
+        sync()
+        branchFromHere()
+        synced.main.resolve(SOURCE).writeText(AFTER)
+        corrupt(synced.main, BEFORE)
+
+        assertThat(hook("PreToolUse", GRADLE)).isEqualTo(Replies.NONE)
+    }
+
+    @Test
+    fun `nothing is said about gradle tasks when a file the branch changes cannot be read`() {
+        sync()
+        branchFromHere()
+        synced.main.resolve("app/src/C.kt").writeText(CLEAN + "// filler\n".repeat(120_000))
+
+        assertThat(hook("PreToolUse", GRADLE)).isEqualTo(Replies.NONE)
+    }
+
+    @Test
+    fun `nothing is said about gradle tasks when a build script has changed since its build was synced`() {
+        sync()
+        branchFromHere()
+        synced.main.resolve("app/src/C.kt").writeText(CLEAN)
+        synced.main.resolve("app/build.gradle").writeText("// app, changed\n")
+
+        assertThat(hook("PreToolUse", GRADLE)).isEqualTo(Replies.NONE)
+    }
+
+    @Test
+    fun `nothing is said about gradle tasks when the checkout has more new files than are listed`() {
+        sync()
+        branchFromHere()
+        val added = synced.main.resolve("added").createDirectories()
+        repeat(5_001) { added.resolve("$it.txt").writeText("") }
+
+        assertThat(hook("PreToolUse", GRADLE)).isEqualTo(Replies.NONE)
     }
 
     @Test
@@ -319,7 +491,16 @@ class GuidanceTest {
         val started = parseObject(hook("SessionStart"))!!.obj("hookSpecificOutput")!!.str("additionalContext")
 
         assertThat(started).contains("The analyzers behind the Gradle tasks detekt check each source file you change")
+        assertThat(started).doesNotContain("lint")
         assertThat(hook("UserPromptSubmit")).isEqualTo(Replies.NONE)
+    }
+
+    @Test
+    fun `a session in a checkout whose builds run lint is told what lint is not run on here`() {
+        synced.report(synced.main, ROOT_PROJECT, APP_PROJECT.replace(""""tasks": {""", LINTED), emptyMap())
+        sync()
+
+        assertThat(said(hook("SessionStart"))).contains("One exception: lint reads only Kotlin files here")
     }
 
     @Test

@@ -25,6 +25,7 @@ import java.time.Instant
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import kotlin.concurrent.withLock
+import kotlin.io.path.notExists
 
 /**
  * Decides what each hook event starts, waits for and says.
@@ -120,7 +121,7 @@ internal class Guidance(
             log.append(record.entry(event, started, fresh, blocked != null))
             val byAnalyzer = fresh.groupingBy { it.finding.analyzer }.eachCount()
             byAnalyzer.forEach { (analyzer, count) -> stats.record("findings told|$analyzer", count.toLong()) }
-            val notes = listOfNotNull(advice, wording.introduced(fresh).takeIf { fresh.isNotEmpty() })
+            val notes = listOfNotNull(advice, wording.introduced(fresh, record.later).takeIf { fresh.isNotEmpty() })
             return when {
                 blocked != null -> Replies.block(blocked)
                 notes.isEmpty() -> Replies.NONE
@@ -134,7 +135,9 @@ internal class Guidance(
      * been told yet, which is the case in a checkout whose builds were not synced when it started.
      */
     private fun greet(session: Session, concerned: List<Checkout>): String? =
-        concerned.firstOrNull()?.let { wording.standing(wirings.of(it.worktree).tasks.common()) }?.also { session.greeted = true }
+        concerned.firstOrNull()?.let { wirings.of(it.worktree).tasks }
+            ?.let { tasks -> wording.standing(tasks.common(), tasks.covered.values.any { "lint" in it }) }
+            ?.also { session.greeted = true }
 
     /**
      * Analyzes again what was analyzed before a sync changed what the checkout's builds are known to wire: a file that no
@@ -150,24 +153,31 @@ internal class Guidance(
 
     /**
      * Takes each file as it is before the edit as its baseline, and starts analyzing what the edit proposes. The file's state is
-     * left alone until the edit has happened: one that is refused or fails leaves nothing to report.
+     * left alone until the edit has happened: one that is refused or fails leaves nothing to report. A file that is there and
+     * cannot be read gets no baseline here.
      */
     private fun before(session: Session, event: HookEvent) {
         for (file in event.editedFiles()) {
             val state = state(session, file) ?: continue
             val disk = readSource(file)
-            establishBaseline(state, disk)
+            if (disk != null || file.notExists()) {
+                establishBaseline(state, disk)
+            }
             event.proposedContent(disk)?.let { scheduler.submit(Target(state.worktree, state.relPath, it)) }
         }
     }
 
-    /** Starts analyzing a file that was read, and takes in each file that was edited. Returns whether one was. */
+    /**
+     * Starts analyzing a file that was read, and takes in each file that was edited. An edited file with no baseline yet is
+     * compared with what its checkout's commit holds, and left out while git cannot say what that is. Returns whether a file was
+     * taken in.
+     */
     private fun after(session: Session, event: HookEvent): Boolean {
         event.readFile()?.let { file ->
-            val located = worktrees.find(file)
+            val (worktree, relPath) = worktrees.find(file) ?: return@let
             val content = readSource(file)
-            if (located != null && content != null && file !in session.files) {
-                scheduler.submit(Target(located.first, located.second, content))
+            if (content != null && worktree.root.resolve(relPath) !in session.files) {
+                scheduler.submit(Target(worktree, relPath, content))
             }
         }
         var edited = false
@@ -175,7 +185,8 @@ internal class Guidance(
             val state = state(session, file) ?: continue
             val disk = readSource(file) ?: continue
             if (!state.baselineKnown) {
-                establishBaseline(state, readCommitted(state.worktree.root, "HEAD", listOf(state.relPath))[state.relPath])
+                val committed = readCommitted(state.worktree.root, "HEAD", listOf(state.relPath)) ?: continue
+                establishBaseline(state, committed[state.relPath])
             }
             state.edited = true
             wirings.need(state.worktree, state.relPath)
@@ -206,15 +217,18 @@ internal class Guidance(
         val unresolved = byState.flatMap { (state, findings) -> findings.map { told(state, it) } }
         record.unresolved = unresolved.size
         record.resolved = byState.entries.sumOf { (state, findings) -> resolved(state, findings) }
-        return if (unresolved.isEmpty()) null else wording.remaining(unresolved)
+        return if (unresolved.isEmpty()) null else wording.remaining(fresh + (unresolved - fresh.toSet()))
     }
 
-    /** Folds every analysis that finishes by [deadline], a [monotonic] reading, and returns the findings not yet told to the agent. */
+    /**
+     * Folds every analysis that finishes by [deadline], a [monotonic] reading, and returns findings not yet told to the agent, as
+     * many as a reply holds. The rest stay untold and go out with later replies.
+     */
     private fun gather(session: Session, deadline: Duration, record: Record): List<Told> {
         val fresh = mutableListOf<Told>()
         for (state in session.files.values.filter { it.edited }) {
             val current = state.current ?: continue
-            val lines = current.content.lines()
+            val lines by lazy { current.content.lines() }
             for (analyzer in current.analyses.keys - current.folded) {
                 val reading = current.introduced(analyzer, state.baseline, deadline)
                 if (reading == Reading.Pending) {
@@ -225,17 +239,18 @@ internal class Guidance(
                 current.folded += analyzer
                 record.note(state.relPath, analyzer, current.analyses.getValue(analyzer).join())
                 when (reading) {
-                    is Reading.Findings -> reading.list.zip(keys(reading.list, lines)).forEach { (finding, key) ->
-                        if (state.delivered.add(key)) {
-                            fresh += told(state, finding)
-                        }
-                    }
-
+                    is Reading.Findings -> current.untold += reading.list.zip(keys(reading.list, lines)).filter { it.second !in state.delivered }
                     is Reading.Unreliable -> record.withheld += reading.withheld
-
                     Reading.Pending -> Unit
                 }
             }
+            val room = current.untold.subList(0, minOf(current.untold.size, MAX_TOLD - fresh.size))
+            room.forEach { (finding, key) ->
+                state.delivered += key
+                fresh += told(state, finding)
+            }
+            room.clear()
+            record.later += current.untold.size
         }
         return fresh
     }
@@ -308,7 +323,7 @@ internal class Guidance(
     private fun survey(checkout: Checkout): CompletableFuture<Survey?> {
         val since = checkout.commit
         val seen = checkout.seen.toMap()
-        val entered = FileTime.from(checkout.entered - CLOCK_MARGIN)
+        val entered = FileTime.from(checkout.entered)
         return CompletableFuture.supplyAsync({ readSurvey(checkout.worktree.root, since, entered, seen) }, background)
     }
 
@@ -337,10 +352,9 @@ internal class Guidance(
     }
 
     private fun state(session: Session, file: Path): FileState? {
-        session.files[file]?.let { return it }
         val (worktree, relPath) = worktrees.find(file) ?: return null
         checkout(session, worktree)
-        return FileState(worktree, relPath).also { session.files[file] = it }
+        return session.files.getOrPut(worktree.root.resolve(relPath)) { FileState(worktree, relPath) }
     }
 
     private fun establishBaseline(state: FileState, content: String?) {
@@ -351,15 +365,17 @@ internal class Guidance(
     }
 
     /**
-     * Takes [content] as what the file holds now. A baseline that an analyzer could not say anything about is analyzed again with
-     * it: what kept the analyzer from it, such as a module that was not built yet, may have changed since.
+     * Takes [content] as what the file holds now, and plans the analyses of the file again as it was and as it is: what an
+     * analyzer reads besides the file, such as its rules or a module that was not built yet, may have changed since.
      */
     private fun submit(state: FileState, content: String) {
-        if (state.current?.content != content) {
-            state.baseline = state.baseline?.let { if (it.whole()) it else snapshot(state, it.content) }
-            state.current = snapshot(state, content)
-        }
+        state.baseline = state.baseline?.let { again(state, it) }
+        state.current = state.current?.takeIf { it.content == content }?.let { again(state, it) } ?: snapshot(state, content)
     }
+
+    /** [snapshot] when planning its analyses again gives what it has, and otherwise a snapshot of the same content with the new ones. */
+    private fun again(state: FileState, snapshot: Snapshot): Snapshot =
+        snapshot(state, snapshot.content).let { planned -> if (planned.agrees(snapshot)) snapshot else planned }
 
     private fun snapshot(state: FileState, content: String): Snapshot =
         Snapshot(content, wirings.of(state.worktree), scheduler.submit(Target(state.worktree, state.relPath, content)))
@@ -370,6 +386,3 @@ internal class Guidance(
 
 /** How long after an event arrives its reply is still read. The shortest hook timeout a harness is given is five seconds. */
 private val HEARD_WITHIN = Duration.ofSeconds(4)
-
-/** How far a file's modification time may fall behind the clock: a file system may keep it coarsely. */
-private val CLOCK_MARGIN = Duration.ofSeconds(2)

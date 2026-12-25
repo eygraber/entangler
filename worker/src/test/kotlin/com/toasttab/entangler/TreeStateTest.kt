@@ -2,17 +2,23 @@ package com.toasttab.entangler
 
 import com.google.common.truth.Truth.assertThat
 import com.toasttab.entangler.workspace.operationUnderWay
+import com.toasttab.entangler.workspace.output
 import com.toasttab.entangler.workspace.readBranchChanges
 import com.toasttab.entangler.workspace.readCommitsSince
 import com.toasttab.entangler.workspace.readCommitted
 import com.toasttab.entangler.workspace.readHead
+import com.toasttab.entangler.workspace.readSurvey
 import com.toasttab.entangler.workspace.readTreeState
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
+import java.time.Duration
+import java.time.Instant
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteExisting
+import kotlin.io.path.readText
 import kotlin.io.path.writeText
 
 private fun git(root: Path, vararg args: String) {
@@ -60,11 +66,76 @@ class TreeStateTest {
     }
 
     @Test
+    fun `a listing of new files that was cut short says so`() {
+        val root = repository()
+        val added = root.resolve("added").createDirectories()
+        repeat(5_001) { added.resolve("$it.txt").writeText("") }
+
+        val state = readTreeState(root)!!
+
+        assertThat(state.present).hasSize(5_000)
+        assertThat(state.whole).isFalse()
+        assertThat(readTreeState(repository())!!.whole).isTrue()
+    }
+
+    @Test
     fun `reads what several files hold at the commit`() {
         val root = repository()
         root.resolve("src/Kept.kt").writeText("class Changed\n")
         val committed = readCommitted(root, "HEAD", listOf("src/Missing.kt", "src/Kept.kt", "src", "src/Old Name.kt", "src/Also Missing.kt"))
         assertThat(committed).containsExactlyEntriesIn(mapOf("src/Kept.kt" to "class Kept\n", "src/Old Name.kt" to "class Renamed\n"))
+    }
+
+    @Test
+    fun `what files held at a commit is unknown when git cannot say`() {
+        assertThat(readCommitted(Files.createTempDirectory("not-a-repository"), "HEAD", listOf("src/Kept.kt"))).isNull()
+    }
+
+    @Test
+    fun `a file the commit holds and git cannot read is not taken for one it lacks`() {
+        val root = repository()
+        corrupt(root, "class Kept\n")
+
+        assertThat(readCommitted(root, "HEAD", listOf("src/Kept.kt", "src/Missing.kt"))).isNull()
+    }
+
+    @Test
+    fun `files committed here are taken in so many at a time, and the commit is passed once all of them are`() {
+        val root = repository()
+        val start = readHead(root)!!
+        val entered = FileTime.from(Instant.now())
+        repeat(45) { root.resolve("src/Many$it.kt").writeText("class Many$it\n") }
+        git(root, "add", ".")
+        git(root, "commit", "--quiet", "-m", "many")
+
+        val first = readSurvey(root, start, entered, emptyMap())!!
+        val second = readSurvey(root, first.commit, entered, first.modified)!!
+
+        assertThat(first.changed).hasSize(40)
+        assertThat(first.commit).isEqualTo(start)
+        assertThat(second.changed).hasSize(5)
+        assertThat(second.changed.keys).containsNoneIn(first.changed.keys)
+        assertThat(second.commit).isEqualTo(readHead(root))
+    }
+
+    @Test
+    fun `a command that does not end in time is ended along with what it started`() {
+        val pid = Files.createTempDirectory("started").resolve("pid")
+
+        val printed = output(listOf("sh", "-c", "sleep 60 & echo ${'$'}! > '$pid'; wait"), emptyMap(), null, Duration.ofMillis(500))
+
+        assertThat(printed).isNull()
+        await { ProcessHandle.of(pid.readText().trim().toLong()).map { !it.isAlive }.orElse(true) }
+    }
+
+    @Test
+    fun `a command whose output stays open after it ends is not waited for past the limit`() {
+        val started = Instant.now()
+
+        val printed = output(listOf("sh", "-c", "(sleep 5 &); echo printed"), emptyMap(), null, Duration.ofMillis(500))
+
+        assertThat(printed).isNull()
+        assertThat(Duration.between(started, Instant.now())).isLessThan(Duration.ofSeconds(4))
     }
 
     @Test

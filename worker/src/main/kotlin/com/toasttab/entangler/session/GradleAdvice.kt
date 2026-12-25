@@ -96,21 +96,24 @@ internal class GradleAdvice(
         if (findings.isEmpty()) {
             return Advice(wording.notNeeded(review.answered, review.files), emptyList(), record)
         }
-        val untold = findings.filter { session.reviewed.add("${it.relPath}|${it.finding}") }
-        return Advice(wording.found(review.answered, untold).takeIf { untold.isNotEmpty() }, untold, record)
+        val untold = findings.distinct().filterNot { "${it.relPath}|${it.finding}" in session.reviewed }
+        val shown = untold.take(MAX_TOLD)
+        session.reviewed += shown.map { "${it.relPath}|${it.finding}" }
+        return Advice(wording.found(review.answered, shown, untold.size - shown.size).takeIf { shown.isNotEmpty() }, shown, record)
     }
 
     /**
      * Runs the analyzers behind [covered], Gradle tasks with the analyzers each runs, on the source files the branch changes. A
      * task is left out of the answer when the branch changes something it reads and its analyzers do not, when the branch changes
-     * more files than its analyzers are asked to take at once, or when one of them could not check a file.
+     * more files than its analyzers are asked to take at once, or when one of them could not check a file. Nothing is answered
+     * when not every changed file is known, a source file cannot be read, or one's build is not synced as the checkout is now.
      */
     private fun review(worktree: Worktree, table: TaskTable, covered: Map<String, Set<String>>): Review {
         val root = worktree.root
         if (operationUnderWay(root)) {
             return unchecked("a merge or rebase is unfinished", 0)
         }
-        val tree = readTreeState(root) ?: return unchecked("git could not report on the checkout", 0)
+        val tree = readTreeState(root)?.takeIf { it.whole } ?: return unchecked("git could not report on the checkout", 0)
         val changes = readBranchChanges(root, tree) ?: return unchecked("the branch has no base to compare with", 0)
         val sources = changes.files.filter { isSource(it) && worktrees.find(root.resolve(it)) != null }
         val unable =
@@ -129,14 +132,17 @@ internal class GradleAdvice(
         }
         val asked = able.values.flatten().distinct()
         val started = asked + SPOTLESS + listOfNotNull("detekt-tr".takeIf { "lint" in asked })
-        val before = readCommitted(root, changes.base, sources)
+        val before =
+            readCommitted(root, changes.base, sources) ?: return unchecked("git could not read the commit the branch started from", sources.size)
         val wiring = wirings.of(worktree)
+        if (sources.any { wiring.outdated(it, worktree.moduleOf(it)).isNotEmpty() }) {
+            return unchecked("a build is not synced as the checkout is now", sources.size)
+        }
         val runs =
-            sources.mapNotNull { relPath ->
-                readSource(root.resolve(relPath))?.let { content ->
-                    val then = before[relPath]?.let { Snapshot(it, wiring, scheduler.submit(Target(worktree, relPath, it), started)) }
-                    Triple(relPath, Snapshot(content, wiring, scheduler.submit(Target(worktree, relPath, content), started)), then)
-                }
+            sources.map { relPath ->
+                val content = readSource(root.resolve(relPath)) ?: return unchecked("$relPath could not be read", sources.size)
+                val then = before[relPath]?.let { Snapshot(it, wiring, scheduler.submit(Target(worktree, relPath, it), started)) }
+                Triple(relPath, Snapshot(content, wiring, scheduler.submit(Target(worktree, relPath, content), started)), then)
             }
         val deadline = monotonic() + settings.taskWait
         val failed = mutableMapOf<String, String>()

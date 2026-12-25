@@ -111,6 +111,10 @@ internal class DetektWiring(
 
     fun task(relPath: String, typed: Boolean): DetektTask? =
         (if (typed) this.typed else plain).firstOrNull { it.covers(relPath) }
+
+    /** Whether the tasks of a kind are all set up alike, so that the one a file is checked as stands for any that covers it. */
+    fun alike(typed: Boolean): Boolean =
+        (if (typed) this.typed else plain).let { tasks -> tasks.all { it.configuredLike(tasks.first()) } }
 }
 
 /**
@@ -415,7 +419,9 @@ internal class WiringReader {
 
 /**
  * The Gradle tasks that do nothing but repeat analyzers, across a worktree's projects. A name that is such a task in one project
- * and an umbrella in another is left out.
+ * and an umbrella in another is left out. So is a project's task that an analyzer here cannot stand in for: detekt of a kind
+ * whose tasks the project sets up differently from one another, and detekt with type resolution in a project without lint,
+ * whose model is where a classpath comes from.
  *
  * @property covered each task's name with the analyzers it runs
  * @param states the Spotless steps the projects name
@@ -427,13 +433,19 @@ internal class TaskTable(
     val covered: Map<String, Set<String>>
     private val counts = mutableMapOf<String, Int>()
     private val reads: Map<String, List<Tree>>
+    private val formatted: Collection<Tree>
 
     init {
         val umbrellas = projects.flatMapTo(mutableSetOf()) { it.umbrellas }
         val analyzers = mutableMapOf<String, MutableSet<String>>()
         for (project in projects) {
+            val unable =
+                setOfNotNull(
+                    "detekt".takeIf { project.detekt?.alike(typed = false) == false },
+                    "detekt-tr".takeIf { project.detekt?.alike(typed = true) == false || project.lint == null },
+                )
             for ((name, runs) in project.tasks) {
-                if (name !in umbrellas) {
+                if (name !in umbrellas && runs.none(unable::contains)) {
                     counts.merge(name, 1, Int::plus)
                     analyzers.getOrPut(name) { sortedSetOf() } += runs
                 }
@@ -442,7 +454,8 @@ internal class TaskTable(
         covered = analyzers
         val everything = Patterns(emptyList(), emptyList())
         val files = mutableMapOf<String, MutableSet<String>>()
-        val formats = mutableMapOf<Pair<String, Patterns>, Tree>()
+        val unread = mutableMapOf<Pair<String, Patterns>, Tree>()
+        val read = mutableMapOf<Pair<String, Patterns>, Tree>()
         val bufSettings = Patterns(BUF_SETTINGS.map { "**/$it" }, emptyList())
         val settings = mutableListOf<Tree>()
         for (project in projects) {
@@ -456,8 +469,8 @@ internal class TaskTable(
                 files.getOrPut("lint") { sortedSetOf() } +=
                     listOfNotNull(it.config, it.baseline) + it.checks.mapNotNull(::sourceOf)
             }
-            for (unread in project.spotless?.formats.orEmpty().filter { it.unable != null }.flatMap { it.targets }) {
-                formats.putIfAbsent(unread.path to unread.patterns, unread)
+            for (format in project.spotless?.formats.orEmpty()) {
+                format.targets.forEach { (if (format.unable != null) unread else read).putIfAbsent(it.path to it.patterns, it) }
             }
             project.buf?.let { buf ->
                 settings += Tree(buf.dir, bufSettings)
@@ -469,11 +482,12 @@ internal class TaskTable(
             files.mapValues { (analyzer, paths) ->
                 paths.map { Tree(it, everything) } +
                     when (analyzer) {
-                        SPOTLESS -> formats.values
+                        SPOTLESS -> unread.values
                         BUF -> settings
                         else -> emptyList()
                     }
             }
+        formatted = read.values
     }
 
     /** Up to four of each analyzer's task names, those found in the most projects, for telling an agent which tasks repeat the analyzers. */
@@ -488,13 +502,17 @@ internal class TaskTable(
 
     /**
      * The first of [files] that a task running [analyzers] reads and no analyzer here does: rule configuration, a baseline, the
-     * source of a rule jar, a formatter step's settings file, what a format of the formatter that could not be read covers,
-     * buf's settings, and for lint the Java, resource and build files it also checks.
+     * source of a rule jar, a formatter step's settings file, what a format of the formatter that could not be read covers, a
+     * file of a kind no look takes in that a format covers, buf's settings, and for lint the Java, resource and build files it
+     * also checks.
      */
     fun alsoReads(analyzers: Set<String>, files: List<String>): String? {
         val trees = analyzers.flatMap { reads[it].orEmpty() }
         val suffixes = if ("lint" in analyzers) LINT_ALSO_READS else emptyList()
-        return files.firstOrNull { file -> suffixes.any(file::endsWith) || trees.any { it.covers(file) } }
+        val others = if (SPOTLESS in analyzers) formatted else emptyList()
+        return files.firstOrNull { file ->
+            suffixes.any(file::endsWith) || trees.any { it.covers(file) } || (!isSource(file) && others.any { it.covers(file) })
+        }
     }
 
     /** The project directory a jar under a `build` directory is built from, or null for a coordinate. */

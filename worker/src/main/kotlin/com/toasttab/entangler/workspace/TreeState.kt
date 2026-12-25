@@ -1,5 +1,6 @@
 package com.toasttab.entangler.workspace
 
+import com.toasttab.entangler.monotonic
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -16,10 +17,12 @@ import kotlin.io.path.readText
  *
  * @property commit the commit the worktree is at, or null when git names none
  * @property present the differing files that exist, relative to the worktree
+ * @property whole whether [present] holds every such file: of the files in new directories it holds so many at most
  */
 internal class TreeState(
     val commit: String?,
-    val present: List<String>
+    val present: List<String>,
+    val whole: Boolean
 )
 
 /** A commit made in a worktree and the files it changed that it did not delete. */
@@ -42,10 +45,11 @@ internal class BranchChanges(
 /**
  * What a look at a checkout found that a shell command may have changed.
  *
- * @property commit the commit the checkout is at, or null when git names none
- * @property changed the source files a commit made here changed, or that differ from the checkout's commit and were modified
- * since they were last taken in, each with the content it had before, or null when it did not exist
- * @property modified when each of the differing files in [changed] was last modified
+ * @property commit the commit the checkout is at once every file committed here was taken in, and until then the commit the
+ * look started from
+ * @property changed the source files a commit made here changed, or that differ from the checkout's commit, and that were
+ * modified since they were last taken in, each with the content it had before, or null when it did not exist
+ * @property modified when each file in [changed] was last modified
  */
 internal class Survey(
     val commit: String?,
@@ -89,11 +93,14 @@ internal fun readTreeState(root: Path): TreeState? {
             present += path
         }
     }
-    if (directories.isNotEmpty()) {
-        val inside = git(root, listOf("ls-files", "--others", "--exclude-standard", "-z", "--") + directories) ?: return null
-        present += inside.split(NUL).filter(String::isNotEmpty).take(UNTRACKED_LIMIT)
-    }
-    return TreeState(commit, present)
+    val inside =
+        if (directories.isEmpty()) {
+            emptyList()
+        } else {
+            (git(root, listOf("ls-files", "--others", "--exclude-standard", "-z", "--") + directories) ?: return null).split(NUL)
+                .filter(String::isNotEmpty)
+        }
+    return TreeState(commit, present + inside.take(UNTRACKED_LIMIT), inside.size <= UNTRACKED_LIMIT)
 }
 
 /**
@@ -122,8 +129,8 @@ internal fun operationUnderWay(root: Path): Boolean =
 
 /**
  * What a shell command may have changed in the checkout at [root]: the source files changed by commits made here since it was
- * at [since], and the ones that differ from its commit and were modified after [entered], or after the time [seen] gives for
- * them. A look takes in so many files at a time and leaves the rest to the next.
+ * at [since], and the ones that differ from its commit and were modified after [entered]. A file [seen] has a time for counts
+ * only when it was modified after that. A look takes in so many files at a time and leaves the rest to the next.
  *
  * @return null when git cannot report on the checkout, or a merge or rebase is unfinished in it
  */
@@ -133,22 +140,26 @@ internal fun readSurvey(root: Path, since: String?, entered: FileTime, seen: Map
             return null
         }
         val tree = readTreeState(root) ?: return null
+        val commits = if (since != null && tree.commit != null && tree.commit != since) readCommitsSince(root, since) else emptyList()
         val changed = linkedMapOf<String, String?>()
-        if (since != null && tree.commit != null && tree.commit != since) {
-            for (commit in readCommitsSince(root, since)) {
-                val sources = commit.files.filter { isSource(it) && it !in changed }.take(MAX_DISCOVERED - changed.size)
-                val before = readCommitted(root, "${commit.id}^", sources)
-                sources.forEach { changed[it] = before[it] }
+        val modified = mutableMapOf<String, FileTime>()
+        var whole = true
+        for ((files, revision, floor) in commits.map { Triple(it.files, "${it.id}^", null) } + Triple(tree.present, "HEAD", entered)) {
+            val fresh =
+                files.filter { isSource(it) && it !in changed }.mapNotNull { relPath ->
+                    val written = runCatching { Files.getLastModifiedTime(root.resolve(relPath)) }.getOrNull()
+                    val after = seen[relPath] ?: floor
+                    written?.takeIf { after == null || it > after }?.let { relPath to it }
+                }
+            val taken = fresh.take(MAX_DISCOVERED - changed.size)
+            val before = readCommitted(root, revision, taken.map { it.first }) ?: return null
+            taken.forEach { (relPath, written) ->
+                changed[relPath] = before[relPath]
+                modified[relPath] = written
             }
+            whole = whole && (floor != null || taken.size == fresh.size)
         }
-        val modified =
-            tree.present.asSequence().filter { isSource(it) && it !in changed }.mapNotNull { relPath ->
-                val written = runCatching { Files.getLastModifiedTime(root.resolve(relPath)) }.getOrNull()
-                written?.takeIf { it > (seen[relPath] ?: entered) }?.let { relPath to it }
-            }.take(MAX_DISCOVERED - changed.size).toMap()
-        val committed = readCommitted(root, "HEAD", modified.keys.toList())
-        modified.keys.forEach { changed[it] = committed[it] }
-        Survey(tree.commit, changed, modified)
+        Survey(tree.commit.takeIf { whole } ?: since, changed, modified)
     }.getOrNull()
 
 /** The commit the worktree at [root] is at, or null when git names none. */
@@ -185,13 +196,22 @@ internal fun readBranchChanges(root: Path, tree: TreeState): BranchChanges? {
     return BranchChanges(base, (committed.split(NUL).filter(String::isNotEmpty) + tree.present).distinct())
 }
 
-/** The content each of [paths] has at [revision], from one git process. Paths that revision does not have are left out. */
-internal fun readCommitted(root: Path, revision: String, paths: List<String>): Map<String, String> {
+/**
+ * The content each of [paths] has at [revision], from one git process. Paths that revision does not have are left out. Git
+ * answers for a file it cannot read as for one the revision does not have, so the files it gave nothing for are looked up in
+ * the revision's tree.
+ *
+ * @return null when git cannot say, or cannot read a file the revision has
+ */
+internal fun readCommitted(root: Path, revision: String, paths: List<String>): Map<String, String>? {
     if (paths.isEmpty()) {
         return emptyMap()
     }
     val requests = paths.joinToString("") { "$revision:$it\n" }.toByteArray()
-    return run(root, listOf("cat-file", "--batch"), emptyMap(), requests)?.let { committed(it, paths) }.orEmpty()
+    val contents = run(root, listOf("cat-file", "--batch"), emptyMap(), requests)?.let { committed(it, paths) } ?: return null
+    val unread = paths - contents.keys
+    val listed = if (unread.isEmpty()) null else git(root, listOf("--literal-pathspecs", "ls-tree", "-z", revision, "--") + unread)
+    return contents.takeIf { listed.orEmpty().split(NUL).none { " blob " in it.substringBefore('\t') && it.substringAfter('\t') in unread } }
 }
 
 /** Reads `git cat-file --batch` output: per request either `<name> missing` or `<id> <type> <bytes>` followed by the content. */
@@ -224,29 +244,37 @@ internal fun git(root: Path, arguments: List<String>, environment: Map<String, S
  * runs.
  */
 private fun run(root: Path, arguments: List<String>, environment: Map<String, String>, input: ByteArray?): ByteArray? =
+    output(listOf("git", "-C", root.toString(), "--no-optional-locks") + arguments, environment, input, GIT_LIMIT)
+
+/**
+ * What [command] prints when given [input], with [environment] added to the worker's. Null when it fails, or when it has not
+ * ended and closed its output within [limit]: it is then ended along with the processes it started.
+ */
+internal fun output(command: List<String>, environment: Map<String, String>, input: ByteArray?, limit: Duration): ByteArray? =
     runCatching {
-        val builder = ProcessBuilder(
-            listOf("git", "-C", root.toString(), "--no-optional-locks") + arguments
-        ).redirectError(ProcessBuilder.Redirect.DISCARD)
+        val builder = ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD)
         if (input == null) {
             builder.redirectInput(ProcessBuilder.Redirect.from(NOTHING))
         }
         builder.environment() += environment
+        val deadline = monotonic() + limit
         val process = builder.start()
-        if (input != null) {
-            PIPES.execute {
-                try {
-                    process.outputStream.use { it.write(input) }
-                } catch (_: IOException) {
+        try {
+            if (input != null) {
+                PIPES.execute {
+                    try {
+                        process.outputStream.use { it.write(input) }
+                    } catch (_: IOException) {
+                    }
                 }
             }
-        }
-        val output = CompletableFuture.supplyAsync({ process.inputStream.readAllBytes() }, PIPES)
-        if (process.waitFor(GIT_LIMIT.toSeconds(), TimeUnit.SECONDS)) {
-            output.get().takeIf { process.exitValue() == 0 }
-        } else {
-            process.destroyForcibly()
-            null
+            val printed = CompletableFuture.supplyAsync({ process.inputStream.readAllBytes() }, PIPES).get(limit.toNanos(), TimeUnit.NANOSECONDS)
+            printed.takeIf { process.waitFor((deadline - monotonic()).toNanos(), TimeUnit.NANOSECONDS) && process.exitValue() == 0 }
+        } finally {
+            if (process.isAlive) {
+                process.descendants().forEach(ProcessHandle::destroyForcibly)
+                process.destroyForcibly()
+            }
         }
     }.getOrNull()
 

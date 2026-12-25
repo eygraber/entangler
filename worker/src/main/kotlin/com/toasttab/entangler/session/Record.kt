@@ -19,6 +19,7 @@ import java.time.Instant
  * @property late the analyzers that had not finished when the reply was due
  * @property pending how many analyses those were
  * @property withheld how many findings went unsaid because their analyzer could not be believed
+ * @property later how many findings the reply had no room for, which go out with later ones
  * @property unresolved at a turn's end, how many findings the session introduced are still there, or -1 at any other event
  * @property resolved at a turn's end, how many findings the agent was told about are gone
  * @property tasks what was made of the Gradle tasks a shell command asked for
@@ -28,6 +29,7 @@ internal class Record {
     val late = sortedSetOf<String>()
     var pending = 0
     var withheld = 0
+    var later = 0
     var unresolved = -1
     var resolved = -1
     var tasks: JsonObject? = null
@@ -66,6 +68,7 @@ internal class Record {
             put("micros", (monotonic() - started).toMicros())
             put("pending", pending)
             put("withheld", withheld)
+            put("later", later)
             put("blocked", blocked)
             if (unresolved >= 0) {
                 put("unresolved", unresolved)

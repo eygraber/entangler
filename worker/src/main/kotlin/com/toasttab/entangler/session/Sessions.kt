@@ -45,9 +45,18 @@ internal class Snapshot(
     /** The analyzers whose analysis of this snapshot has gone into a reply. */
     val folded = mutableSetOf<String>()
 
-    /** Whether every analysis of this snapshot has finished and can be compared with. */
-    fun whole(): Boolean =
-        analyses.values.all { it.getNow(null)?.outcome == Outcome.OK }
+    /** The findings those analyses say the session introduced that no reply has had room for yet, each with its key. */
+    val untold = mutableListOf<Pair<Finding, String>>()
+
+    /** Whether each analysis of this snapshot is the one [other] has, or has finished with what that one finished with. */
+    fun agrees(other: Snapshot): Boolean =
+        analyses.keys == other.analyses.keys &&
+            analyses.all { (analyzer, mine) ->
+                val theirs = other.analyses.getValue(analyzer)
+                val now = mine.getNow(null)
+                val then = theirs.getNow(null)
+                mine === theirs || (now != null && then != null && now.outcome == then.outcome && now.findings == then.findings)
+            }
 
     /**
      * What [analyzer] says about this snapshot by [deadline], a [monotonic] reading. It is not believed when its analysis did not
@@ -117,6 +126,8 @@ internal class Checkout(
 internal class Session {
     /** Held while one of the session's events is handled, so its events are handled one at a time. */
     val turn = ReentrantLock()
+
+    /** The files the session has changed, by real path: a file reached through a link is the same file. */
     val files = mutableMapOf<Path, FileState>()
 
     /** When the session last sent an event. */
