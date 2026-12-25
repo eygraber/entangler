@@ -120,11 +120,15 @@ internal class Shadows(
     private val kept = ConcurrentHashMap<String, Kept>()
 
     /** A tree for one use, deleted when closed. */
-    fun create(target: Target): Shadow {
+    fun create(target: Target): Shadow =
+        create(target.relPath, target.content)
+
+    /** A tree for one use that holds [content] at [relPath], deleted when closed. */
+    fun create(relPath: String, content: String): Shadow {
         val root = base.resolve("shadow/${ProcessHandle.current().pid()}-${counter.incrementAndGet()}")
-        val file = root.resolve(target.relPath)
+        val file = root.resolve(relPath)
         file.parent.createDirectories()
-        file.writeText(target.content)
+        file.writeText(content)
         return Throwaway(root, file)
     }
 

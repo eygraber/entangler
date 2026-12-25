@@ -77,7 +77,7 @@ internal class SpotlessAnalyzer(
     fun format(target: Target): Formatting {
         val setup =
             when (val prepared = prepare(target)) {
-                is Unable -> return Formatting.Unable((prepared.plan as? Plan.Skip)?.reason ?: "Spotless does not cover this file")
+                is Unable -> return (prepared.plan as? Plan.Skip)?.let { Formatting.Unable(it.reason) } ?: Formatting.NotCovered
                 is Setup -> prepared
             }
         var content = target.content
@@ -143,7 +143,15 @@ internal class SpotlessAnalyzer(
         return Step(name, id, state, local.mapValues { it.value.toString() })
     }
 
-    private fun run(setup: Setup, format: Format, target: Target, content: String): Result {
+    /** A format with a step that reads the file it is handed gets a copy that holds [content] for that step to read. */
+    private fun run(setup: Setup, format: Format, target: Target, content: String): Result =
+        if (format.steps.any { it.name in READ_THE_FILE }) {
+            host.shadows.create(target.relPath, content).use { run(setup, format, target, content, it.file) }
+        } else {
+            run(setup, format, target, content, null)
+        }
+
+    private fun run(setup: Setup, format: Format, target: Target, content: String, copy: Path?): Result {
         val hosted = loaders.get(setup.loaded, emptyList(), setup.rules)
         val bridge = hosted.part<Bridge>("bridge", BRIDGE)
         val request =
@@ -152,7 +160,16 @@ internal class SpotlessAnalyzer(
                 "path" to target.real.toString(),
                 "root" to target.worktree.root.toString(),
                 "ending" to format.ending,
-                "steps" to format.steps.map { mapOf("name" to it.name, "id" to it.id, "bytes" to it.state.bytes, "local" to it.local) },
+                "steps" to
+                    format.steps.map {
+                        mapOf(
+                            "name" to it.name,
+                            "id" to it.id,
+                            "bytes" to it.state.bytes,
+                            "local" to it.local,
+                            "file" to copy?.takeIf { _ -> it.name in READ_THE_FILE }?.toString(),
+                        )
+                    },
             )
         val reply = withContextLoader(hosted.loader) { bridge.apply(request) }
         (reply["unable"] as String?)?.let { return Result(content, emptyList(), "Spotless's ${format.name} format could not be read: $it") }
@@ -169,20 +186,12 @@ internal class SpotlessAnalyzer(
     }
 
     /** Where [formatted] first differs from [content], or null when it does not. [steps] names the steps that rewrote it. */
-    private fun unformatted(content: String, formatted: String, steps: String): Finding? {
-        if (formatted == content) {
-            return null
+    private fun unformatted(content: String, formatted: String, steps: String): Finding? =
+        if (formatted != content && steps.isEmpty()) {
+            Finding(id, UNFORMATTED, "Spotless would change the line endings of this file", 0, 0)
+        } else {
+            rewritten(id, "Spotless's $steps", content, formatted)
         }
-        if (steps.isEmpty()) {
-            return Finding(id, UNFORMATTED, "Spotless would change the line endings of this file", 0, 0)
-        }
-        val before = content.lines()
-        val after = formatted.lines()
-        val first = before.indices.firstOrNull { before[it] != after.getOrNull(it) } ?: before.size
-        val reads = after.getOrNull(first)?.trim()?.take(SHOWN_LENGTH)
-        val change = if (reads == null) "which it would remove" else "which would read: $reads"
-        return Finding(id, UNFORMATTED, "Spotless's $steps would rewrite this file, starting at this line, $change", first + 1, 0)
-    }
 
     private fun endingOf(format: SpotlessFormat): String =
         when (format.ending) {
@@ -208,34 +217,6 @@ internal class SpotlessAnalyzer(
         skip("steps", "the synced model does not hold the Spotless step $state: run bin/entangle sync")
 }
 
-/** What formatting a file came to. */
-internal sealed interface Formatting {
-    class Unable(
-        val reason: String
-    ) : Formatting
-
-    /**
-     * @property content the file as formatting leaves it
-     * @property uncorrected what the formatter reports and cannot correct, placed in [content]
-     */
-    class Done(
-        val content: String,
-        val uncorrected: List<Finding>
-    ) : Formatting {
-        /** Each uncorrected error, followed by the line of [content] it is on. */
-        fun uncorrectedLines(): List<String> {
-            val formatted = content.lines()
-            return uncorrected.flatMap { error ->
-                val line = formatted.getOrNull(error.line - 1)?.trim()?.take(SHOWN_LENGTH)?.takeIf { it.isNotEmpty() }
-                listOfNotNull("${error.rule}: ${error.message.take(SHOWN_LENGTH)}", line?.let { "  $it" })
-            }
-        }
-    }
-}
-
-/** The rule a finding has when the file is not as the formatter would leave it. */
-internal const val UNFORMATTED = "format"
-
 private const val BRIDGE = "com.toasttab.entangler.bridge.spotless.SpotlessBridge"
 private const val BRIDGE_JAR = "bridge-spotless.jar"
 
@@ -244,4 +225,6 @@ private val BESIDE = listOf("kotlin-stdlib-", "slf4j-api-", "slf4j-nop-")
 private const val LOADER_LIMIT = 2
 private const val JAR = ".jar"
 private const val UTF_8 = "UTF-8"
-private const val SHOWN_LENGTH = 240
+
+/** The steps that format the file at the path they are handed, whatever content they are handed with it. */
+private val READ_THE_FILE = setOf("buf")

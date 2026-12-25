@@ -20,8 +20,9 @@ import java.util.concurrent.ConcurrentLinkedQueue
  * build made, written out by the sync and read back here. Calls may overlap.
  *
  * Request keys: `content`, `path` (the file's real path), `root` (the checkout the file is in), `ending` (the line ending the
- * format leaves) and `steps`, in the format's order, each with `name`, `id`, `bytes` (the step as the sync wrote it) and `local`
- * (for each file of the checkout that the step names, relative to the checkout, the file to read in its place).
+ * format leaves) and `steps`, in the format's order, each with `name`, `id`, `bytes` (the step as the sync wrote it), `local`
+ * (for each file of the checkout that the step names, relative to the checkout, the file to read in its place) and, for a step
+ * that reads the file it is handed and not the content, `file` (a file that holds the content, to hand it in place of `path`).
  *
  * Reply keys: `content` (the file as the format leaves it), `changed` (the names of the steps that rewrote it), `lints` (step,
  * line, code and detail of what a step reports and cannot correct, placed in `content`) and `failed` (step and reason, for a step
@@ -33,7 +34,8 @@ class SpotlessBridge :
     private class Asked(
         val name: String,
         val key: String,
-        val step: FormatterStep
+        val step: FormatterStep,
+        val file: File?
     )
 
     private val idle = ConcurrentHashMap<String, ConcurrentLinkedQueue<FormatterStep>>()
@@ -54,7 +56,7 @@ class SpotlessBridge :
                     } catch (failure: LinkageError) {
                         return mapOf("unable" to "${step["name"]}: $failure")
                     }
-                asked += Asked(step["name"] as String, key, thawed)
+                asked += Asked(step["name"] as String, key, thawed, (step["file"] as String?)?.let(::File))
             }
             return run(asked, request["content"] as String, File(request["path"] as String), request["ending"] as String)
         } finally {
@@ -72,7 +74,7 @@ class SpotlessBridge :
             saw += content
             thrown +=
                 try {
-                    val next = one.step.format(content, file)?.let(LineEnding::toUnix)
+                    val next = one.step.format(content, one.file ?: file)?.let(LineEnding::toUnix)
                     if (next != null && next != content) {
                         changed += one.name
                         content = next
@@ -86,8 +88,9 @@ class SpotlessBridge :
         val failed = mutableListOf<List<String>>()
         asked.forEachIndexed { index, one ->
             val first = thrown[index]
-            val failure = if (first == null || saw[index] == content) first else again(one.step, content, file)
-            val told = if (first == null) reported(one.step, content, file) else failure?.let(::lintsOf)
+            val handed = one.file ?: file
+            val failure = if (first == null || saw[index] == content) first else again(one.step, content, handed)
+            val told = if (first == null) reported(one.step, content, handed) else failure?.let(::lintsOf)
             when {
                 told != null -> told.forEach { lints += listOf(one.name, it.lineStart.toString(), it.shortCode, it.detail.replace('\n', ' ')) }
                 failure != null -> failed += listOf(one.name, failure.toString().lineSequence().first())

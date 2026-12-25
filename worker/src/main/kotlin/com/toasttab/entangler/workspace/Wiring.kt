@@ -179,6 +179,48 @@ internal class StepState(
     val fetched: List<String>
 )
 
+/** One directory of the workspace the buf plugin makes of a project: [dir] relative to the checkout, under the [name] it gets there. */
+internal class BufModule(
+    val dir: String,
+    val name: String,
+    val linted: Boolean
+)
+
+/**
+ * buf as a project's build runs it through the buf plugin.
+ *
+ * @property dir the project's directory, relative to the checkout
+ * @property exe the buf executable, as Gradle fetched it
+ * @property config the file that holds buf's configuration, relative to the checkout, or absolute when Gradle fetched it, or null
+ * when the build leaves buf to its defaults
+ * @property configHash names the content [config] had at the sync
+ * @property formats whether the build has buf check how the files are formatted as well
+ * @property workspaceFile whether the project's directory has a workspace file, which the plugin leaves buf to find
+ * @property modules the directories of the workspace that the plugin makes when the project has the protobuf plugin. Empty without it.
+ * @property workspace the `buf.yaml` the plugin writes for that workspace, or null without the protobuf plugin
+ * @property unable why the sync could not read how the build runs buf, or null when it read it
+ */
+internal class BufWiring(
+    val dir: String,
+    val exe: String?,
+    val config: String?,
+    val configHash: String?,
+    val formats: Boolean,
+    val workspaceFile: Boolean,
+    val modules: List<BufModule>,
+    val workspace: String?,
+    val unable: String?,
+) {
+    /** The directory the build lints that holds [relPath], when it is protobuf: a module with the protobuf plugin, else the project's. */
+    fun holder(relPath: String): String? {
+        if (!relPath.endsWith(PROTO)) {
+            return null
+        }
+        val directories = if (workspace == null) listOf(dir) else modules.filter { it.linted }.map { it.dir }
+        return directories.firstOrNull { it.isEmpty() || relPath.startsWith("$it/") }
+    }
+}
+
 /**
  * How one Gradle project wires its static analysis, as the project reported it to a sync.
  *
@@ -201,6 +243,7 @@ internal class ProjectWiring(
     val detekt: DetektWiring?,
     val lint: LintWiring?,
     val spotless: SpotlessWiring?,
+    val buf: BufWiring?,
     val offers: List<List<String>>,
     val classes: List<String>,
     val tasks: Map<String, Set<String>>,
@@ -288,6 +331,7 @@ internal class WiringReader {
             detekt = source.obj("detekt")?.let(::detekt),
             lint = source.obj("lint")?.let(::lint),
             spotless = source.obj("spotless")?.let(::spotless),
+            buf = source.obj("buf")?.let(::buf),
             offers = source.lists("offers"),
             classes = source.strings("classes"),
             tasks = source.obj("tasks")?.entries?.associate { (name, analyzers) ->
@@ -345,6 +389,21 @@ internal class WiringReader {
             },
         )
 
+    private fun buf(source: JsonObject): BufWiring =
+        BufWiring(
+            dir = shared(source.str("dir").orEmpty()),
+            exe = source.str("exe"),
+            config = source.str("config"),
+            configHash = source.str("configHash"),
+            formats = source.bool("format"),
+            workspaceFile = source.bool("workspaceFile"),
+            modules = source.list("modules").filterIsInstance<JsonObject>().map {
+                BufModule(shared(it.str("dir").orEmpty()), shared(it.str("name").orEmpty()), it.bool("linted"))
+            },
+            workspace = source.str("workspace"),
+            unable = source.str("unable"),
+        )
+
     private fun trees(source: JsonObject, key: String): List<Tree> =
         source.list(key).filterIsInstance<JsonObject>().map { Tree(shared(it.str("path").orEmpty()), patterns(it)) }
 
@@ -396,6 +455,8 @@ internal class TaskTable(
         val everything = Patterns(emptyList(), emptyList())
         val files = mutableMapOf<String, MutableSet<String>>()
         val formats = mutableMapOf<Pair<String, Patterns>, Tree>()
+        val bufSettings = Patterns(BUF_SETTINGS.map { "**/$it" }, emptyList())
+        val settings = mutableListOf<Tree>()
         for (project in projects) {
             project.detekt?.let { detekt ->
                 files.getOrPut("detekt") { sortedSetOf() } +=
@@ -410,17 +471,20 @@ internal class TaskTable(
             for (unread in project.spotless?.formats.orEmpty().filter { it.unable != null }.flatMap { it.targets }) {
                 formats.putIfAbsent(unread.path to unread.patterns, unread)
             }
+            project.buf?.let { buf ->
+                settings += Tree(buf.dir, bufSettings)
+                files.getOrPut(BUF) { sortedSetOf() } += listOfNotNull(buf.config?.takeIf { !it.startsWith('/') })
+            }
         }
         files.getOrPut(SPOTLESS) { sortedSetOf() } += states.flatMap { it.local }.mapNotNull(::sourceOf)
         reads =
             files.mapValues { (analyzer, paths) ->
-                paths.map { Tree(it, everything) } + if (analyzer ==
-                    SPOTLESS
-                ) {
-                    formats.values
-                } else {
-                    emptyList()
-                }
+                paths.map { Tree(it, everything) } +
+                    when (analyzer) {
+                        SPOTLESS -> formats.values
+                        BUF -> settings
+                        else -> emptyList()
+                    }
             }
     }
 
@@ -436,8 +500,8 @@ internal class TaskTable(
 
     /**
      * The first of [files] that a task running [analyzers] reads and no analyzer here does: rule configuration, a baseline, the
-     * source of a rule jar, what a format of the formatter that could not be read covers, and for lint the resource and build
-     * files it also checks.
+     * source of a rule jar, what a format of the formatter that could not be read covers, buf's settings, and for lint the
+     * resource and build files it also checks.
      */
     fun alsoReads(analyzers: Set<String>, files: List<String>): String? {
         val trees = analyzers.flatMap { reads[it].orEmpty() }
@@ -477,6 +541,10 @@ internal class Wiring(
         holding(relPath).firstNotNullOfOrNull { project ->
             project.spotless?.let { spotless -> spotless.formats(relPath).takeIf { it.isNotEmpty() }?.let { spotless to it } }
         }
+
+    /** buf as the nearest project that lints [relPath] with it runs it. */
+    fun buf(relPath: String): BufWiring? =
+        holding(relPath).firstNotNullOfOrNull { project -> project.buf?.takeIf { it.holder(relPath) != null } }
 
     /** The Spotless step a format names as [id]. */
     fun state(id: String): StepState? =
@@ -555,7 +623,12 @@ internal class Wiring(
 
 internal const val NO_SCRIPT = "none"
 internal const val SPOTLESS = "spotless"
-private val ANALYZERS = listOf(SPOTLESS, "detekt", "detekt-tr", "lint")
+internal const val BUF = "buf"
+private val ANALYZERS = listOf(SPOTLESS, "detekt", "detekt-tr", "lint", BUF)
+private const val PROTO = ".proto"
+
+/** The files buf reads its settings from, in a module or above the modules of a workspace. */
+internal val BUF_SETTINGS = listOf("buf.yaml", "buf.work.yaml", "buf.lock")
 private const val COMMON_PER_ANALYZER = 4
 
 /** What Android lint checks besides Kotlin and Java sources, which the lint analyzer here does not. */

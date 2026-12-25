@@ -170,10 +170,11 @@ internal class Wirings(
     /**
      * Names the build logic of the build at [build] as the worktree has it: its root build scripts, `gradle.properties`, script
      * plugins, `buildSrc` and the builds it includes, committed or not. Settings scripts and version catalogs are not part of it,
-     * except for the versions a catalog pins for what Spotless loads, since a model holds Spotless's steps as they were made
-     * with those versions. The sync script is, so a model read by another version of it is not taken for current.
+     * except for the versions a catalog pins for what Spotless loads and for the buf executable, since a model holds Spotless's
+     * steps and the executable as they were with those versions. The sync script is, so a model read by another version of it
+     * is not taken for current.
      *
-     * @param follows the catalog keys that pinned what Spotless loaded when the build was last synced
+     * @param follows the catalog keys that pinned those versions when the build was last synced
      */
     private fun logic(root: Path, build: String, included: List<String>, follows: List<Follow>): String {
         val specs = LOGIC.map { if (build.isEmpty()) it else "$build/$it" } + included
@@ -184,7 +185,7 @@ internal class Wirings(
                     it.length > PORCELAIN_PREFIX
                 }.map { it.substring(PORCELAIN_PREFIX) }.sorted().joinToString("\n") { "$it ${disk.identity(listOf(root.resolve(it)))}" }
         val pinned =
-            follows.filter { it.tool == SPOTLESS }.map { "${it.catalog}:${it.key}=${toolchain.versions(root.resolve(it.catalog))[it.key]}" }
+            follows.filter { it.tool in HELD }.map { "${it.catalog}:${it.key}=${toolchain.versions(root.resolve(it.catalog))[it.key]}" }
                 .distinct().sorted().joinToString("\n")
         return sha256("$tracked\n$changed\n${disk.identity(listOf(home.syncScript))}\n$pinned").take(NAME_LENGTH)
     }
@@ -342,7 +343,8 @@ internal class Wirings(
     /**
      * For each tool version the projects name, the catalog key that pins it, when exactly one key that a library of the tool's
      * group refers to has that version. The worktree's catalog then says what the version is after it changes. The same goes for
-     * each jar Gradle fetched for Spotless and its steps, under the name of Spotless: a model is for the versions those keys pin.
+     * each file Gradle fetched for Spotless and its steps, under the name of Spotless, and for the buf executable, under the name
+     * of buf: a model is for the versions those keys pin.
      */
     private fun follows(root: Path, build: String, projects: List<JsonObject>, states: Collection<JsonObject>): List<Follow> {
         val tools =
@@ -360,9 +362,15 @@ internal class Wirings(
                     }
             }.map { (tool, version) -> Triple(tool.key, tool.groups, version) }
         val loaded =
-            (projects.flatMap { it.obj("spotless")?.strings("lib").orEmpty() } + states.flatMap { it.strings("fetched") })
-                .mapNotNullTo(mutableSetOf()) { jar ->
-                    FETCHED.find(jar)?.let { Triple(SPOTLESS, listOf(it.groupValues[1]), it.groupValues[2]) }
+            (
+                (projects.flatMap { it.obj("spotless")?.strings("lib").orEmpty() } + states.flatMap { it.strings("fetched") }).map {
+                    SPOTLESS to
+                        it
+                } +
+                    projects.mapNotNull { it.obj("buf")?.str("exe") }.map { BUF to it }
+                )
+                .mapNotNullTo(mutableSetOf()) { (tool, file) ->
+                    FETCHED.find(file)?.let { Triple(tool, listOf(it.groupValues[1]), it.groupValues[2]) }
                 }
         val catalogs =
             listOf(if (build.isEmpty()) CATALOG else "$build/$CATALOG", CATALOG).distinct().filter { root.resolve(it).exists() }
@@ -387,7 +395,10 @@ private const val CATALOG = "gradle/libs.versions.toml"
 private const val SYNC_LOG = "sync.log"
 private const val STATES = "states"
 
-/** A jar in Gradle's cache of fetched modules: its group and its version. */
+/** The tools whose versions a model holds what was made with, so that another version needs a model of its own. */
+private val HELD = setOf(SPOTLESS, BUF)
+
+/** A file in Gradle's cache of fetched modules: its group and its version. */
 private val FETCHED = Regex("/modules-2/files-2\\.1/([^/]+)/[^/]+/([^/]+)/[0-9a-f]+/[^/]+$")
 private const val ROOT_BUILD = "root"
 private val SETTINGS = listOf("settings.gradle", "settings.gradle.kts")

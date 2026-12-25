@@ -59,10 +59,34 @@ private class Heading(
     }
 }
 
-private fun step(made: FormatterStep, local: Map<String, String> = emptyMap()): Map<String, Any?> {
+/** Answers with what the file it is handed holds, whatever content comes with it. */
+private class Reading : FormatterStep {
+    override fun getName(): String =
+        "reading"
+
+    override fun format(rawUnix: String, file: File): String =
+        file.readText()
+
+    override fun close() {
+    }
+}
+
+/** Puts the path of the file it is handed in front of the content. */
+private class Naming : FormatterStep {
+    override fun getName(): String =
+        "naming"
+
+    override fun format(rawUnix: String, file: File): String =
+        "${file.path}\n$rawUnix"
+
+    override fun close() {
+    }
+}
+
+private fun step(made: FormatterStep, local: Map<String, String> = emptyMap(), file: String? = null): Map<String, Any?> {
     val bytes = ByteArrayOutputStream()
     ObjectOutputStream(bytes).use { it.writeObject(made) }
-    return mapOf("name" to made.name, "id" to made.name, "bytes" to bytes.toByteArray(), "local" to local)
+    return mapOf("name" to made.name, "id" to made.name, "bytes" to bytes.toByteArray(), "local" to local, "file" to file)
 }
 
 private fun ask(content: String, steps: List<Map<String, Any?>>, root: Path = Path.of("/checkout"), ending: String = "\n"): Reply =
@@ -151,5 +175,16 @@ class SpotlessBridgeTest {
 
         assertThat(reply.keys).containsExactly("unable")
         assertThat((reply["unable"] as String)).startsWith("ktlint: ")
+    }
+
+    @Test
+    fun `a step with a file of its own is handed that file, and the steps beside it the file's real path`() {
+        val copy = Files.createTempFile("copy", ".txt")
+        copy.writeText("what the copy holds\n")
+
+        val reply = ask("the content\n", listOf(step(Reading(), file = copy.toString()), step(Naming())))
+
+        assertThat(reply["content"]).isEqualTo("/checkout/src/A.kt\nwhat the copy holds\n")
+        assertThat(reply.list("changed")).containsExactly("reading", "naming").inOrder()
     }
 }
