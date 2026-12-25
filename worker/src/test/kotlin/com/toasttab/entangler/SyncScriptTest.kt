@@ -40,7 +40,8 @@ private const val RULE_SET_POM =
 /**
  * A build whose root project is a Kotlin project that runs detekt and, through Spotless, ktlint with [ruleSet] and two overridden
  * properties. Its only repository is a directory that publishes `com.example:rules:1.0`, which depends on ktlint and the Kotlin
- * standard library.
+ * standard library. It also adds a jar to every configuration named for Spotless, as builds did to hand Spotless a rule set before
+ * Spotless 8.5.0 stopped creating such configurations.
  */
 private fun build(ruleSet: String): Path {
     val root = Files.createTempDirectory("sync-script").toRealPath()
@@ -62,6 +63,10 @@ private fun build(ruleSet: String): Path {
                 target 'src/**/*.kt'
                 ktlint('1.8.0').editorConfigOverride(['max_line_length': 120, 'ktlint_standard_no-wildcard-imports': 'disabled']).customRuleSets(['$ruleSet'])
             }
+        }
+
+        configurations.matching { it.name.startsWith('spotless') }.configureEach {
+            dependencies.add(project.dependencies.create(files('hooked/rules.jar')))
         }
 
         tasks.register('analyze') { dependsOn 'detekt', 'spotlessCheck' }
@@ -115,6 +120,11 @@ class SyncScriptTest {
     @Test
     fun `a published rule set is the jar Gradle fetched, without ktlint or the Kotlin libraries it depends on`() {
         assertEquals(listOf("repo/com/example/rules/1.0/rules-1.0.jar"), synced.ktlint!!.rules)
+    }
+
+    @Test
+    fun `a jar the build adds to configurations named for Spotless is no rule set, because Spotless resolves through none`() {
+        assertFalse(synced.ktlint!!.rules.any { "hooked" in it }, synced.ktlint!!.rules.toString())
     }
 
     @Test
