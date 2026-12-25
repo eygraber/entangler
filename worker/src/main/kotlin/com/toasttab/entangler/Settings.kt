@@ -28,9 +28,6 @@ internal class Settings(
     /** How long a compiler session may go unused before it is closed. */
     val sessionIdleMillis: Long = TimeUnit.MINUTES.toMillis(environment["ENTANGLER_SESSION_IDLE_MINUTES"]?.toLongOrNull() ?: 30)
 
-    /** How long an hour of metrics is kept. */
-    val metricDays: Long = environment["ENTANGLER_METRIC_DAYS"]?.toLongOrNull() ?: 400
-
     private val modes = Fresh<Path, Mode>(FRESH_MILLIS)
 
     /** The mode on disk, or [Mode.ON] when the file is missing or names no mode. */

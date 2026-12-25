@@ -1,8 +1,9 @@
 package com.toasttab.entangler.session
 
-import com.toasttab.entangler.Metrics
+import com.toasttab.entangler.Journal
 import com.toasttab.entangler.Mode
 import com.toasttab.entangler.Settings
+import com.toasttab.entangler.Stats
 import com.toasttab.entangler.engine.Analysis
 import com.toasttab.entangler.engine.Finding
 import com.toasttab.entangler.engine.Outcome
@@ -53,9 +54,9 @@ internal class Guidance(
     private val wirings: Wirings,
     private val scheduler: Scheduler,
     private val sessions: Sessions,
-    private val log: EventLog,
+    private val log: Journal,
     private val settings: Settings,
-    private val metrics: Metrics,
+    private val stats: Stats,
     private val launcher: Path,
 ) {
     private class Record {
@@ -162,14 +163,14 @@ internal class Guidance(
                 "Stop" -> blocked = stop(session, event, record, fresh)
             }
             if (event.name == "PostToolUse" && event.editsFiles && (record.analyses.isNotEmpty() || record.pending > 0)) {
-                metrics.record(if (record.late.isEmpty()) "edit replies|complete" else "edit replies|late|${record.late.joinToString("+")}", 1)
+                stats.record(if (record.late.isEmpty()) "edit replies|complete" else "edit replies|late|${record.late.joinToString("+")}", 1)
             }
             val told = fresh.isNotEmpty() || blocked != null || advice != null
             log.append(entry(event, started, record, fresh, blocked != null))
             if (told) {
                 fresh.groupingBy {
                     it.second.analyzer
-                }.eachCount().forEach { (analyzer, count) -> metrics.record("findings told|$analyzer", count.toLong()) }
+                }.eachCount().forEach { (analyzer, count) -> stats.record("findings told|$analyzer", count.toLong()) }
             }
             return when {
                 !told -> Replies.NONE
@@ -256,7 +257,7 @@ internal class Guidance(
             checkout.survey = null
             adopt(session, checkout, look.join())
         }
-        metrics.record("tree state at stop µs", (System.nanoTime() - asked) / 1_000)
+        stats.record("tree state at stop µs", (System.nanoTime() - asked) / 1_000)
         val edited = session.files.values.filter { it.edited }
         for (state in edited) {
             val disk = read(state.worktree.root.resolve(state.relPath))
@@ -391,7 +392,7 @@ internal class Guidance(
             CompletableFuture.supplyAsync(
                 {
                     survey(checkout.worktree, since).also {
-                        metrics.record(
+                        stats.record(
                             "tree state after a shell command µs",
                             (System.nanoTime() - asked) / 1_000
                         )
@@ -500,7 +501,7 @@ internal class Guidance(
                 put("files", review.files.size)
                 put("findings", findings?.size ?: 0)
             }
-        metrics.record("gradle tasks|${verdict.substringBefore(',')}", 1)
+        stats.record("gradle tasks|${verdict.substringBefore(',')}", 1)
         if (findings == null) {
             return null
         }

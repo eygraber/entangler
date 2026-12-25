@@ -44,4 +44,19 @@ class ReportTest {
             "turn ends 1, blocked 1, findings fixed before the turn ended 2, still present 1",
         )
     }
+
+    @Test
+    fun `analyses that failed are counted by analyzer and error, with when and where each last happened`() {
+        log.writeText(
+            listOf(
+                """{"at":1798147082000,"analyses":[{"file":"app/A.kt","analyzer":"lint","outcome":"FAILED","note":"boom\nat X"}]}""",
+                """{"at":1798150682000,"analyses":[{"file":"app/B.kt","analyzer":"lint","outcome":"FAILED","note":"boom\nat Y"},""" +
+                    """{"file":"app/B.kt","analyzer":"detekt","outcome":"OK"}]}""",
+            ).joinToString("\n")
+        )
+
+        val report = Report.render(log).lines().map { it.trim() }
+
+        assertThat(report).containsAtLeast("analyses that failed: 2", "2 lint: boom, last 2026-12-24T22:18 in app/B.kt")
+    }
 }

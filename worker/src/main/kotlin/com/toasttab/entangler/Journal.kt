@@ -1,4 +1,4 @@
-package com.toasttab.entangler.session
+package com.toasttab.entangler
 
 import kotlinx.serialization.json.JsonObject
 import java.nio.file.Files
@@ -10,22 +10,31 @@ import kotlin.concurrent.withLock
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 
-/** Append-only record of every hook event and what the worker did with it. This is the trial's data. */
-internal class EventLog(
-    private val directory: Path
+/**
+ * An append-only file of JSON lines, `<name>.jsonl` in [directory]. At 64 MB it is moved aside as `<name>.1.jsonl`, in place of
+ * the one moved aside before it.
+ */
+internal class Journal(
+    private val directory: Path,
+    name: String
 ) {
-    val file: Path = directory.resolve("events.jsonl")
+    val file: Path = directory.resolve("$name.jsonl")
+    private val earlier = directory.resolve("$name.1.jsonl")
     private val appending = ReentrantLock()
 
     fun append(entry: JsonObject) {
         appending.withLock {
             directory.createDirectories()
             if (file.exists() && Files.size(file) > ROTATE_BYTES) {
-                Files.move(file, directory.resolve("events.1.jsonl"), StandardCopyOption.REPLACE_EXISTING)
+                Files.move(file, earlier, StandardCopyOption.REPLACE_EXISTING)
             }
             Files.writeString(file, "$entry\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND)
         }
     }
+
+    /** The files that exist, the earlier one first. */
+    fun files(): List<Path> =
+        listOf(earlier, file).filter { it.exists() }
 }
 
 private const val ROTATE_BYTES = 64L * 1024 * 1024
