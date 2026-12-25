@@ -124,8 +124,9 @@ internal class Guidance(
             var blocked: String? = null
             var advice: String? = null
             val concerned = enter(session, event)
+            recheck(session)
             when (event.name) {
-                "SessionStart" -> advice = concerned.firstOrNull()?.let { standing(it.worktree) }
+                "SessionStart" -> advice = greet(session, concerned)
 
                 "PreToolUse" -> {
                     before(session, event)
@@ -148,6 +149,9 @@ internal class Guidance(
                 }
 
                 "UserPromptSubmit" -> {
+                    if (!session.greeted) {
+                        advice = greet(session, concerned)
+                    }
                     fold(session, 0)
                     fresh += gather(session, 0, record)
                 }
@@ -179,6 +183,25 @@ internal class Guidance(
                     ).joinToString("\n")
                 )
             }
+        }
+    }
+
+    /**
+     * The standing advice for the checkout the session runs in. A session is told at each start, and at a prompt when it has not
+     * been told yet, which is the case in a checkout whose builds were not synced when it started.
+     */
+    private fun greet(session: Session, concerned: List<Checkout>): String? =
+        concerned.firstOrNull()?.let { standing(it.worktree) }?.also { session.greeted = true }
+
+    /**
+     * Analyzes again what was analyzed before a sync changed what the checkout's builds are known to wire: a file that no
+     * analyzer covered then may be covered now, as it was before the session changed it and as it is.
+     */
+    private fun recheck(session: Session) {
+        for (state in session.files.values) {
+            val wiring = wirings.of(state.worktree)
+            state.baseline?.takeIf { it.wiring !== wiring }?.let { state.baseline = snapshot(state, it.content) }
+            state.current?.takeIf { it.wiring !== wiring }?.let { state.current = snapshot(state, it.content) }
         }
     }
 
@@ -553,7 +576,7 @@ internal class Guidance(
                 read(root.resolve(relPath))?.let { content ->
                     val now = Target(worktree, relPath, content)
                     val then = before[relPath]?.let { scheduler.submit(Target(worktree, relPath, it), URGENT, started) }
-                    Triple(relPath, Snapshot(content, now.hash, scheduler.submit(now, URGENT, started)), then)
+                    Triple(relPath, Snapshot(content, now.hash, wirings.of(worktree), scheduler.submit(now, URGENT, started)), then)
                 }
             }
         val deadline = System.nanoTime() + settings.taskWaitMillis * 1_000_000
@@ -652,7 +675,8 @@ internal class Guidance(
     private fun snapshot(state: FileState, content: String): Snapshot {
         val target = Target(state.worktree, state.relPath, content)
         lastAnalyzed[state.worktree.repo.main] = state.relPath
-        return Snapshot(content, target.hash, scheduler.submit(target, URGENT))
+        val wiring = wirings.of(state.worktree)
+        return Snapshot(content, target.hash, wiring, scheduler.submit(target, URGENT))
     }
 
     private fun headContent(state: FileState): String? =

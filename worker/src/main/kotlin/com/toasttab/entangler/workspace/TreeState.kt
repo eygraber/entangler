@@ -108,10 +108,6 @@ internal fun operationUnderWay(root: Path): Boolean {
     return directory != null && UNFINISHED.any { Files.exists(directory.resolve(it)) }
 }
 
-/** The main checkout of the repository that holds [path], whether [path] is in it or in one of its linked worktrees. Null outside a repository. */
-internal fun readMainCheckout(path: Path): Path? =
-    git(path, listOf("rev-parse", "--path-format=absolute", "--git-common-dir"))?.trim()?.takeIf(String::isNotEmpty)?.let(Path::of)?.parent
-
 /** The commit the worktree at [root] is at, or null when git names none. */
 internal fun readHead(root: Path): String? =
     git(root, listOf("rev-parse", "--verify", "--quiet", "HEAD"))?.trim()?.takeIf(COMMIT_ID::matches)

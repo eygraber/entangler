@@ -5,16 +5,22 @@ import com.github.benmanes.caffeine.cache.Ticker
 import com.toasttab.entangler.engine.Analysis
 import com.toasttab.entangler.engine.Finding
 import com.toasttab.entangler.workspace.TreeState
+import com.toasttab.entangler.workspace.Wiring
 import com.toasttab.entangler.workspace.Worktree
 import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.locks.ReentrantLock
 
-/** One version of a file and the analyses running or finished for it. */
+/**
+ * One version of a file and the analyses running or finished for it.
+ *
+ * @property wiring what the checkout's builds were known to wire when the analyses were started
+ */
 internal class Snapshot(
     val content: String,
     val hash: String,
+    val wiring: Wiring,
     val analyses: Map<String, CompletableFuture<Analysis>>
 )
 
@@ -80,6 +86,9 @@ internal class Session(
 
     /** The checkouts the session was started in, edited a file in or named in a shell command, by root. */
     val checkouts = mutableMapOf<Path, Checkout>()
+
+    /** Whether the agent has been told which Gradle tasks the analyzers repeat. */
+    var greeted = false
 }
 
 /** The sessions that sent an event within the idle limit. */

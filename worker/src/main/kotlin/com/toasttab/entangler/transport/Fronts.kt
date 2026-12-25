@@ -27,7 +27,6 @@ import java.nio.channels.Channels
 import java.nio.channels.ServerSocketChannel
 import java.nio.file.Files
 import java.nio.file.Path
-import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -69,13 +68,20 @@ internal class Fronts(
         }
     }
 
-    fun listenHttp(port: Int, token: String) {
+    /**
+     * Listens on loopback for the hook events Claude Code posts.
+     *
+     * @param port the port to listen on, or 0 for any free one
+     * @return the port listened on
+     */
+    fun listenHttp(port: Int): Int {
         val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), port), 64)
+        val bound = server.address.port
         server.executor = pool
         server.createContext("/hook/") { exchange ->
             try {
                 val parts = exchange.requestURI.path.split('/')
-                if (!permitted(exchange, parts, port, token)) {
+                if (!permitted(exchange, parts, bound)) {
                     exchange.sendResponseHeaders(403, -1)
                     return@createContext
                 }
@@ -89,13 +95,16 @@ internal class Fronts(
             }
         }
         server.start()
+        return bound
     }
 
-    /** Only a local client that knows the install's token and is not a browser page may post events. */
-    private fun permitted(exchange: HttpExchange, parts: List<String>, port: Int, token: String): Boolean =
+    /**
+     * Only a local client that is not a browser page may post events. A page's request names its origin, cannot carry JSON
+     * without asking first, or names a host other than this one.
+     */
+    private fun permitted(exchange: HttpExchange, parts: List<String>, port: Int): Boolean =
         exchange.requestMethod == "POST" &&
-            parts.size == 4 &&
-            MessageDigest.isEqual(parts[3].toByteArray(), token.toByteArray()) &&
+            parts.size == 3 &&
             exchange.requestHeaders.getFirst("Origin") == null &&
             exchange.requestHeaders.getFirst("Content-Type")?.startsWith("application/json") == true &&
             exchange.requestHeaders.getFirst("Host") in setOf("127.0.0.1:$port", "localhost:$port")

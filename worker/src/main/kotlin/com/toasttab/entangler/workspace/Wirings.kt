@@ -154,7 +154,8 @@ internal class Wirings(
 
     /**
      * The directories of the worktree's Gradle builds, relative to it: each with a tracked settings script. A build with its own
-     * wrapper runs on another Gradle and is left alone.
+     * wrapper runs on another Gradle and is left alone. Git lists them, so a checkout git refuses to work in, such as one another
+     * account owns, has none and is never synced.
      */
     private fun builds(root: Path): List<String> {
         if (!root.resolve(WRAPPER).exists()) {
@@ -389,7 +390,7 @@ internal class Wirings(
         ).resolve(if (build.isEmpty()) ROOT_BUILD else build.replace('/', '+'))
 }
 
-private const val WRAPPER = "gradlew"
+internal const val WRAPPER = "gradlew"
 private const val TASK = "entanglerModel"
 private const val CATALOG = "gradle/libs.versions.toml"
 private const val SYNC_LOG = "sync.log"
