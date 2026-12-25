@@ -163,7 +163,7 @@ internal class Guidance(
                     fresh += gather(session, 0, record)
                 }
 
-                "Stop" -> blocked = stop(session, event, record)
+                "Stop" -> blocked = stop(session, event, record, fresh)
             }
             if (event.name == "PostToolUse" && event.editsFiles && (record.analyses.isNotEmpty() || record.pending > 0)) {
                 metrics.record(if (record.late.isEmpty()) "edit replies|complete" else "edit replies|late|${record.late.joinToString("+")}", 1)
@@ -244,7 +244,13 @@ internal class Guidance(
         return gather(session, if (edited) settings.editWaitMillis else 0, record)
     }
 
-    private fun stop(session: Session, event: HookEvent, record: Record): String? {
+    /**
+     * What to refuse the end of the turn with: every finding the session introduced and left in place.
+     *
+     * @param fresh receives the findings a refusal tells the agent for the first time
+     * @return null when the turn may end
+     */
+    private fun stop(session: Session, event: HookEvent, record: Record, fresh: MutableList<Pair<FileState, Finding>>): String? {
         val asked = System.nanoTime()
         val looks = session.checkouts.values.map { checkout ->
             checkout to
@@ -271,7 +277,7 @@ internal class Guidance(
         val repo =
             session.checkouts.values.filter { it.worktree.root in changed && !operationUnderWay(it.worktree.root) }
                 .flatMap { repoIntroduced(it, trees[it], deadline, record) }
-        gather(session, settings.stopWaitMillis, record)
+        val first = gather(session, settings.stopWaitMillis, record)
         val byState = edited.associateWith(::unresolved)
         val unresolved = byState.flatMap { (state, findings) -> findings.map { state to it } }
         record.unresolved = unresolved.size + repo.size
@@ -283,6 +289,7 @@ internal class Guidance(
         if (event.stopHookActive || (unresolved.isEmpty() && repo.isEmpty())) {
             return null
         }
+        fresh += first
         return buildString {
             if (unresolved.isNotEmpty()) {
                 append(render(STOP_HEADER, unresolved.map(::told)))
