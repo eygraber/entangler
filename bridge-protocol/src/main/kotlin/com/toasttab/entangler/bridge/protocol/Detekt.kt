@@ -6,8 +6,8 @@ import java.time.Duration
 interface DetektProtocol {
     fun analyze(request: DetektRequest): DetektReply
 
-    /** Closes the setups with or without type resolution unused for [idle], then the least recently used beyond [keep]. Returns how many it closed. */
-    fun trim(full: Boolean, idle: Duration, keep: Int): Int
+    /** Closes the setups with or without type resolution that have gone unused for [idle]. Returns how many it closed. */
+    fun trim(full: Boolean, idle: Duration): Int
 
     /** How many setups with or without type resolution are alive. */
     fun count(full: Boolean): Int

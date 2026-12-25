@@ -21,18 +21,14 @@ import kotlin.concurrent.withLock
 class LintBridge :
     LintProtocol,
     AutoCloseable {
-    private val seats =
-        Places<Seat>(InstantSource.system()) { seat ->
-            seat.environment?.dispose()
-            seat.environment = null
-        }
+    private val seats = Places(InstantSource.system(), Seat::dispose)
 
     init {
         EventThread.retire()
     }
 
-    override fun trim(idle: Duration, keep: Int): Int =
-        seats.trim(idle, keep)
+    override fun trim(idle: Duration): Int =
+        seats.trim(idle)
 
     override fun count(): Int =
         seats.all().count { it.environment != null }
@@ -60,9 +56,15 @@ class LintBridge :
 class Seat internal constructor(
     key: String
 ) : Place(key) {
-    internal val turn = ReentrantLock()
+    internal val turn = ReentrantLock(true)
 
     /** The environment an earlier run left here. Null until a run builds one, and again after a run that failed. */
     @Volatile
     var environment: UastEnvironment? = null
+
+    /** Lets go of the environment, when a run left one. */
+    fun dispose() {
+        environment?.dispose()
+        environment = null
+    }
 }

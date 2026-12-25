@@ -32,10 +32,9 @@ internal fun hostOver(home: Home, worktree: Worktree): Host {
         wirings,
         ModuleModels(Duration.ZERO, Runnable::run, wirings::of),
         Baselines(home.scratch, disk),
-        Shadows(home.scratch, disk),
+        Shadows(home.scratch, disk, Duration.ofMinutes(30)),
         disk
-    ) {
-    }
+    )
 }
 
 /** What the analyzers need from a worker with a home of its own, once it has synced [worktree]. */

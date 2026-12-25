@@ -61,13 +61,10 @@ class Places<P : Place>(
         places.remove(place.key, place)
     }
 
-    /** Disposes the unused places last used more than [idle] ago, then the least recently used ones beyond [keep]. */
-    fun trim(idle: Duration, keep: Int): Int {
+    /** Disposes the unused places last used more than [idle] ago, and returns how many. */
+    fun trim(idle: Duration): Int {
         val time = clock.instant()
-        val unused = unused()
-        val expired = unused.filter { Duration.between(it.usedAt, time) > idle }
-        val excess = places.size - expired.size - keep
-        return (expired + (unused - expired.toSet()).take(excess.coerceAtLeast(0))).count { evict(it.place) }
+        return unused().filter { Duration.between(it.usedAt, time) > idle }.count { evict(it.place) }
     }
 
     fun all(): Collection<P> =

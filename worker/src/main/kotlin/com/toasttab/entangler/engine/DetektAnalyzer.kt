@@ -18,10 +18,9 @@ import java.time.Duration
  * @param loaders shared by both detekt analyzers, so they run in one class loader
  */
 internal class DetektAnalyzer(
-    override val id: String,
     private val full: Boolean,
     private val host: Host,
-    private val loaders: Loaders
+    private val loaders: Loaders<DetektProtocol>
 ) : Analyzer {
     private class Inputs(
         val target: Target,
@@ -35,6 +34,8 @@ internal class DetektAnalyzer(
         val jvmTarget: String?,
         val setup: String,
     )
+
+    override val id = if (full) "detekt-tr" else "detekt"
 
     override fun plan(target: Target): Plan {
         val worktree = target.worktree
@@ -85,15 +86,15 @@ internal class DetektAnalyzer(
         val inputs =
             Inputs(target, toolClasspath, toolStamp, plugins, configs, baseline, task.buildUponDefaultConfig, classpath, task.jvmTarget, setup)
         val fingerprint = listOf(toolStamp, setup, disk.identity(listOf(baseline))).joinToString("#")
-        return Plan.Run(fingerprint, classpath?.let { "detekt:$setup" }, classpath?.let { "$id:${it.origin}" }) { timed { bridge(inputs) } }
+        return Plan.Run(fingerprint, classpath?.let { "detekt:$setup" }, classpath?.let { "$id:${it.origin}" }) { bridge(inputs) }
     }
 
-    override fun trim(idle: Duration, keep: Int) {
-        loaders.ask(BRIDGE) { it.trim(full, idle, if (full) keep else LIGHT_SETUP_LIMIT) }
+    override fun trim(idle: Duration) {
+        loaders.askCreated { it.trim(full, idle) }
     }
 
     override fun kept(): String =
-        "${loaders.ask(BRIDGE) { it.count(full) }.sum()} sessions"
+        "${loaders.askCreated { it.count(full) }.sum()} sessions"
 
     private fun bridge(inputs: Inputs): Verdict {
         val target = inputs.target
@@ -113,9 +114,9 @@ internal class DetektAnalyzer(
                 classpath = classpath?.let { (it.boot + it.entries).map(Path::toString) }.orEmpty(),
                 friends = classpath?.friends.orEmpty().map { it.toString() },
                 jvmTarget = inputs.jvmTarget,
-                baseline = inputs.baseline?.let { host.baselines.detekt(it, target.fileName).toString() },
+                baseline = inputs.baseline?.let { host.baselines.detekt(it, target.relPath.substringAfterLast('/')).toString() },
             )
-        val reply = loaders.use(inputs.toolStamp, inputs.toolClasspath) { it.ask(BRIDGE) { bridge -> bridge.analyze(request) } }
+        val reply = loaders.ask(inputs.toolStamp, inputs.toolClasspath) { it.analyze(request) }
         val findings =
             reply.issues.filter { it.severity == "Error" && !it.suppressed }
                 .map { Finding(id, it.rule, it.message, it.line, it.column) }
@@ -131,5 +132,4 @@ internal class DetektAnalyzer(
 }
 
 private val FINDING_ORDER = compareBy<Finding>({ it.line }, { it.column }, { it.rule }, { it.message })
-private val BRIDGE = BridgeClass(DetektProtocol::class.java, "com.toasttab.entangler.bridge.detekt.DetektBridge")
 private const val LIGHT_SETUP_LIMIT = 4

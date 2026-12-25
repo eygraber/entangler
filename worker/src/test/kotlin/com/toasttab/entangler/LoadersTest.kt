@@ -15,21 +15,16 @@ private const val THREADS = 8
 
 class LoadersTest {
     private val directory = Files.createTempDirectory("loaders")
-    private val loaders = Loaders(2)
+    private val loaders = Loaders(Runnable::class.java, "no bridge is asked for")
 
-    private fun used(name: String): Hosted =
-        loaders.use(name, listOf(jar(name))) { it }
-
-    @Test
-    fun `one name gets one loader`() {
-        assertThat(used("a")).isSameInstanceAs(used("a"))
-    }
+    private fun used(name: String, jars: List<Path> = listOf(jar(name))): Hosted<Runnable> =
+        loaders.borrow(name, jars).also(loaders::release)
 
     @Test
     fun `the same jars under a new name get a new loader`() {
         val jars = listOf(jar("a"))
 
-        assertThat(loaders.use("changed", jars) { it }).isNotSameInstanceAs(loaders.use("a", jars) { it })
+        assertThat(used("changed", jars)).isNotSameInstanceAs(used("a", jars))
     }
 
     @Test
@@ -61,6 +56,25 @@ class LoadersTest {
     }
 
     @Test
+    fun `a loader's bridge is made by the first request that asks it, and no sooner`() {
+        val lists = Loaders(MutableList::class.java, "java.util.ArrayList")
+        val jars = listOf(jar("a"))
+        lists.release(lists.borrow("a", jars))
+
+        assertThat(lists.askCreated { it.size }).isEmpty()
+        assertThat(lists.ask("a", jars) { it.size }).isEqualTo(0)
+        assertThat(lists.askCreated { it.size }).containsExactly(0)
+    }
+
+    @Test
+    fun `a loader keeps the one bridge it made`() {
+        val lists = Loaders(Collection::class.java, "java.util.ArrayList")
+        val jars = listOf(jar("a"))
+
+        assertThat(lists.ask("a", jars) { System.identityHashCode(it) }).isEqualTo(lists.ask("a", jars) { System.identityHashCode(it) })
+    }
+
+    @Test
     fun `threads asking at once share the loader`() {
         val jars = listOf(jar("a"))
         val pool = Executors.newFixedThreadPool(THREADS)
@@ -70,7 +84,7 @@ class LoadersTest {
             List(THREADS) {
                 pool.submit<Any> {
                     together.await()
-                    loaders.use("a", jars) { it }
+                    used("a", jars)
                 }
             }
         together.countDown()

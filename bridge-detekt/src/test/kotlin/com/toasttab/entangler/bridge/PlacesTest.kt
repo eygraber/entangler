@@ -74,15 +74,14 @@ class PlacesTest {
     }
 
     @Test
-    fun `trim disposes places unused for longer than the idle time, then the least recently used beyond what to keep`() {
+    fun `trim disposes the places unused for longer than the idle time`() {
         use("a", 9)
-        time = Instant.EPOCH + Duration.ofMillis(3)
         use("b", 9)
+        time = Instant.EPOCH + Duration.ofMillis(3)
         use("c", 9)
-        use("d", 9)
         time = Instant.EPOCH + Duration.ofMillis(5)
 
-        val closed = places.trim(idle = Duration.ofMillis(3), keep = 2)
+        val closed = places.trim(Duration.ofMillis(3))
 
         assertThat(closed).isEqualTo(2)
         assertThat(disposed).containsExactly("a", "b").inOrder()

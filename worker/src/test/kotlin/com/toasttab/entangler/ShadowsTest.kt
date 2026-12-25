@@ -1,19 +1,26 @@
 package com.toasttab.entangler
 
 import com.google.common.truth.Truth.assertThat
+import com.toasttab.entangler.engine.Shadows
 import org.junit.jupiter.api.Test
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.Duration
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.io.path.exists
 import kotlin.io.path.readText
 
-private const val ROOT = """{"path": ":", "dir": ""}"""
-private const val APP = """{"path": ":app", "dir": "app"}"""
-
 class ShadowsTest {
+    private val base = Files.createTempDirectory("shadows")
+
+    private fun shadows(idle: Duration): Shadows =
+        Shadows(base, Disk(Duration.ZERO), idle)
+
     @Test
     fun `callers take turns at a kept tree, and each finds its own content there`() {
-        val engine = SyncedEngine(ROOT, APP)
+        val shadows = shadows(Duration.ofMinutes(1))
         val inside = AtomicInteger()
         val overlaps = AtomicInteger()
         val threads = Executors.newFixedThreadPool(8)
@@ -22,7 +29,7 @@ class ShadowsTest {
             threads.invokeAll(
                 List(64) { index ->
                     Callable {
-                        engine.host.shadows.kept("classpath", engine.target("app/src/A$index.kt", "class A$index\n")) { shadow ->
+                        shadows.kept("classpath", "app/src/A$index.kt", "class A$index\n") { shadow ->
                             if (inside.incrementAndGet() > 1) {
                                 overlaps.incrementAndGet()
                             }
@@ -35,5 +42,43 @@ class ShadowsTest {
 
         assertThat(overlaps.get()).isEqualTo(0)
         assertThat(read).containsExactlyElementsIn(List(64) { "class A$it\n" }).inOrder()
+    }
+
+    @Test
+    fun `a kept tree outlives its use, without the file that was under analysis`() {
+        val (root, file) = shadows(Duration.ofMinutes(1)).kept("classpath", "app/src/A.kt", "class A\n") {
+            it.write("settings.xml", "<lint/>") to
+                it.file
+        }
+
+        assertThat(root.exists()).isTrue()
+        assertThat(file.exists()).isFalse()
+    }
+
+    @Test
+    fun `a kept tree that goes unused is deleted, and one that is asked for again is made anew`() {
+        val shadows = shadows(Duration.ofMillis(1))
+        val settings = shadows.kept("classpath", "app/src/A.kt", "class A\n") { it.write("settings.xml", "<lint/>") }
+        Thread.sleep(Duration.ofMillis(20))
+
+        shadows.trim()
+
+        assertThat(settings.exists()).isFalse()
+        assertThat(
+            shadows.kept("classpath", "app/src/A.kt", "class A\n") {
+                it.write("settings.xml", "<lint/>").readText()
+            }
+        ).isEqualTo("<lint/>")
+    }
+
+    @Test
+    fun `a copy holds the content at its path and is deleted afterwards`() {
+        lateinit var copy: Path
+
+        val read = shadows(Duration.ofMinutes(1)).copy("app/src/A.kt", "class A\n") { it.also { file -> copy = file }.readText() }
+
+        assertThat(read).isEqualTo("class A\n")
+        assertThat(copy.toString()).endsWith("/app/src/A.kt")
+        assertThat(copy.exists()).isFalse()
     }
 }

@@ -28,6 +28,10 @@ internal sealed interface Formatting {
     }
 }
 
+/** What formatting comes to when the formatter could not be set up and this is the plan that says why. */
+internal fun Plan.formatting(): Formatting =
+    (this as? Plan.Skip)?.let { Formatting.Unable(it.reason) } ?: Formatting.NotCovered
+
 /** The rule a finding has when the file is not as the formatter would leave it. */
 internal const val UNFORMATTED = "format"
 

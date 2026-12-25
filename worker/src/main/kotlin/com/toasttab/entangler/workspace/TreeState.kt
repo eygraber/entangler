@@ -1,8 +1,13 @@
 package com.toasttab.entangler.workspace
 
+import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * What git reports about a worktree: its commit and the files that differ from it.
@@ -132,25 +137,8 @@ internal fun readCommitted(root: Path, revision: String, paths: List<String>): M
     if (paths.isEmpty()) {
         return emptyMap()
     }
-    return runCatching {
-        val process = ProcessBuilder(
-            "git",
-            "-C",
-            root.toString(),
-            "--no-optional-locks",
-            "cat-file",
-            "--batch"
-        ).redirectError(ProcessBuilder.Redirect.DISCARD).start()
-        Thread.ofVirtual().start {
-            try {
-                process.outputStream.use { requests -> paths.forEach { requests.write("$revision:$it\n".toByteArray()) } }
-            } catch (_: IOException) {
-            }
-        }
-        val output = process.inputStream.readAllBytes()
-        process.waitFor()
-        committed(output, paths)
-    }.getOrDefault(emptyMap())
+    val requests = paths.joinToString("") { "$revision:$it\n" }.toByteArray()
+    return run(root, listOf("cat-file", "--batch"), emptyMap(), requests)?.let { committed(it, paths) }.orEmpty()
 }
 
 /** Reads `git cat-file --batch` output: per request either `<name> missing` or `<id> <type> <bytes>` followed by the content. */
@@ -173,15 +161,46 @@ private fun committed(output: ByteArray, paths: List<String>): Map<String, Strin
     return contents
 }
 
-/** What `git` prints for [arguments] in the checkout at [root], or null when it fails. */
-internal fun git(root: Path, arguments: List<String>): String? =
+/** What `git` prints for [arguments] in the checkout at [root], with [environment] added to the worker's, or null when it fails. */
+internal fun git(root: Path, arguments: List<String>, environment: Map<String, String> = emptyMap()): String? =
+    run(root, arguments, environment, null)?.toString(Charsets.UTF_8)
+
+/**
+ * What `git` prints for [arguments] in the checkout at [root] when given [input], or null when it fails or takes too long. Every
+ * git the worker runs has a time limit: one that hangs would hold up the session that waits for it for as long as the worker
+ * runs.
+ */
+private fun run(root: Path, arguments: List<String>, environment: Map<String, String>, input: ByteArray?): ByteArray? =
     runCatching {
-        val process = ProcessBuilder(
+        val builder = ProcessBuilder(
             listOf("git", "-C", root.toString(), "--no-optional-locks") + arguments
-        ).redirectError(ProcessBuilder.Redirect.DISCARD).start()
-        val output = process.inputStream.readAllBytes().toString(Charsets.UTF_8)
-        output.takeIf { process.waitFor() == 0 }
+        ).redirectError(ProcessBuilder.Redirect.DISCARD)
+        if (input == null) {
+            builder.redirectInput(ProcessBuilder.Redirect.from(NOTHING))
+        }
+        builder.environment() += environment
+        val process = builder.start()
+        if (input != null) {
+            PIPES.execute {
+                try {
+                    process.outputStream.use { it.write(input) }
+                } catch (_: IOException) {
+                }
+            }
+        }
+        val output = CompletableFuture.supplyAsync({ process.inputStream.readAllBytes() }, PIPES)
+        if (process.waitFor(GIT_LIMIT.toSeconds(), TimeUnit.SECONDS)) {
+            output.get().takeIf { process.exitValue() == 0 }
+        } else {
+            process.destroyForcibly()
+            null
+        }
     }.getOrNull()
+
+/** An input for a process that is to read nothing. */
+internal val NOTHING = File("/dev/null")
+private val PIPES = Executors.newVirtualThreadPerTaskExecutor()
+private val GIT_LIMIT = Duration.ofSeconds(10)
 
 private const val NUL = '\u0000'
 private const val LINE_FEED: Byte = 10

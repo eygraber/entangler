@@ -1,9 +1,9 @@
 package com.toasttab.entangler.engine
 
+import com.github.benmanes.caffeine.cache.Caffeine
 import java.time.Duration
 import java.time.Instant
 import java.time.InstantSource
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Says why a kept compiler session had to be built, from the sessions this worker has used before.
@@ -14,8 +14,8 @@ internal class SessionHistory(
     private val idle: Duration,
     private val clock: InstantSource
 ) {
-    private val used = ConcurrentHashMap<String, Instant>()
-    private val serving = ConcurrentHashMap<String, String>()
+    private val used = Caffeine.newBuilder().maximumSize(REMEMBERED).build<String, Instant>().asMap()
+    private val serving = Caffeine.newBuilder().maximumSize(REMEMBERED).build<String, String>().asMap()
 
     /**
      * Notes a run in the session named [session], kept for [purpose]. When the run [built] the session, returns why it was not
@@ -37,3 +37,6 @@ internal class SessionHistory(
         }
     }
 }
+
+/** How many sessions and purposes are remembered. A rebuild names a new session, so a long-lived worker sees many. */
+private const val REMEMBERED = 10_000L

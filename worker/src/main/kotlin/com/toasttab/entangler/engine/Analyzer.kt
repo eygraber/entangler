@@ -1,9 +1,7 @@
 package com.toasttab.entangler.engine
 
-import com.toasttab.entangler.monotonic
 import com.toasttab.entangler.sha256
 import com.toasttab.entangler.workspace.Worktree
-import java.nio.file.Path
 import java.time.Duration
 
 /** One problem reported by an analyzer, in the analyzer's own words. [line] and [column] are 1-based, or 0 when unknown. */
@@ -25,6 +23,8 @@ internal enum class Outcome {
 }
 
 /**
+ * What one analyzer run concluded, and what it cost.
+ *
  * @property took how long the run took once it had a thread, which includes waiting its turn for a kept compiler session
  * @property cold whether the run had to build the compiler session it used
  */
@@ -47,8 +47,6 @@ internal class Target(
     val content: String
 ) {
     val hash: String = sha256(content)
-    val fileName: String = relPath.substringAfterLast('/')
-    val real: Path = worktree.root.resolve(relPath)
 }
 
 internal sealed interface Plan {
@@ -71,7 +69,7 @@ internal sealed interface Plan {
         val fingerprint: String,
         val session: String?,
         val purpose: String?,
-        val body: () -> Analysis
+        val body: () -> Verdict
     ) : Plan
 }
 
@@ -81,8 +79,8 @@ internal interface Analyzer {
 
     fun plan(target: Target): Plan
 
-    /** Closes compiler sessions unused for [idle], then the least recently used ones beyond [keep]. */
-    fun trim(idle: Duration, keep: Int) {
+    /** Closes what the analyzer keeps alive between requests and has not used for [idle]. */
+    fun trim(idle: Duration) {
     }
 
     /** What the analyzer is keeping alive between requests, or null when it keeps nothing. */
@@ -97,9 +95,3 @@ internal class Verdict(
     val note: String? = null,
     val cold: Boolean = false
 )
-
-internal inline fun timed(block: () -> Verdict): Analysis {
-    val started = monotonic()
-    val verdict = block()
-    return Analysis(verdict.outcome, verdict.findings, verdict.note, monotonic() - started, false, verdict.cold)
-}

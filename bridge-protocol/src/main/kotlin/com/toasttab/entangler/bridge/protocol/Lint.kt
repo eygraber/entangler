@@ -6,8 +6,8 @@ import java.time.Duration
 interface LintProtocol {
     fun analyze(request: LintRequest): LintReply
 
-    /** Closes the compiler environments unused for [idle], then the least recently used beyond [keep]. Returns how many it closed. */
-    fun trim(idle: Duration, keep: Int): Int
+    /** Closes the compiler environments that have gone unused for [idle]. Returns how many it closed. */
+    fun trim(idle: Duration): Int
 
     /** How many compiler environments are alive. */
     fun count(): Int

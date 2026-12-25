@@ -18,7 +18,6 @@ internal class Host(
     val baselines: Baselines,
     val shadows: Shadows,
     val disk: Disk,
-    val report: (String) -> Unit,
 ) {
     /** The classpath that the source set of the target's module compiles against. Calls [otherwise] with the reason when there is none. */
     inline fun classpath(target: Target, otherwise: (Plan.Skip) -> Nothing): ModuleClasspath {
