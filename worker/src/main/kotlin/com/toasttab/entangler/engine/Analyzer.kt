@@ -38,33 +38,20 @@ internal class Analysis(
         Analysis(outcome, findings, note, micros, true)
 }
 
-/** Another file the session has changed, which the file under analysis may refer to. */
-internal class Source(
-    val relPath: String,
-    val content: String
-) {
-    val hash: String = sha256(content)
-}
-
 /**
  * A file's content at one moment. Analyzers see [content], never the file on disk.
  *
- * @property context the session's other changed files that type-aware analyzers resolve [content] against, before the classpath
  * @property verify whether an analyzer with a bridge also runs its command-line entry point and says where the two differ
  */
 internal class Target(
     val worktree: Worktree,
     val relPath: String,
     val content: String,
-    val context: List<Source> = emptyList(),
     val verify: Boolean = false
 ) {
     val hash: String = sha256(content)
     val fileName: String = relPath.substringAfterLast('/')
     val real: Path = worktree.root.resolve(relPath)
-
-    /** Identifies [context]. Empty when there is none. */
-    val contextHash: String = if (context.isEmpty()) "" else sha256(context.joinToString("|") { "${it.relPath}:${it.hash}" })
 }
 
 /** How a type-aware analyzer runs one request. */

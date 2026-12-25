@@ -262,12 +262,9 @@ internal class Follow(
  * One build's projects as synced from one state of its build logic. A project is here once for each build script it was synced
  * with, the most recent first.
  *
- * @property logic names the build logic the projects were read under
  * @property states the Spotless steps the projects name, by id
  */
 internal class BuildModel(
-    val build: String,
-    val logic: String,
     val follows: List<Follow>,
     val states: Map<String, StepState>,
     entries: List<ProjectWiring>
@@ -309,8 +306,6 @@ internal class WiringReader {
                 }
             }.orEmpty().toMap()
         return BuildModel(
-            build,
-            source.str("logic").orEmpty(),
             follows,
             states,
             source.list("projects").filterIsInstance<JsonObject>().map {

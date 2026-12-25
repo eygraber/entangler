@@ -4,6 +4,7 @@ import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.exists
 import kotlin.io.path.readText
+import kotlin.io.path.writeText
 
 internal enum class Mode {
     ON,
@@ -42,18 +43,17 @@ internal class Settings(
     /** How many repository checks run at once. More than a few take the machine from sessions that are editing. */
     val repoCheckThreads: Int = environment["ENTANGLER_REPO_CHECK_THREADS"]?.toIntOrNull() ?: 8
 
-    private val switches = Fresh<Path, String>(FRESH_MILLIS)
+    private val modes = Fresh<Path, Mode>(FRESH_MILLIS)
 
-    /** Makes the next read of every switch see what is on disk now. */
-    fun refresh() {
-        switches.clear()
-    }
-
+    /** The mode on disk, or [Mode.ON] when the file is missing or names no mode. */
     fun mode(): Mode =
-        read(home.mode, Mode.entries) ?: Mode.ON
+        modes.get(home.mode) { file -> Mode.entries.firstOrNull { file.exists() && it.name == file.readText().trim().uppercase() } ?: Mode.ON }
 
-    private fun <T : Enum<T>> read(file: Path, values: List<T>): T? {
-        val name = switches.get(file) { if (it.exists()) it.readText().trim().uppercase() else "" }
-        return values.firstOrNull { it.name == name }
+    /** Sets the mode to the one [requested] names, in any case, and returns it, or null when it names none. */
+    fun mode(requested: String): Mode? {
+        val mode = Mode.entries.firstOrNull { it.name == requested.uppercase() } ?: return null
+        home.mode.writeText("${mode.name.lowercase()}\n")
+        modes.clear()
+        return mode
     }
 }

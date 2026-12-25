@@ -68,10 +68,7 @@ internal class Checkout(
     var repoBaseline: CompletableFuture<Analysis?>? = null
 }
 
-internal class Session(
-    val id: String,
-    val harness: String
-) {
+internal class Session {
     /** Held while one of the session's events is handled, so its events are handled one at a time. */
     val turn = ReentrantLock()
     val files = mutableMapOf<Path, FileState>()
@@ -79,7 +76,6 @@ internal class Session(
     /** When the session last sent an event, on the clock of the [Sessions] that holds it. */
     @Volatile
     var lastEvent = 0L
-    val repoDelivered = mutableSetOf<String>()
 
     /** Findings in the files a branch changes that the agent was told about when it asked Gradle to check them. */
     val reviewed = mutableSetOf<String>()
@@ -106,8 +102,8 @@ internal class Sessions(
             return sessions.estimatedSize().toInt()
         }
 
-    fun get(id: String, harness: String): Session =
-        sessions.get(id) { Session(id, harness) }.also { it.lastEvent = ticker.read() }
+    fun get(id: String): Session =
+        sessions.get(id) { Session() }.also { it.lastEvent = ticker.read() }
 
     /** How many sessions sent an event within the last [millis]. */
     fun active(millis: Long): Int {

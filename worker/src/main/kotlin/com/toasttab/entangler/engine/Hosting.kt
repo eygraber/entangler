@@ -1,6 +1,9 @@
 package com.toasttab.entangler.engine
 
 import com.toasttab.entangler.Disk
+import com.toasttab.entangler.bridge.Bridge
+import com.toasttab.entangler.bridge.Reply
+import com.toasttab.entangler.bridge.Request
 import com.toasttab.entangler.sha256
 import java.net.URLClassLoader
 import java.nio.file.Files
@@ -22,17 +25,19 @@ internal class Hosted(
     val loader: URLClassLoader,
     @Volatile var usedAt: Long
 ) : AutoCloseable {
-    private val parts = ConcurrentHashMap<String, Any>()
+    private val bridges = ConcurrentHashMap<String, Bridge>()
 
-    /** The object named [name], created inside the loader on first use. */
+    /** What the bridge of the class [className] answers [request] with. The bridge is created inside the loader on first use. */
     @Suppress("UNCHECKED_CAST")
-    fun <T : Any> part(name: String, className: String): T =
-        parts.computeIfAbsent(name) { withContextLoader(loader) { loader.loadClass(className).getDeclaredConstructor().newInstance() } } as T
+    fun ask(className: String, request: Request): Reply =
+        withContextLoader(loader) {
+            bridges.computeIfAbsent(className) { loader.loadClass(it).getDeclaredConstructor().newInstance() as Bridge }.apply(request)
+        }
 
     override fun close() {
-        for (part in parts.values.filterIsInstance<AutoCloseable>()) {
+        for (bridge in bridges.values.filterIsInstance<AutoCloseable>()) {
             try {
-                part.close()
+                bridge.close()
             } catch (_: Exception) {
             }
         }
@@ -74,6 +79,10 @@ internal class Loaders(
     /** Every live loader, least recently used first. */
     fun all(): List<Hosted> =
         loaders.values.sortedBy { it.usedAt }
+
+    /** What the bridge of the class [className] in each live loader answers [request] with. */
+    fun ask(className: String, request: Request): List<Reply> =
+        all().map { it.ask(className, request) }
 }
 
 internal inline fun <T> withContextLoader(loader: ClassLoader, block: () -> T): T {

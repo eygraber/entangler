@@ -5,12 +5,9 @@ import com.android.tools.lint.client.api.LintRequest
 import com.android.tools.lint.client.api.UastParser
 import com.android.tools.lint.detector.api.JavaContext
 import com.android.tools.lint.detector.api.Project
-import com.intellij.openapi.util.text.StringUtilRt
-import com.intellij.psi.PsiFileFactory
-import com.intellij.psi.impl.PsiFileFactoryImpl
-import com.intellij.testFramework.LightVirtualFile
 import com.toasttab.entangler.bridge.Leftovers
 import com.toasttab.entangler.bridge.RebuiltJars
+import com.toasttab.entangler.bridge.kotlinFile
 import com.toasttab.entangler.bridge.lint.Seat
 import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaPlatformInterface
@@ -21,8 +18,6 @@ import org.jetbrains.kotlin.analysis.api.projectStructure.KaDanglingFileResoluti
 import org.jetbrains.kotlin.analysis.api.projectStructure.KaSourceModule
 import org.jetbrains.kotlin.analysis.api.projectStructure.explicitModule
 import org.jetbrains.kotlin.analysis.api.standalone.base.projectStructure.KotlinStaticProjectStructureProvider
-import org.jetbrains.kotlin.idea.KotlinFileType
-import org.jetbrains.kotlin.idea.KotlinLanguage
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.uast.UFile
 import org.jetbrains.uast.UastFacade
@@ -160,9 +155,7 @@ class PooledMain(
             private fun load(): KtFile {
                 val structure = KotlinProjectStructureProvider.getInstance(ideaProject) as KotlinStaticProjectStructureProvider
                 val module = structure.allModules.filterIsInstance<KaSourceModule>().single()
-                val text = StringUtilRt.convertLineSeparators(content.removePrefix("\uFEFF"))
-                val factory = PsiFileFactory.getInstance(ideaProject) as PsiFileFactoryImpl
-                val source = factory.trySetupPsiForFile(PathedFile(file, text), KotlinLanguage.INSTANCE, true, false) as KtFile
+                val source = kotlinFile(ideaProject, file.toPath(), content.removePrefix("\uFEFF"))
                 source.explicitModule = KaDanglingFileModuleImpl(listOf(source), module, KaDanglingFileResolutionMode.PREFER_SELF)
                 pin = analyze(source) { this }
                 return source
@@ -176,15 +169,6 @@ private class Folders(
     val test: List<File>,
     val generated: List<File>
 )
-
-/** An in-memory file that reports the path the content belongs at, so lint maps it back to the file it listed. */
-private class PathedFile(
-    private val real: File,
-    text: String
-) : LightVirtualFile(real.name, KotlinFileType.INSTANCE, text) {
-    override fun getPath(): String =
-        real.path
-}
 
 private fun Method.call(receiver: Any?, vararg arguments: Any?): Any? =
     try {

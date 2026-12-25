@@ -1,0 +1,83 @@
+package com.toasttab.entangler
+
+import com.google.common.truth.Truth.assertThat
+import org.junit.jupiter.api.Test
+import java.util.concurrent.Executor
+
+private const val INTERVAL_MILLIS = 20L
+
+class RefreshedTest {
+    private val later = mutableListOf<Runnable>()
+    private val reads = mutableListOf<Pair<String, Int?>>()
+
+    private fun counting(refresher: Executor): Refreshed<String, Int> =
+        Refreshed(INTERVAL_MILLIS, refresher) { key, last ->
+            reads += key to last
+            (last ?: 0) + 1
+        }
+
+    @Test
+    fun `the first request for a key does the reading, and requests within the interval read nothing`() {
+        val refreshed = counting(later::add)
+
+        assertThat(refreshed.get("a")).isEqualTo(1)
+        assertThat(refreshed.get("a")).isEqualTo(1)
+        assertThat(refreshed.get("b")).isEqualTo(1)
+
+        assertThat(reads).containsExactly("a" to null, "b" to null).inOrder()
+    }
+
+    @Test
+    fun `a request after the interval is answered with what was read before, and what is read then answers the next`() {
+        val refreshed = counting(later::add)
+        refreshed.get("a")
+        Thread.sleep(INTERVAL_MILLIS * 2)
+
+        val stale = refreshed.get("a")
+        val again = refreshed.get("a")
+        later.toList().forEach(Runnable::run)
+
+        assertThat(stale).isEqualTo(1)
+        assertThat(again).isEqualTo(1)
+        assertThat(refreshed.get("a")).isEqualTo(2)
+        assertThat(reads).containsExactly("a" to null, "a" to 1).inOrder()
+    }
+
+    @Test
+    fun `with nothing to hand the reading to, a request after the interval is answered with what it reads`() {
+        val refreshed = counting(Runnable::run)
+        refreshed.get("a")
+        Thread.sleep(INTERVAL_MILLIS * 2)
+
+        assertThat(refreshed.get("a")).isEqualTo(2)
+    }
+
+    @Test
+    fun `a reading that fails leaves the last answer in place`() {
+        var failing = false
+        val refreshed =
+            Refreshed<String, Int>(INTERVAL_MILLIS, Runnable::run) { _, last ->
+                check(!failing) { "cannot be read" }
+                (last ?: 0) + 1
+            }
+        refreshed.get("a")
+        Thread.sleep(INTERVAL_MILLIS * 2)
+        failing = true
+
+        assertThat(refreshed.get("a")).isEqualTo(1)
+        failing = false
+        Thread.sleep(INTERVAL_MILLIS * 2)
+        assertThat(refreshed.get("a")).isEqualTo(2)
+    }
+
+    @Test
+    fun `once cleared, the next request does the reading again from nothing`() {
+        val refreshed = counting(later::add)
+        refreshed.get("a")
+
+        refreshed.clear()
+
+        assertThat(refreshed.get("a")).isEqualTo(1)
+        assertThat(reads).containsExactly("a" to null, "a" to null)
+    }
+}

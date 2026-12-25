@@ -1,9 +1,5 @@
 package com.toasttab.entangler.bridge.detekt
 
-import com.intellij.openapi.util.text.StringUtilRt
-import com.intellij.psi.PsiFileFactory
-import com.intellij.psi.impl.PsiFileFactoryImpl
-import com.intellij.testFramework.LightVirtualFile
 import com.toasttab.entangler.bridge.Bridge
 import com.toasttab.entangler.bridge.EventThread
 import com.toasttab.entangler.bridge.Leftovers
@@ -12,6 +8,7 @@ import com.toasttab.entangler.bridge.Places
 import com.toasttab.entangler.bridge.RebuiltJars
 import com.toasttab.entangler.bridge.Reply
 import com.toasttab.entangler.bridge.Request
+import com.toasttab.entangler.bridge.kotlinFile
 import dev.detekt.api.Config
 import dev.detekt.api.Issue
 import dev.detekt.core.Analyzer
@@ -37,9 +34,8 @@ import org.jetbrains.kotlin.analysis.api.projectStructure.KaSourceModule
 import org.jetbrains.kotlin.analysis.api.projectStructure.explicitModule
 import org.jetbrains.kotlin.analysis.api.session.analyze
 import org.jetbrains.kotlin.diagnostics.DiagnosticUtils.getLineAndColumnRangeInPsiFile
-import org.jetbrains.kotlin.idea.KotlinFileType
-import org.jetbrains.kotlin.idea.KotlinLanguage
 import org.jetbrains.kotlin.psi.KtFile
+import java.io.Writer
 import java.net.URLClassLoader
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
@@ -56,8 +52,8 @@ import kotlin.concurrent.withLock
  * detekt's own code.
  *
  * Request keys: `setup`, `limit` (setups of this kind to keep), `full`, `basePath`, `configs`, `buildUponDefaultConfig`, `plugins`
- * (rule jars), `pluginsName` (names their contents), `classpath`, `friends`, `jvmTarget` (absent for detekt's own), `relPath`, `content`,
- * `context` (pairs of relative path and content that the file may refer to) and `baseline`.
+ * (rule jars), `pluginsName` (names their contents), `classpath`, `friends`, `jvmTarget` (absent for detekt's own), `relPath`, `content`
+ * and `baseline`.
  * Reply keys: `issues` (rule, message, line, column, severity, suppressed), `errors` (line, column, message for each compiler error
  * in the file) and `reused` (an earlier request built the setup).
  *
@@ -102,8 +98,6 @@ class DetektBridge :
                     create(request)
                 }
             val target = setup.file(request.text("relPath"), request.text("content"))
-            val context = request.pairs("context").map { (relPath, content) -> setup.file(relPath, content) }
-            setup.join(listOf(target) + context)
             full = setup.takeIf { it.full }
             val errors = mutableListOf<List<String>>()
             val issues = if (setup.full) typed(setup, target, errors) else setup.run(target)
@@ -235,8 +229,8 @@ private class Setup(
         val spec =
             ProcessingSpec {
                 logging {
-                    outputChannel = Discard
-                    errorChannel = Discard
+                    outputChannel = Writer.nullWriter()
+                    errorChannel = Writer.nullWriter()
                 }
                 project {
                     basePath = base
@@ -270,18 +264,12 @@ private class Setup(
         }
     }
 
-    /** An in-memory file at [relPath] under the base path the setup was created with. */
-    fun file(relPath: String, content: String): KtFile {
-        val virtualFile = PathedFile(base.resolve(relPath), StringUtilRt.convertLineSeparators(content))
-        val factory = PsiFileFactory.getInstance(module.project) as PsiFileFactoryImpl
-        return factory.trySetupPsiForFile(virtualFile, KotlinLanguage.INSTANCE, true, false) as KtFile
-    }
-
+    /** An in-memory file at [relPath] under the base path the setup was created with, which resolves against the setup's module. */
     @OptIn(KaExperimentalApi::class, KaPlatformInterface::class)
-    fun join(files: List<KtFile>) {
-        val dangling = KaDanglingFileModuleImpl(files, module, KaDanglingFileResolutionMode.PREFER_SELF)
-        files.forEach { it.explicitModule = dangling }
-    }
+    fun file(relPath: String, content: String): KtFile =
+        kotlinFile(module.project, base.resolve(relPath), content).also {
+            it.explicitModule = KaDanglingFileModuleImpl(listOf(it), module, KaDanglingFileResolutionMode.PREFER_SELF)
+        }
 
     /** Lets go of the files of a finished request. Only for a setup that serves one request at a time. */
     fun forget() {
@@ -296,34 +284,11 @@ private class Setup(
     }
 }
 
-/** An in-memory file that reports the path the content belongs at, so path filters, baselines and rules see the real location. */
-private class PathedFile(
-    private val real: Path,
-    text: String
-) : LightVirtualFile(real.fileName.toString(), KotlinFileType.INSTANCE, text) {
-    override fun getPath(): String =
-        real.toString()
-}
-
-private object Discard : Appendable {
-    override fun append(text: CharSequence?): Appendable =
-        this
-
-    override fun append(text: CharSequence?, start: Int, end: Int): Appendable =
-        this
-
-    override fun append(character: Char): Appendable =
-        this
-}
-
 private fun Request.text(key: String): String =
     this[key] as String
 
 private fun Request.texts(key: String): List<String> =
     (this[key] as? List<*>).orEmpty().map { it as String }
-
-private fun Request.pairs(key: String): List<Pair<String, String>> =
-    (this[key] as? List<*>).orEmpty().map { (it as List<*>).let { pair -> pair[0] as String to pair[1] as String } }
 
 private val WORKAROUND_CONFIGURATION =
     Class.forName("dev.detekt.core.tooling.ProcessingSpecSettingsBridgeKt")
