@@ -25,6 +25,9 @@ internal class HookEvent(
     /** The shell command the tool call runs, or null when it runs none. */
     val command: String? = if (tool == "Bash") input?.str("command") else null
 
+    /** Whether the harness sends an event after every tool call. Codex sends one after a shell command or a patch only. */
+    val tellsEveryCall: Boolean = harness == "claude"
+
     /** Files the tool call writes, as absolute paths. */
     fun editedFiles(): List<Path> =
         when (tool) {

@@ -118,7 +118,7 @@ internal class Guidance(
                 }
 
                 "Stop" -> if (heard && !event.stopHookActive) {
-                    blocked = stop(session, record, fresh)
+                    blocked = stop(session, event, record, fresh)
                 }
             }
             log.append(record.entry(event, started, fresh, blocked != null))
@@ -201,16 +201,17 @@ internal class Guidance(
 
     /**
      * What to refuse the end of the turn with: every finding the session introduced and left in place. Each checkout is looked
-     * at first, unless a look at it started after the session's last tool call that could have changed a file unseen.
+     * at first, unless a look at it started after the session's last tool call that could have changed a file unseen. That is
+     * known only of a harness that tells of every tool call.
      *
      * @param fresh receives the findings a refusal tells the agent for the first time
      * @return null when the turn may end
      */
-    private fun stop(session: Session, record: Record, fresh: MutableList<Told>): String? {
+    private fun stop(session: Session, event: HookEvent, record: Record, fresh: MutableList<Told>): String? {
         val asked = monotonic()
         val looks =
             session.checkouts.values.mapNotNull { checkout ->
-                val look = if (checkout.looked) checkout.survey else survey(checkout)
+                val look = if (checkout.looked && event.tellsEveryCall) checkout.survey else survey(checkout)
                 look?.let { checkout to it }
             }
         looks.forEach { (checkout, look) ->
