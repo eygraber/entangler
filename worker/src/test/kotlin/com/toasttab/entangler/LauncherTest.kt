@@ -3,6 +3,7 @@ package com.toasttab.entangler
 import com.google.common.truth.Truth.assertThat
 import com.toasttab.entangler.harness.HookEvent
 import com.toasttab.entangler.transport.Fronts
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import java.nio.file.Files
@@ -51,6 +52,11 @@ class LauncherTest {
         launcher.toFile().setExecutable(true)
     }
 
+    @AfterEach
+    fun remove() {
+        listOf(home, elsewhere).forEach { it.toFile().deleteRecursively() }
+    }
+
     private fun listen() {
         worker.listenUnix(home.resolve("var/run").createDirectories().resolve("worker.sock"))
     }
@@ -96,6 +102,19 @@ class LauncherTest {
             listOf("check", "$elsewhere/a/B.kt", "/abs/C.kt"),
             listOf("format", "$elsewhere/a/B.kt", "/abs/C.kt"),
             listOf("verify", "$elsewhere/a/B.kt", "/abs/C.kt"),
+        ).inOrder()
+    }
+
+    @Test
+    fun `a path with a space in it reaches the worker as one word`() {
+        listen()
+
+        run("", "check", "a b/One.kt", "/c d/Two.kt")
+        run("", "sync", "e f")
+
+        assertThat(commands).containsExactly(
+            listOf("check", "$elsewhere/a b/One.kt", "/c d/Two.kt"),
+            listOf("sync", "$elsewhere/e f"),
         ).inOrder()
     }
 

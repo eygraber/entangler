@@ -34,8 +34,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * The worker's three front doors. Claude Code posts hook events over loopback HTTP, Codex calls an MCP tool over a long-lived
  * socket connection, and command hooks, the launcher and benchmarks use a line protocol on the same socket.
  *
- * Line protocol requests: `HOOK <harness>` followed by the event's JSON, `CMD <words>`, and `CHECK <content bytes> <path>` followed
- * by content to analyze as if it were the file at that path.
+ * Line protocol requests: `HOOK <harness>` followed by the event's JSON, `CMD <words>`, where words after a tab are separated by
+ * tabs, and `CHECK <content bytes> <path>` followed by content to analyze as if it were the file at that path.
  *
  * @param check analyzes content for a path and returns the timings as JSON
  */
@@ -127,12 +127,21 @@ internal class Fronts(
         val reply =
             when (words.firstOrNull()) {
                 "HOOK" -> readJsonObject(input)?.let(::parseObject)?.let { answer(words.getOrElse(1) { "claude" }, it) } ?: "{}"
-                "CMD" -> admin(words.drop(1))
+                "CMD" -> admin(arguments(line))
                 "CHECK" -> checkContent(line, input)
                 else -> ""
             }
         output.write(reply.toByteArray())
         output.flush()
+    }
+
+    /**
+     * The words of a command. Spaces separate them up to the first tab and tabs from there on, so that a word sent after a tab,
+     * as the launcher sends a path, may hold a space.
+     */
+    private fun arguments(line: String): List<String> {
+        val parts = line.removePrefix("CMD").split('\t')
+        return parts.first().split(' ').filter { it.isNotEmpty() } + parts.drop(1)
     }
 
     private fun serveMcp(input: InputStream, output: OutputStream) {
