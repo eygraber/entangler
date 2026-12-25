@@ -16,7 +16,7 @@ class ShadowsTest {
     private val base = Files.createTempDirectory("shadows")
 
     private fun shadows(idle: Duration): Shadows =
-        Shadows(base, Disk(Duration.ZERO), idle)
+        Shadows(base, Disk(Duration.ZERO, UNUSED), idle)
 
     @Test
     fun `callers take turns at a kept tree, and each finds its own content there`() {

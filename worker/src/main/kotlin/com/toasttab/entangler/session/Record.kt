@@ -38,7 +38,10 @@ internal class Record {
     val analyzed: Boolean
         get() = analyses.isNotEmpty() || pending > 0
 
-    /** Notes the [analysis] of the file at [relPath] that went into the reply. */
+    /**
+     * Notes the [analysis] of the file at [relPath] that went into the reply. Of what the analyzer said about it only the start of
+     * the first line is kept: a failure's later lines may quote the file.
+     */
     fun note(relPath: String, analyzer: String, analysis: Analysis) {
         analyses +=
             buildJsonObject {
@@ -48,7 +51,7 @@ internal class Record {
                 put("micros", analysis.took.toMicros())
                 put("cached", analysis.cached)
                 put("findings", analysis.findings.size)
-                put("note", analysis.note)
+                put("note", analysis.note?.lineSequence()?.firstOrNull()?.take(NOTE_KEPT))
             }
     }
 
@@ -91,3 +94,5 @@ internal class Record {
             )
         }
 }
+
+private const val NOTE_KEPT = 300

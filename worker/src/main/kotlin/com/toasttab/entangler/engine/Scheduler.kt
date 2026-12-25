@@ -7,7 +7,6 @@ import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -15,8 +14,9 @@ import java.util.concurrent.atomic.AtomicReference
  * requests share one run.
  *
  * @param analyzers slowest first, so the analyzer a reply waits on longest is the first to start
- * @param warmUpRuns how many times an analyzer's first run on a Kotlin file is repeated, off the record. A worker's first runs
- * are on code the JVM has yet to compile, and the repeats get it compiled before the session's next changes arrive.
+ * @param warmUpRuns how many times an analyzer's first run on a Kotlin file that comes out whole is repeated, off the record. A
+ * worker's first runs are on code the JVM has yet to compile, and the repeats get it compiled before the session's next changes
+ * arrive.
  */
 internal class Scheduler(
     private val analyzers: List<Analyzer>,
@@ -26,9 +26,14 @@ internal class Scheduler(
     private val history: SessionHistory,
     private val onError: (String, Throwable) -> Unit,
 ) {
+    private class Started(
+        val what: String,
+        @Volatile var at: Duration
+    )
+
     private val executor = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("analysis-", 1).factory())
     private val lastCheck = AtomicReference(monotonic())
-    private val unfinished = AtomicInteger()
+    private val unfinished = ConcurrentHashMap.newKeySet<Started>()
     private val warmed = ConcurrentHashMap.newKeySet<String>()
 
     val ids: List<String> = analyzers.map { it.id }
@@ -38,7 +43,7 @@ internal class Scheduler(
         stats.record("content bytes", target.content.length.toLong())
         val now = monotonic()
         stats.record("gap before a check µs", now - lastCheck.getAndSet(now))
-        stats.record("jobs under way at a check", unfinished.get().toLong())
+        stats.record("jobs under way at a check", unfinished.size.toLong())
         return analyzers.filter {
             it.id in only
         }.mapNotNull { analyzer -> submit(analyzer, target)?.let { analyzer.id to it } }.toMap()
@@ -46,7 +51,11 @@ internal class Scheduler(
 
     /** How many runs have not finished, an analyzer's repeats of its first run among them. */
     fun underWay(): Int =
-        unfinished.get()
+        unfinished.size
+
+    /** A run that started longer than [limit] ago and has not finished, when there is one. Each repeat of a first run counts from its own start. */
+    fun stalled(limit: Duration): String? =
+        unfinished.firstOrNull { monotonic() - it.at > limit }?.what
 
     /** Closes what the analyzers keep alive between requests and have not used for [idle]. */
     fun trim(idle: Duration) {
@@ -96,12 +105,11 @@ internal class Scheduler(
 
     private fun fly(analyzer: Analyzer, target: Target, key: String, plan: Plan.Run): CompletableFuture<Analysis> {
         val flight = CompletableFuture<Analysis>()
-        val queued = monotonic()
-        val warmUp = warmUpRuns > 0 && target.relPath.endsWith(".kt") && warmed.add(analyzer.id)
-        unfinished.incrementAndGet()
+        val started = Started("${analyzer.id} on ${target.relPath}", monotonic())
+        unfinished += started
         executor.execute {
             try {
-                stats.record("wait for a thread µs|${analyzer.id}", monotonic() - queued)
+                stats.record("wait for a thread µs|${analyzer.id}", monotonic() - started.at)
                 val analysis = analyze(analyzer, target, plan)
                 try {
                     stats.record(
@@ -117,11 +125,14 @@ internal class Scheduler(
                 } finally {
                     flight.complete(analysis)
                 }
-                if (warmUp) {
-                    repeat(warmUpRuns) { attempt(plan.body) }
+                if (warmUpRuns > 0 && analysis.outcome == Outcome.OK && target.relPath.endsWith(".kt") && warmed.add(analyzer.id)) {
+                    repeat(warmUpRuns) {
+                        started.at = monotonic()
+                        attempt(plan.body)
+                    }
                 }
             } finally {
-                unfinished.decrementAndGet()
+                unfinished -= started
             }
         }
         return flight

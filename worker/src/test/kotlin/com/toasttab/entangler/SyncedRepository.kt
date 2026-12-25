@@ -129,7 +129,7 @@ internal class SyncedRepository {
 
     /** A worker's view, which believes nothing an earlier one read. */
     fun wirings(): Wirings =
-        Wirings(home, Disk(Duration.ZERO), Toolchain(home) {}, Runnable::run) {}
+        Wirings(home, Disk(Duration.ZERO, UNUSED), Toolchain(home) {}, Runnable::run) {}
 
     fun runs(root: Path): Int =
         root.resolve("runs").takeIf { it.exists() }?.readLines()?.size ?: 0

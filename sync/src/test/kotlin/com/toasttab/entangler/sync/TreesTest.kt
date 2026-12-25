@@ -31,7 +31,35 @@ class TreesTest {
         val sources = project.objects.sourceDirectorySet("main", "main")
         sources.srcDirs("src/main/kotlin", "src/main/java")
 
-        assertThat(paths(sources)).containsExactly("src/main/kotlin", "src/main/java")
+        assertThat(reader.trees(sources)).containsExactly(mapOf("path" to "src/main/kotlin"), mapOf("path" to "src/main/java"))
+    }
+
+    @Test
+    fun `a set of source directories keeps the patterns that narrow it, its own and its filter's`() {
+        val sources = project.objects.sourceDirectorySet("main", "main")
+        sources.srcDirs("src/main/kotlin")
+        sources.exclude("**/generated/**")
+        sources.filter.include("**/*.kt").exclude("**/scratch/**")
+
+        assertThat(reader.trees(sources)).containsExactly(
+            mapOf(
+                "path" to "src/main/kotlin",
+                "includes" to listOf("**/*.kt"),
+                "excludes" to listOf("**/generated/**", "**/scratch/**")
+            )
+        )
+    }
+
+    @Test
+    fun `what is narrowed by more than patterns tell is reported as inexact`() {
+        val twice = project.objects.sourceDirectorySet("main", "main")
+        twice.srcDirs("src/main/kotlin")
+        twice.include("**/api/**")
+        twice.filter.include("**/*.kt")
+        val tested = project.fileTree("src") { it.include { element -> element.name.startsWith("A") } }
+
+        assertThat(reader.trees(twice)).containsExactly(mapOf("path" to "src/main/kotlin", "includes" to listOf("**/api/**"), "inexact" to true))
+        assertThat(reader.trees(tested)).containsExactly(mapOf("path" to "src", "inexact" to true))
     }
 
     @Test

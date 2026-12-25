@@ -8,6 +8,9 @@ import java.util.concurrent.Executor
 /** How long a fact about a file another program can change is believed before it is read again. */
 internal val FRESH: Duration = Duration.ofSeconds(1)
 
+/** How long what was read is kept once nothing asks for it. */
+internal val UNUSED: Duration = Duration.ofMinutes(30)
+
 /**
  * Remembers each answer for a short time, so a fact that another program can change is read at most once per interval. Requests
  * for a key that is being read wait for that read.
@@ -30,15 +33,17 @@ internal class Fresh<K : Any, V>(
  * A request therefore never waits for a fact that is slow to read after a pause, and the first one after a change may get the
  * answer from before it. The first request for a key does the reading itself.
  *
+ * @param unused how long an answer is kept once nothing asks for its key
  * @param read the value for a key, given the value last read for it, or null the first time
  */
 internal class Refreshed<K : Any, V : Any>(
     interval: Duration,
+    unused: Duration,
     refresher: Executor,
     read: (K, V?) -> V
 ) {
     private val answers =
-        Caffeine.newBuilder().refreshAfterWrite(interval.coerceAtLeast(Duration.ofNanos(1))).executor(refresher).build(
+        Caffeine.newBuilder().refreshAfterWrite(interval.coerceAtLeast(Duration.ofNanos(1))).expireAfterAccess(unused).executor(refresher).build(
             object : CacheLoader<K, V> {
                 override fun load(key: K): V =
                     read(key, null)

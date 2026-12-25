@@ -12,7 +12,7 @@ class RefreshedTest {
     private val reads = mutableListOf<Pair<String, Int?>>()
 
     private fun counting(refresher: Executor): Refreshed<String, Int> =
-        Refreshed(INTERVAL, refresher) { key, last ->
+        Refreshed(INTERVAL, UNUSED, refresher) { key, last ->
             reads += key to last
             (last ?: 0) + 1
         }
@@ -54,10 +54,24 @@ class RefreshedTest {
     }
 
     @Test
+    fun `an answer nothing asks for is forgotten, and the next request reads from nothing`() {
+        val refreshed =
+            Refreshed<String, Int>(Duration.ofMinutes(1), INTERVAL, Runnable::run) { key, last ->
+                reads += key to last
+                (last ?: 0) + 1
+            }
+        refreshed.get("a")
+        Thread.sleep(INTERVAL.multipliedBy(3))
+
+        assertThat(refreshed.get("a")).isEqualTo(1)
+        assertThat(reads).containsExactly("a" to null, "a" to null).inOrder()
+    }
+
+    @Test
     fun `a reading that fails leaves the last answer in place`() {
         var failing = false
         val refreshed =
-            Refreshed<String, Int>(INTERVAL, Runnable::run) { _, last ->
+            Refreshed<String, Int>(INTERVAL, UNUSED, Runnable::run) { _, last ->
                 check(!failing) { "cannot be read" }
                 (last ?: 0) + 1
             }

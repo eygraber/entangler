@@ -4,6 +4,7 @@ import com.github.benmanes.caffeine.cache.Caffeine
 import com.toasttab.entangler.Disk
 import com.toasttab.entangler.Home
 import com.toasttab.entangler.Refreshed
+import com.toasttab.entangler.UNUSED
 import com.toasttab.entangler.list
 import com.toasttab.entangler.long
 import com.toasttab.entangler.obj
@@ -70,7 +71,7 @@ internal class Wirings(
         val model: BuildModel
     )
 
-    private val views = Refreshed<Worktree, Wiring>(VIEW, refresher, ::look)
+    private val views = Refreshed<Worktree, Wiring>(VIEW, UNUSED, refresher, ::look)
     private val loaded =
         Caffeine.newBuilder().maximumWeight(MODEL_CHARACTERS_KEPT).weigher<Path, Loaded> { _, it -> it.characters }.executor(Runnable::run)
             .build<Path, Loaded>()
@@ -169,26 +170,35 @@ internal class Wirings(
     }
 
     /**
-     * Names a build's logic as the worktree has it: the content of [files], whatever of it is staged or committed. Settings
-     * scripts and version catalogs are not part of it, except for the versions a catalog pins for what Spotless loads and for
-     * the buf executable, since a model holds Spotless's steps and the executable as they were with those versions. The sync
-     * script is, so a model read by another version of it is not taken for current.
+     * Names a build's logic as the worktree has it: the content of [files], whatever of it is staged or committed. A settings
+     * script counts without the lines that include projects: a new project is known by its build script, and leaves the wiring
+     * of the others as it was. Version catalogs are not part of it, except for the versions a catalog pins for what Spotless
+     * loads and for the buf executable, since a model holds Spotless's steps and the executable as they were with those versions.
+     * The sync script is, so a model read by another version of it is not taken for current.
      *
      * @param files what [logicFiles] lists for the build
      * @param follows the catalog keys that pinned those versions when the build was last synced
      */
     private fun logic(root: Path, files: List<String>, follows: List<Follow>): String {
-        val contents = files.joinToString("\n") { "$it ${disk.identity(listOf(root.resolve(it)))}" }
+        val contents = files.joinToString("\n") { "$it ${named(root.resolve(it))}" }
         val pinned =
             follows.filter { it.tool in HELD }.map { "${it.catalog}:${it.key}=${toolchain.versions(root.resolve(it.catalog))[it.key]}" }
                 .distinct().sorted().joinToString("\n")
         return sha256("$contents\n${disk.identity(listOf(home.syncScript, home.syncLogic))}\n$pinned").take(NAME_LENGTH)
     }
 
+    /** Names what a file of the build logic holds, a settings script by what it holds besides the lines that include projects. */
+    private fun named(file: Path): String =
+        if (file.name in SETTINGS) {
+            sha256(disk.text(file).orEmpty().lineSequence().filterNot(INCLUDE::containsMatchIn).joinToString("\n"))
+        } else {
+            disk.identity(listOf(file))
+        }
+
     /**
-     * The files of the logic of the build at [build] that the worktree has, tracked or not, relative to it: its root build
-     * scripts, `gradle.properties`, script plugins, `buildSrc` and the builds it includes. A build included from outside the
-     * worktree is not among them, since git lists nothing there.
+     * The files of the logic of the build at [build] that the worktree has, tracked or not, relative to it: its root build and
+     * settings scripts, `gradle.properties`, script plugins, `buildSrc` and the builds it includes. A build included from outside
+     * the worktree is not among them, since git lists nothing there.
      *
      * @return null when git cannot list them
      */
@@ -220,13 +230,14 @@ internal class Wirings(
         attempts[key] = Attempt(started, running = true, failed = false)
         var failed = true
         val out = home.scratch.resolve("sync/${sha256(key).take(NAME_LENGTH)}")
+        val before = logicFiles(root, build, find(worktree, build).second?.included.orEmpty()).orEmpty()
         val result =
             try {
                 out.deleteRecursively()
                 out.createDirectories()
                 val exit = gradle(root, build, out, offline = true).takeIf { it == 0 } ?: gradle(root, build, out, offline = false)
                 if (exit == 0) {
-                    ingest(worktree, build, out, started).also { failed = false }
+                    ingest(worktree, build, out, started, before).also { failed = false }
                 } else {
                     "Gradle exit $exit, see ${home.logs.resolve(SYNC_LOG)}"
                 }
@@ -285,10 +296,11 @@ internal class Wirings(
     /**
      * Stores what the projects reported into [out], next to what the model for the same build logic already held.
      *
-     * @return null, with nothing stored, when a file of the build logic or a project's build script changed after [started]:
-     * what Gradle read is then not known to be what the worktree has now
+     * @param before the files of the build logic there were when the sync began
+     * @return null, with nothing stored, when a file of the build logic, a project's build script or a version catalog was
+     * written after [started], or one of [before] is gone: what Gradle read is then not known to be what the worktree has now
      */
-    private fun ingest(worktree: Worktree, build: String, out: Path, started: Instant): String? {
+    private fun ingest(worktree: Worktree, build: String, out: Path, started: Instant, before: List<String>): String? {
         val root = worktree.root
         val now = Instant.now()
         val reported =
@@ -308,7 +320,8 @@ internal class Wirings(
         val follows = follows(root, build, reported, states.values)
         val included = reported.firstOrNull { it.str("path") == ":" }?.strings("included").orEmpty()
         val files = checkNotNull(logicFiles(root, build, included)) { "git could not list the build logic" }
-        if ((files + reported.mapNotNull { it.str("script") }).any { root.resolve(it).toFile().lastModified() > started.toEpochMilli() }) {
+        val read = files + reported.mapNotNull { it.str("script") } + catalogs(build)
+        if (before.any { it !in files } || read.any { root.resolve(it).toFile().lastModified() > started.toEpochMilli() }) {
             return null
         }
         val logic = logic(root, files, follows)
@@ -383,7 +396,7 @@ internal class Wirings(
                     FETCHED.find(file)?.let { Triple(tool, listOf(it.groupValues[1]), it.groupValues[2]) }
                 }
         val catalogs =
-            listOf(if (build.isEmpty()) CATALOG else "$build/$CATALOG", CATALOG).distinct().filter { root.resolve(it).exists() }
+            catalogs(build).filter { root.resolve(it).exists() }
                 .map { Triple(it, catalogVersions(root.resolve(it)), catalogReferences(root.resolve(it))) }
         return (tools + loaded).mapNotNull { (tool, groups, version) ->
             catalogs.firstNotNullOfOrNull { (catalog, pinned, references) ->
@@ -392,6 +405,10 @@ internal class Wirings(
             }
         }.distinctBy { listOf(it.tool, it.version, it.catalog, it.key) }
     }
+
+    /** The version catalogs a build at [build] reads, relative to the checkout: its own and the checkout's. */
+    private fun catalogs(build: String): List<String> =
+        listOf(if (build.isEmpty()) CATALOG else "$build/$CATALOG", CATALOG).distinct()
 
     private fun store(main: Path, build: String): Path =
         home.sync.resolve(
@@ -418,7 +435,10 @@ private val HELD = setOf(SPOTLESS, BUF)
 /** A file in Gradle's cache of fetched modules: its group and its version. */
 private val FETCHED = Regex("/modules-2/files-2\\.1/([^/]+)/[^/]+/([^/]+)/[0-9a-f]+/[^/]+$")
 private const val ROOT_BUILD = "root"
-private val LOGIC = BUILD_SCRIPTS + listOf("gradle.properties", "gradle/*.gradle", "gradle/*.gradle.kts", "buildSrc")
+private val LOGIC = BUILD_SCRIPTS + SETTINGS + listOf("gradle.properties", "gradle/*.gradle", "gradle/*.gradle.kts", "buildSrc")
+
+/** A line of a settings script that includes projects, and not one that includes a build. */
+private val INCLUDE = Regex("""^\s*include[\s(]""")
 private const val NAME_LENGTH = 16
 private const val REPO_HASH_LENGTH = 8
 
