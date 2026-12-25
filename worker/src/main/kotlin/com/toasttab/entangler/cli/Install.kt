@@ -1,13 +1,11 @@
 package com.toasttab.entangler.cli
 
 import com.toasttab.entangler.Home
-import com.toasttab.entangler.json
 import com.toasttab.entangler.list
 import com.toasttab.entangler.obj
 import com.toasttab.entangler.parseObject
 import com.toasttab.entangler.str
 import com.toasttab.entangler.transport.MCP_TOOL
-import com.toasttab.entangler.workspace.Repo
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -17,7 +15,6 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
-import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
@@ -145,28 +142,6 @@ internal class Install(
         return listOfNotNull(link(), if (claude) claude() else null, if (codex) codex() else null).joinToString("\n")
     }
 
-    /**
-     * Moves an installation made for chosen repositories to one for every session: takes this tool's entries out of the checkouts
-     * it had been pointed at and writes the settings of each harness they were set up for.
-     */
-    fun migrate(): String {
-        val registry = home.root.resolve(REGISTRY)
-        val roots =
-            (content(registry)?.let { runCatching { json.parseToJsonElement(it) }.getOrNull() } as? JsonArray).orEmpty()
-                .filterIsInstance<JsonObject>().mapNotNull { it.str("root") }.map(Path::of)
-        val claude = roots.map { it.resolve(".claude/settings.local.json") }.filter(::holdsOurs)
-        val codex = roots.map { it.resolve(".codex/hooks.json") }.filter(::holdsOurs)
-        val servers = roots.flatMap { Repo(it).checkouts() }.map { it.resolve(".codex/config.toml") }.mapNotNull(::cleanServer)
-        val cleaned = (claude + codex).map { clean(it, discard = true) } + servers
-        registry.deleteIfExists()
-        home.root.resolve(TOKEN).deleteIfExists()
-        if (claude.isEmpty() && codex.isEmpty()) {
-            return cleaned.joinToString("\n")
-        }
-        val moved = listOfNotNull(link(), if (claude.isEmpty()) null else claude(), if (codex.isEmpty()) null else codex())
-        return (cleaned + moved).joinToString("\n")
-    }
-
     /** The directories of a harness's installs: the one named [name] and any named after it with a suffix. */
     private fun homes(name: String): List<Path> =
         runCatching { userHome.listDirectoryEntries() }.getOrDefault(emptyList())
@@ -188,7 +163,7 @@ internal class Install(
     private fun clean(file: Path, discard: Boolean): String {
         val result = rewrite(file) { hooks -> hooks }
         if (discard && content(file)?.let(::parseObject)?.isEmpty() == true) {
-            discard(file)
+            file.deleteIfExists()
         }
         return result.replaceFirst("wrote", "cleaned")
     }
@@ -198,22 +173,11 @@ internal class Install(
         val toml = content(file)?.takeIf { TOML_BEGIN in it } ?: return null
         val left = strip(toml)
         if (left.isBlank()) {
-            discard(file)
+            file.deleteIfExists()
         } else {
             file.writeText(left)
         }
         return "cleaned $file"
-    }
-
-    /** Removes [file], and the directory it was in when that leaves it empty, unless the directory is a harness's own. */
-    private fun discard(file: Path) {
-        file.deleteIfExists()
-        if (file.parent.parent != userHome) {
-            try {
-                Files.delete(file.parent)
-            } catch (_: IOException) {
-            }
-        }
     }
 
     /** Drops this tool's handlers from [file], applies [add] to what is left, and writes the result. */
@@ -243,7 +207,7 @@ internal class Install(
 
     private fun ours(handler: JsonElement): Boolean {
         val fields = handler as? JsonObject ?: return false
-        return fields.str("url")?.contains("/hook/claude") == true || fields.str("command")?.let(LAUNCHED::containsMatchIn) == true ||
+        return fields.str("url")?.contains("/hook/claude") == true || fields.str("command")?.startsWith("$LAUNCHER hook ") == true ||
             fields.str("server") == "entangler"
     }
 
@@ -299,12 +263,9 @@ private const val CODEX_HOOKS = "hooks.json"
 private const val CODEX_CONFIG = "config.toml"
 private const val LAUNCHER = "~/.entangler/bin/entangle"
 private const val CODEX_SERVER = "[mcp_servers.entangler]\ncommand = \"/bin/sh\"\nargs = [\"-c\", \"exec ~/.entangler/bin/entangle-mcp\"]"
-private val LAUNCHED = Regex("/bin/entangler? hook ")
-private const val REGISTRY = "var/repos.json"
-private const val TOKEN = "var/run/token"
-private const val CLAUDE_READY = "Claude Code: no further setup. Its sessions take these hooks up, ones already running included."
+private const val CLAUDE_READY = "Claude Code: no additional setup. Open sessions pick the hooks up too."
 private const val CODEX_TRUST =
-    "Codex: trust these hooks when Codex next opens, with \"Trust all and continue\". Codex leaves them off until you do. " +
-        "Trust is kept per Codex home, so answer in each one you launch Codex with."
+    "Codex: the hooks stay off until you trust them. Choose \"Trust all and continue\" when Codex next opens, in each Codex " +
+        "home you use."
 private const val TOML_BEGIN = "# >>> entangler"
 private const val TOML_END = "# <<< entangler"

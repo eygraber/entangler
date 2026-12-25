@@ -105,22 +105,6 @@ class InstallTest {
     }
 
     @Test
-    fun `hooks installed with a token, a path to the launcher or its old name are replaced`() {
-        install.claude()
-        settings.writeText(
-            settings.readText().replace("$URL\"", "$URL/0123abcd\"").replaceFirst(LAUNCHED, "/somewhere/entangler/bin/entangle hook")
-                .replace(LAUNCHED, "/somewhere/entangler/bin/entangler hook")
-        )
-
-        install.claude()
-
-        assertThat(settings.readText()).doesNotContain("/somewhere/")
-        assertThat(settings.readText()).doesNotContain("0123abcd")
-        assertThat(occurrences(settings, "$LAUNCHED claude")).isEqualTo(2)
-        assertThat(occurrences(settings, "$URL\"")).isEqualTo(3)
-    }
-
-    @Test
     fun `removing leaves the settings as they were, byte for byte, and takes the link away`() {
         settings.writeText(EXISTING)
         install.link()
@@ -166,16 +150,16 @@ class InstallTest {
 
     @Test
     fun `installing for claude says nothing more is needed when the hooks are new, and nothing when they are as they were`() {
-        assertThat(install.claude()).contains("no further setup")
-        assertThat(install.claude()).doesNotContain("no further setup")
+        assertThat(install.claude()).contains("no additional setup")
+        assertThat(install.claude()).doesNotContain("no additional setup")
     }
 
     @Test
     fun `installing for codex says to trust the hooks when they are new or changed, and not when they are as they were`() {
-        assertThat(install.codex()).contains("trust these hooks")
-        assertThat(install.codex()).doesNotContain("trust these hooks")
+        assertThat(install.codex()).contains("until you trust them")
+        assertThat(install.codex()).doesNotContain("until you trust them")
         codexHooks.writeText(codexHooks.readText().replace(LAUNCHED, "/somewhere/bin/entangle hook"))
-        assertThat(install.codex()).contains("trust these hooks")
+        assertThat(install.codex()).contains("until you trust them")
     }
 
     @Test
@@ -199,61 +183,5 @@ class InstallTest {
 
         assertThat(bare.claude()).contains("found no Claude Code settings directory")
         assertThat(bare.codex()).contains("found no Codex settings directory")
-    }
-
-    @Test
-    fun `an installation made for chosen repositories moves to one for every session`() {
-        val repo = base.resolve("repo")
-        val worktree = base.resolve("worktree")
-        repo.resolve(".git/worktrees/one").createDirectories()
-        repo.resolve(".git/worktrees/one/gitdir").writeText("$worktree/.git\n")
-        listOf(repo.resolve(".claude"), repo.resolve(".codex"), worktree.resolve(".codex"), tool.resolve("var/run")).forEach {
-            it.createDirectories()
-        }
-        val local = repo.resolve(".claude/settings.local.json")
-        local.writeText(
-            """{"permissions":{"allow":["Bash(ls)"]},"hooks":{"Stop":[{"hooks":[{"type":"http","url":"$URL/0123abcd"}]}]}}"""
-        )
-        repo.resolve(".codex/hooks.json").writeText(
-            """{"hooks":{"Stop":[{"hooks":[{"type":"mcp_tool","server":"entangler","tool":"static_analysis"}]}]}}"""
-        )
-        val server = "# >>> entangler\n[mcp_servers.entangler]\ncommand = \"$tool/bin/entangle-mcp\"\n# <<< entangler\n"
-        listOf(repo, worktree).forEach { it.resolve(".codex/config.toml").writeText(server) }
-        tool.resolve("var/repos.json").writeText("""[{"root":"$repo"}]""")
-        tool.resolve("var/run/token").writeText("0123abcd")
-
-        install.migrate()
-
-        assertThat(parseObject(local.readText())).isEqualTo(parseObject("""{"permissions":{"allow":["Bash(ls)"]}}"""))
-        assertThat(repo.resolve(".codex").exists()).isFalse()
-        assertThat(worktree.resolve(".codex").exists()).isFalse()
-        assertThat(tool.resolve("var/repos.json").exists()).isFalse()
-        assertThat(tool.resolve("var/run/token").exists()).isFalse()
-        assertThat(settings.readText()).contains("\"$URL\"")
-        assertThat(codexHooks.readText()).contains("$LAUNCHED codex")
-        assertThat(Files.readSymbolicLink(link)).isEqualTo(tool)
-    }
-
-    @Test
-    fun `only the harnesses a repository was set up for move`() {
-        val repo = base.resolve("repo")
-        repo.resolve(".claude").createDirectories()
-        repo.resolve(".claude/settings.local.json").writeText("""{"hooks":{"Stop":[{"hooks":[{"type":"http","url":"$URL/0123abcd"}]}]}}""")
-        tool.resolve("var").createDirectories()
-        tool.resolve("var/repos.json").writeText("""[{"root":"$repo"}]""")
-
-        install.migrate()
-
-        assertThat(repo.resolve(".claude").exists()).isFalse()
-        assertThat(settings.readText()).contains("\"$URL\"")
-        assertThat(codexHooks.exists()).isFalse()
-    }
-
-    @Test
-    fun `an installation that was never made for a repository has nothing to move`() {
-        assertThat(install.migrate()).isEqualTo("")
-
-        assertThat(settings.exists()).isFalse()
-        assertThat(link.exists()).isFalse()
     }
 }
