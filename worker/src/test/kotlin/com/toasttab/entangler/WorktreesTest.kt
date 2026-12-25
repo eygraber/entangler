@@ -28,6 +28,9 @@ class WorktreesTest {
     private fun concerned(command: String, directory: Path?): List<Path> =
         worktrees.concerned(command, directory).map { it.root }
 
+    private fun ranIn(command: String, directory: Path): Path? =
+        worktrees.ranIn(command, directory)?.root
+
     @Test
     fun `a file belongs to the closest checkout above it`() {
         val (worktree, relPath) = worktrees.find(main.resolve("app/src/A.kt"))!!
@@ -137,5 +140,22 @@ class WorktreesTest {
         assertThat(concerned("cd `pwd`/app && ./gradlew detekt", linked)).isEmpty()
         assertThat(concerned("cd - && ./gradlew detekt", linked)).isEmpty()
         assertThat(concerned("cd ~ && ./gradlew detekt", linked)).isEmpty()
+        assertThat(concerned("cd && ./gradlew detekt", linked)).isEmpty()
+        assertThat(concerned("pushd app && ./gradlew detekt", linked)).isEmpty()
+    }
+
+    @Test
+    fun `a command runs in the one checkout all of it is in`() {
+        assertThat(ranIn("./gradlew detekt", linked.resolve("app"))).isEqualTo(linked)
+        assertThat(ranIn("cd app && ./gradlew detekt\ncd ../lib && ./gradlew lint", linked)).isEqualTo(linked)
+        assertThat(ranIn("cp $main/A.kt A.kt && ./gradlew detekt", linked)).isEqualTo(linked)
+    }
+
+    @Test
+    fun `a command that is in two checkouts, outside every one, or where only the shell knows runs in none`() {
+        assertThat(ranIn("cd $main && ./gradlew detekt; cd $linked && ./gradlew lint", linked)).isNull()
+        assertThat(ranIn("cd .. && ./gradlew detekt", linked)).isNull()
+        assertThat(ranIn("cd \"\$DIR\" && ./gradlew detekt | tee $linked/out.log", linked)).isNull()
+        assertThat(ranIn("./gradlew detekt", base)).isNull()
     }
 }

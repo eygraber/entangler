@@ -21,7 +21,10 @@ import com.toasttab.entangler.workspace.Wirings
 import com.toasttab.entangler.workspace.Worktrees
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import java.nio.file.Files
+import java.nio.file.attribute.FileTime
 import java.time.Duration
+import java.time.Instant
 import java.time.InstantSource
 import java.util.concurrent.Executors
 import kotlin.io.path.createDirectories
@@ -34,26 +37,41 @@ private const val AFTER = "class A {\n    val old = name!!\n    val new = other!
 private const val ROOT_PROJECT = """{"path": ":", "dir": "", "script": "build.gradle", "tasks": {"detekt": ["detekt"]}}"""
 private const val APP_PROJECT = """{"path": ":app", "dir": "app", "script": "app/build.gradle", "tasks": {"detekt": ["detekt"]}}"""
 private const val EDIT = ""","tool_name":"Edit","tool_input":{"file_path":"$SOURCE","old_string":"a","new_string":"b"}"""
+private const val LONGER = "class A {\n    val old = name!!\n    val new = other!!\n    val more = third!!\n}\n"
+private const val PROPOSAL =
+    ""","tool_name":"Edit","tool_input":{"file_path":"$SOURCE","old_string":"    val new = other!!\n","new_string":"    val new = other!!\n    val more = third!!\n"}"""
+private const val OTHER = "app/src/B.kt"
+private const val MARKED = "class B {\n    val b = name!!\n}\n"
+private const val CLEAN = "class C\n"
+private const val BROKEN = "class A {\n    val old = name!!\n    broken\n}\n"
+private const val SHELL = ""","tool_name":"Bash","tool_input":{"command":"python3 rewrite.py"}"""
+private const val GRADLE = ""","tool_name":"Bash","tool_input":{"command":"./gradlew detekt"}"""
 private const val SPACED = "app/src/Two Words.kt"
 private const val SPACED_EDIT = ""","tool_name":"Edit","tool_input":{"file_path":"$SPACED","old_string":"a","new_string":"b"}"""
 
 /**
  * Stands in for detekt once the checkout's builds are synced: reports every line that asserts a value is not null, and as
- * unformatted every line that ends in a space.
+ * unformatted every line that ends in a space. Content with `broken` in it does not compile. While it is not [able], it covers
+ * a file and cannot run.
  */
 private class Marked(
     private val wirings: Wirings
 ) : Analyzer {
     override val id = "detekt"
 
+    @Volatile
+    var able = true
+
     override fun plan(target: Target): Plan =
         if (wirings.of(target.worktree).models.isEmpty()) {
             Plan.NotApplicable
+        } else if (!able) {
+            Plan.Skip("classpath", "nothing is built yet")
         } else {
             Plan.Run("marked", null, null) {
                 timed {
                     Verdict(
-                        Outcome.OK,
+                        if ("broken" in target.content) Outcome.DEGRADED else Outcome.OK,
                         target.content.lines().mapIndexedNotNull { index, line ->
                             when {
                                 "!!" in line -> Finding("detekt", "Marked", "asserts a value is not null", index + 1, 1)
@@ -74,9 +92,10 @@ class GuidanceTest {
     private val wirings = synced.wirings()
     private val settings = Settings(home, mapOf("ENTANGLER_EDIT_WAIT_MS" to "0", "ENTANGLER_STOP_WAIT_MS" to "10000"))
     private val stats = Stats(Journal(home.logs, "stats"), InstantSource.system()) { _, _ -> }
+    private val marked = Marked(wirings)
     private val scheduler =
         Scheduler(
-            analyzers = listOf(Marked(wirings)),
+            analyzers = listOf(marked),
             cache = ResultCache(100),
             buildStamp = "",
             executor = Executors.newVirtualThreadPerTaskExecutor(),
@@ -111,6 +130,12 @@ class GuidanceTest {
         go.writeText("")
     }
 
+    /** Makes the commit the checkout is at the one its branch left the default branch at. */
+    private fun branchFromHere() {
+        synced.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        synced.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    }
+
     private fun hook(name: String, more: String = ""): String =
         guidance.handle(HookEvent.parse("claude", parseObject("""{"hook_event_name":"$name","session_id":"s","cwd":"${synced.main}"$more}""")!!))
 
@@ -119,6 +144,19 @@ class GuidanceTest {
         go.writeText("")
         await { wirings.of(synced.worktree).models.isNotEmpty() }
     }
+
+    private fun sync() {
+        go.writeText("")
+        wirings.sync(synced.worktree)
+    }
+
+    /** Waits for every analysis that was started to finish. */
+    private fun settle() {
+        await { scheduler.underWay() == 0 }
+    }
+
+    private fun said(reply: String): String =
+        parseObject(reply)!!.obj("hookSpecificOutput")!!.str("additionalContext")!!
 
     @Test
     fun `a file changed before its checkout was synced is checked once it is, against what it held before`() {
@@ -133,6 +171,149 @@ class GuidanceTest {
         assertThat(stopped.str("reason")).contains(SOURCE)
         assertThat(stopped.str("reason")).contains("3:1 detekt Marked")
         assertThat(stopped.str("reason")).doesNotContain("2:1 detekt Marked")
+    }
+
+    @Test
+    fun `an edit that is proposed and never made is not reported`() {
+        sync()
+        synced.main.resolve(SOURCE).writeText(AFTER)
+        hook("PostToolUse", EDIT)
+
+        hook("PreToolUse", PROPOSAL)
+        settle()
+        val prompted = said(hook("UserPromptSubmit"))
+
+        assertThat(prompted).contains("3:1 detekt Marked")
+        assertThat(prompted).doesNotContain("4:1 detekt Marked")
+    }
+
+    @Test
+    fun `what a file already held is not told when the analyzer could not check it at first`() {
+        sync()
+        marked.able = false
+        synced.main.resolve(SOURCE).writeText(AFTER)
+        hook("PostToolUse", EDIT)
+        settle()
+
+        marked.able = true
+        synced.main.resolve(SOURCE).writeText(LONGER)
+        hook("PostToolUse", EDIT)
+        val reason = parseObject(hook("Stop"))!!.str("reason")
+
+        assertThat(reason).contains("3:1 detekt Marked")
+        assertThat(reason).contains("4:1 detekt Marked")
+        assertThat(reason).doesNotContain("2:1 detekt Marked")
+    }
+
+    @Test
+    fun `nothing is told about a file whose earlier content the analyzer cannot be believed about`() {
+        sync()
+        synced.main.resolve(SOURCE).writeText(BROKEN)
+        synced.git("commit", "--quiet", "-am", "broken")
+
+        synced.main.resolve(SOURCE).writeText(AFTER)
+        hook("PostToolUse", EDIT)
+
+        assertThat(hook("Stop")).isEqualTo(Replies.NONE)
+    }
+
+    @Test
+    fun `a look takes in so many changed files at a time, and the next takes in the rest`() {
+        sync()
+        hook("SessionStart")
+        repeat(45) { synced.main.resolve("app/src/Many$it.kt").writeText(MARKED) }
+
+        hook("PostToolUse", SHELL)
+        hook("Stop")
+        val reason = parseObject(hook("Stop"))!!.str("reason")
+
+        assertThat(reason).contains("and 30 more\n")
+    }
+
+    @Test
+    fun `a file that differed before the session came to its checkout is not the session's`() {
+        sync()
+        synced.main.resolve(OTHER).writeText(MARKED)
+        Files.setLastModifiedTime(synced.main.resolve(OTHER), FileTime.from(Instant.now() - Duration.ofMinutes(1)))
+        hook("SessionStart")
+
+        hook("PostToolUse", SHELL)
+
+        assertThat(hook("Stop")).isEqualTo(Replies.NONE)
+    }
+
+    @Test
+    fun `a file a shell command changes is the session's, and is told once`() {
+        sync()
+        hook("SessionStart")
+        synced.main.resolve(OTHER).writeText(MARKED)
+
+        hook("PostToolUse", SHELL)
+        val reason = parseObject(hook("Stop"))!!.str("reason")
+        settle()
+
+        assertThat(reason).contains("$OTHER\n  2:1 detekt Marked")
+        assertThat(hook("UserPromptSubmit")).isEqualTo(Replies.NONE)
+    }
+
+    @Test
+    fun `a turn that ends on its second try says nothing, and what was not told is told at the next prompt`() {
+        sync()
+        synced.main.resolve(SOURCE).writeText(AFTER)
+        hook("PostToolUse", EDIT)
+
+        assertThat(hook("Stop", ""","stop_hook_active":true""")).isEqualTo(Replies.NONE)
+        settle()
+
+        assertThat(said(hook("UserPromptSubmit"))).contains("3:1 detekt Marked")
+    }
+
+    @Test
+    fun `a finding that was fixed and comes back is told again`() {
+        sync()
+        synced.main.resolve(SOURCE).writeText(AFTER)
+        hook("PostToolUse", EDIT)
+        hook("Stop")
+        synced.main.resolve(SOURCE).writeText(BEFORE)
+        hook("PostToolUse", EDIT)
+        assertThat(hook("Stop")).isEqualTo(Replies.NONE)
+
+        synced.main.resolve(SOURCE).writeText(AFTER)
+
+        assertThat(said(hook("PostToolUse", EDIT))).contains("3:1 detekt Marked")
+    }
+
+    @Test
+    fun `gradle tasks that repeat the analyzers are answered with what the branch introduces`() {
+        sync()
+        branchFromHere()
+        synced.main.resolve(SOURCE).writeText(AFTER)
+
+        val advised = said(hook("PreToolUse", GRADLE))
+
+        assertThat(advised).contains("the analyzers behind detekt report these problems in the source files this branch changes")
+        assertThat(advised).contains("$SOURCE\n  3:1 detekt Marked")
+        assertThat(advised).doesNotContain("2:1 detekt Marked")
+    }
+
+    @Test
+    fun `gradle tasks that repeat the analyzers are said to be unneeded when the analyzers find nothing`() {
+        sync()
+        branchFromHere()
+        synced.main.resolve("app/src/C.kt").writeText(CLEAN)
+
+        val advised = said(hook("PreToolUse", GRADLE))
+
+        assertThat(advised).contains("detekt in that command repeats analyzers that had already checked the 1 source file this branch changes")
+    }
+
+    @Test
+    fun `nothing is said about gradle tasks when the files hold problems the branch did not introduce`() {
+        sync()
+        branchFromHere()
+        synced.main.resolve(SOURCE).writeText("$BEFORE\nclass Added\n")
+
+        assertThat(hook("PreToolUse", GRADLE)).isEqualTo(Replies.NONE)
     }
 
     @Test
@@ -170,7 +351,7 @@ class GuidanceTest {
 
         assertThat(report).containsAtLeast(
             "events 2, sessions 1",
-            "findings told to the agent: 1, withheld for compile errors: 0",
+            "findings told to the agent: 1, withheld as unreliable: 0",
             "1 detekt Marked",
             "turn ends 1, blocked 1, findings fixed before the turn ended 0, still present 1",
         )

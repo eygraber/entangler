@@ -83,22 +83,44 @@ internal class Worktrees {
         roots.get(directory.toAbsolutePath().normalize(), ::checkout).takeIf { it != NOWHERE }?.let(::worktree)
 
     /**
-     * The worktrees a shell command run in [directory] concerns: those it names by a path inside them, or else the one it changes
+     * The worktrees a shell command run in [directory] concerns: those it names by a path inside them, or else the ones it changes
      * into, or else the one it runs in. A command that changes into a directory outside every worktree, or into one only the
      * shell can resolve, concerns none.
      */
     fun concerned(command: String, directory: Path?): List<Worktree> {
-        val expanded = command.replace("~/", "$USER_HOME/").replace("\$HOME/", "$USER_HOME/")
+        val expanded = expand(command)
         val named = PATHS.findAll(expanded).mapNotNull { path -> runCatching { at(Path.of(path.value)) }.getOrNull() }.distinct().toList()
         if (named.isNotEmpty() || directory == null) {
             return named
         }
-        val into = CHANGE.find(expanded)?.groupValues?.get(1)?.trim('"', '\'')
-        if (into != null && SHELL_ONLY.containsMatchIn(into)) {
-            return emptyList()
-        }
-        return listOfNotNull(runCatching { at(if (into == null) directory else directory.resolve(into)) }.getOrNull())
+        return visits(expanded, directory).orEmpty().mapNotNull { runCatching { at(it) }.getOrNull() }.distinct()
     }
+
+    /**
+     * The worktree every part of a shell command run in [directory] runs in, or null when it runs in more than one, outside
+     * every worktree, or somewhere only the shell can resolve.
+     */
+    fun ranIn(command: String, directory: Path): Worktree? =
+        visits(expand(command), directory)?.map { runCatching { at(it) }.getOrNull() }?.distinct()?.singleOrNull()
+
+    /**
+     * The directories a shell command run in [directory] is in at some point: the ones it changes into, each from the one before,
+     * or [directory] when it changes into none. Null when one of them is only the shell's to resolve.
+     */
+    private fun visits(command: String, directory: Path): List<Path>? {
+        val visited = mutableListOf<Path>()
+        for (change in CHANGE.findAll(command)) {
+            val into = change.groupValues[2].trim('"', '\'')
+            if (change.groupValues[1] != "cd" || SHELL_ONLY.containsMatchIn(into)) {
+                return null
+            }
+            visited.add((visited.lastOrNull() ?: directory).resolve(into).normalize())
+        }
+        return visited.ifEmpty { listOf(directory) }
+    }
+
+    private fun expand(command: String): String =
+        command.replace("~/", "$USER_HOME/").replace("\$HOME/", "$USER_HOME/")
 
     /** The closest git checkout at or above [start] when it has a Gradle wrapper, else nowhere. */
     private fun checkout(start: Path): Path {
@@ -132,8 +154,8 @@ private val CHECKOUTS = Duration.ofMinutes(1)
 /** An absolute path in a shell command: from a slash that starts a word up to whitespace, a quote or an operator. */
 private val PATHS = Regex("""(?<![\w./~-])/[^\s'"`;&|()<>$*?\\]+""")
 
-/** The word after the first `cd` of a shell command. */
-private val CHANGE = Regex("""(?:^|[;&|(])\s*cd\s+([^\s;&|()<>]+)""")
+/** A change of directory in a shell command: the command, and the word after it when it has one. */
+private val CHANGE = Regex("""(?:^|[;&|(\n])\s*(cd|pushd|popd)\b[ \t]*([^\s;&|()<>]*)""")
 
-/** A `cd` target only the shell can resolve: the previous directory, or a word with an expansion in it. */
-private val SHELL_ONLY = Regex("""^-$|[`$*?\[{~]""")
+/** A `cd` target only the shell can resolve: none, which is the home directory, the previous directory, or a word with an expansion in it. */
+private val SHELL_ONLY = Regex("""^-?$|[`$*?\[{~]""")

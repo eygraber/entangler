@@ -472,7 +472,7 @@ internal class TaskTable(
                 files.getOrPut(BUF) { sortedSetOf() } += listOfNotNull(buf.config?.takeIf { !it.startsWith('/') })
             }
         }
-        files.getOrPut(SPOTLESS) { sortedSetOf() } += states.flatMap { it.local }.mapNotNull(::sourceOf)
+        files.getOrPut(SPOTLESS) { sortedSetOf() } += states.flatMap { it.local }.map { sourceOf(it) ?: it }
         reads =
             files.mapValues { (analyzer, paths) ->
                 paths.map { Tree(it, everything) } +
@@ -496,8 +496,8 @@ internal class TaskTable(
 
     /**
      * The first of [files] that a task running [analyzers] reads and no analyzer here does: rule configuration, a baseline, the
-     * source of a rule jar, what a format of the formatter that could not be read covers, buf's settings, and for lint the
-     * resource and build files it also checks.
+     * source of a rule jar, a formatter step's settings file, what a format of the formatter that could not be read covers,
+     * buf's settings, and for lint the Java, resource and build files it also checks.
      */
     fun alsoReads(analyzers: Set<String>, files: List<String>): String? {
         val trees = analyzers.flatMap { reads[it].orEmpty() }
@@ -627,5 +627,5 @@ private const val PROTO = ".proto"
 internal val BUF_SETTINGS = listOf("buf.yaml", "buf.work.yaml", "buf.lock")
 private const val COMMON_PER_ANALYZER = 4
 
-/** What Android lint checks besides Kotlin and Java sources, which the lint analyzer here does not. */
-private val LINT_ALSO_READS = listOf(".xml", ".toml", ".gradle", ".gradle.kts")
+/** What Android lint checks besides Kotlin sources, which the lint analyzer here does not. */
+private val LINT_ALSO_READS = listOf(".java", ".xml", ".toml", ".gradle", ".gradle.kts")

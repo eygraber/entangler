@@ -3,14 +3,33 @@ package com.toasttab.entangler.session
 import com.github.benmanes.caffeine.cache.Caffeine
 import com.toasttab.entangler.engine.Analysis
 import com.toasttab.entangler.engine.Finding
-import com.toasttab.entangler.workspace.TreeState
+import com.toasttab.entangler.engine.Outcome
+import com.toasttab.entangler.monotonic
+import com.toasttab.entangler.workspace.SPOTLESS
 import com.toasttab.entangler.workspace.Wiring
 import com.toasttab.entangler.workspace.Worktree
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
+
+/** What an analyzer can say by some deadline about a snapshot, or about the change from one snapshot to another. */
+internal sealed interface Reading {
+    /** An analysis it needs has not finished. */
+    data object Pending : Reading
+
+    /** An analysis it needs cannot be believed, which leaves [withheld] findings unsaid. */
+    class Unreliable(
+        val withheld: Int
+    ) : Reading
+
+    class Findings(
+        val list: List<Finding>
+    ) : Reading
+}
 
 /**
  * One version of a file and the analyses running or finished for it.
@@ -19,10 +38,48 @@ import java.util.concurrent.locks.ReentrantLock
  */
 internal class Snapshot(
     val content: String,
-    val hash: String,
     val wiring: Wiring,
     val analyses: Map<String, CompletableFuture<Analysis>>
-)
+) {
+    /** The analyzers whose analysis of this snapshot has gone into a reply. */
+    val folded = mutableSetOf<String>()
+
+    /** Whether every analysis of this snapshot has finished and can be compared with. */
+    fun whole(): Boolean =
+        analyses.values.all { it.getNow(null)?.outcome == Outcome.OK }
+
+    /**
+     * What [analyzer] says about this snapshot by [deadline], a [monotonic] reading. It is not believed when its analysis did not
+     * come out whole, or when the formatter could not work on the content: a file with conflict markers in it, or one a command
+     * is partway through rewriting, is not source yet. Lint cannot tell that its input did not compile, so it is believed only
+     * when type resolution on the same content succeeded.
+     */
+    fun reading(analyzer: String, deadline: Duration): Reading {
+        val analysis = await(analyses[analyzer] ?: return Reading.Unreliable(0), deadline) ?: return Reading.Pending
+        val formatted = analyses[SPOTLESS]?.let { await(it, deadline) ?: return Reading.Pending }
+        val compiled = analyses[TYPED]?.takeIf { analyzer == LINT }?.let { await(it, deadline) ?: return Reading.Pending }
+        val believed =
+            analysis.outcome == Outcome.OK && formatted?.outcome != Outcome.FAILED && (compiled == null || compiled.outcome == Outcome.OK)
+        return if (believed) Reading.Findings(analysis.findings) else Reading.Unreliable(analysis.findings.size)
+    }
+
+    /**
+     * What [analyzer] says the change from [baseline] to this snapshot introduced, by [deadline]. A file that did not exist has
+     * no baseline, and every finding in it is introduced. A baseline the analyzer cannot be believed about leaves it unknown what
+     * was there before, so nothing is said.
+     */
+    fun introduced(analyzer: String, baseline: Snapshot?, deadline: Duration): Reading {
+        val now = reading(analyzer, deadline)
+        if (now !is Reading.Findings) {
+            return now
+        }
+        return when (val before = baseline?.reading(analyzer, deadline) ?: Reading.Findings(emptyList())) {
+            Reading.Pending -> before
+            is Reading.Unreliable -> Reading.Unreliable(now.list.size)
+            is Reading.Findings -> Reading.Findings(introduced(now.list, content, before.list, baseline?.content))
+        }
+    }
+}
 
 /** What a session knows about one file it has changed. */
 internal class FileState(
@@ -35,34 +92,39 @@ internal class FileState(
     var current: Snapshot? = null
     var edited = false
 
-    /** Analyses already folded into a reply, as `hash|analyzer`. */
-    val folded = mutableSetOf<String>()
-
-    /** Findings the agent has been told about, by signature. */
+    /** The findings the agent has been told about, by key. One that is gone when a turn ends is forgotten, so it is told again if it comes back. */
     val delivered = mutableSetOf<String>()
 }
 
 /**
- * What a look at a checkout found that the session has not been told about.
+ * What a look at a checkout found that a shell command may have changed.
  *
- * @property tree null when git could not report on the checkout
- * @property changed the source files that differ from the checkout's commit or that a commit made here changed, each with the
- * content it had before, or null when it did not exist
+ * @property commit the commit the checkout is at, or null when git names none
+ * @property changed the source files a commit made here changed, or that differ from the checkout's commit and were modified
+ * since the session last took them in, each with the content it had before, or null when it did not exist
+ * @property modified when each of the differing files in [changed] was last modified
  */
 internal class Survey(
-    val tree: TreeState?,
-    val changed: Map<String, String?>
+    val commit: String?,
+    val changed: Map<String, String?>,
+    val modified: Map<String, FileTime>
 )
 
 /** A checkout the session works in, which is not always the directory it was started in. */
 internal class Checkout(
     val worktree: Worktree
 ) {
+    /** When the session first had to do with the checkout. What differed from its commit before then is not the session's doing. */
+    val entered: Instant = Instant.now()
+
     /** The commit the checkout was at when the session last looked. */
     var commit: String? = null
 
+    /** When each file a look took in was last modified, so a later look takes it in again only once it has changed. */
+    val seen = mutableMapOf<String, FileTime>()
+
     /** A look at the checkout that is under way or not folded into the session yet. */
-    var survey: CompletableFuture<Survey>? = null
+    var survey: CompletableFuture<Survey?>? = null
 }
 
 internal class Session {
@@ -106,6 +168,14 @@ internal class Sessions(
     }
 }
 
+/** What [future] has by [deadline], a [monotonic] reading, or has now when that has passed. Null when it has nothing, or failed. */
+internal fun <T : Any> await(future: CompletableFuture<out T?>, deadline: Duration): T? {
+    val remaining = deadline - monotonic()
+    return runCatching {
+        if (remaining.isPositive) future.get(remaining.toNanos(), TimeUnit.NANOSECONDS) else future.getNow(null)
+    }.getOrNull()
+}
+
 /** Identifies a finding by what it says about which line of text, so it survives the line moving. */
 internal fun signature(finding: Finding, lines: List<String>): String =
     "${finding.analyzer}|${finding.rule}|${finding.message}|${lines.getOrNull(finding.line - 1)?.trim().orEmpty()}"
@@ -136,3 +206,6 @@ internal fun introduced(current: List<Finding>, currentText: String, baseline: L
         left == 0
     }
 }
+
+private const val TYPED = "detekt-tr"
+private const val LINT = "lint"

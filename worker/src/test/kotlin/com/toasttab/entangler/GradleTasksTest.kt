@@ -16,9 +16,16 @@ class GradleTasksTest {
 
     @Test
     fun `option values and excluded tasks are not asked for`() {
-        val command = "cd /repo && ./gradlew -p build-tools spotlessApply check -x detekt 2>&1 | tail -5"
+        val command = "cd /repo && ./gradlew --console plain spotlessApply check -x detekt 2>&1 | tail -5"
 
         assertThat(gradleTasks(command)).containsExactly("spotlessApply", "check").inOrder()
+        assertThat(gradleTasks("./gradlew help --task detekt")).containsExactly("help")
+    }
+
+    @Test
+    fun `a gradle pointed at another directory asks for nothing here`() {
+        assertThat(gradleTasks("./gradlew -p build-tools spotlessApply")).isEmpty()
+        assertThat(gradleTasks("./gradlew --project-dir ../other detekt; ./gradlew lint")).containsExactly("lint")
     }
 
     @Test

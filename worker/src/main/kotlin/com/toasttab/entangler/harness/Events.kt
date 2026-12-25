@@ -22,8 +22,6 @@ internal class HookEvent(
     val input: JsonObject?,
     val stopHookActive: Boolean,
 ) {
-    val editsFiles: Boolean = tool in EDIT_TOOLS
-
     /** The shell command the tool call runs, or null when it runs none. */
     val command: String? = if (tool == "Bash") input?.str("command") else null
 
@@ -102,5 +100,4 @@ internal object Replies {
         JsonObject(parseObject(reply).orEmpty() + ("systemMessage" to JsonPrimitive(message))).toString()
 }
 
-private val EDIT_TOOLS = setOf("Edit", "Write", "MultiEdit", "apply_patch")
 private val PATCH_FILE = Regex("""(?m)^\*\*\* (?:Update|Add) File: (.+)$""")
