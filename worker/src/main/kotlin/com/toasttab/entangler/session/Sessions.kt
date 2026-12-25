@@ -39,7 +39,7 @@ internal class FileState(
     val folded = mutableSetOf<String>()
 
     /** Findings the agent has been told about, by signature. */
-    val delivered = mutableMapOf<String, Finding>()
+    val delivered = mutableSetOf<String>()
 }
 
 /**
