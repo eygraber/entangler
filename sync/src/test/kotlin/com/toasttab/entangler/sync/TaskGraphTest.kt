@@ -88,6 +88,19 @@ class TaskGraphTest {
     }
 
     @Test
+    fun `a task reached by two ways still runs only analyzers`() {
+        tasks.register("shared", OwnTask::class.java) { it.dependsOn("detekt") }
+        tasks.register("left", OwnTask::class.java) { it.dependsOn("shared") }
+        tasks.register("right", OwnTask::class.java) { it.dependsOn("shared") }
+        tasks.register("all", OwnTask::class.java) { it.dependsOn("left", "right") }
+
+        val graph = graph()
+
+        assertThat(graph.tasks.keys).containsAtLeast("shared", "left", "right", "all")
+        assertThat(graph.umbrellas).isEmpty()
+    }
+
+    @Test
     fun `a task of a plugin that does the build's work is not created, and neither is the sync's own`() {
         var created = false
         tasks.register("copy", Copy::class.java) {
