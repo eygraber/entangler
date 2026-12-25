@@ -84,7 +84,8 @@ internal class Worktrees {
 
     /**
      * The worktrees a shell command run in [directory] concerns: those it names by a path inside them, or else the one it changes
-     * into, or else the one it runs in. A command that changes into a directory outside every worktree concerns none.
+     * into, or else the one it runs in. A command that changes into a directory outside every worktree, or into one only the
+     * shell can resolve, concerns none.
      */
     fun concerned(command: String, directory: Path?): List<Worktree> {
         val expanded = command.replace("~/", "$USER_HOME/").replace("\$HOME/", "$USER_HOME/")
@@ -92,7 +93,10 @@ internal class Worktrees {
         if (named.isNotEmpty() || directory == null) {
             return named
         }
-        val into = CHANGE.find(expanded)?.groupValues?.get(1)
+        val into = CHANGE.find(expanded)?.groupValues?.get(1)?.trim('"', '\'')
+        if (into != null && SHELL_ONLY.containsMatchIn(into)) {
+            return emptyList()
+        }
         return listOfNotNull(runCatching { at(if (into == null) directory else directory.resolve(into)) }.getOrNull())
     }
 
@@ -128,5 +132,8 @@ private val CHECKOUTS = Duration.ofMinutes(1)
 /** An absolute path in a shell command: from a slash that starts a word up to whitespace, a quote or an operator. */
 private val PATHS = Regex("""(?<![\w./~-])/[^\s'"`;&|()<>$*?\\]+""")
 
-/** The directory the first `cd` of a shell command names. */
-private val CHANGE = Regex("""(?:^|[;&|(])\s*cd\s+["']?([^\s'"`;&|()<>]+)""")
+/** The word after the first `cd` of a shell command. */
+private val CHANGE = Regex("""(?:^|[;&|(])\s*cd\s+([^\s;&|()<>]+)""")
+
+/** A `cd` target only the shell can resolve: the previous directory, or a word with an expansion in it. */
+private val SHELL_ONLY = Regex("""^-$|[`$*?\[{~]""")
