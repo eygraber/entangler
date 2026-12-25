@@ -44,6 +44,31 @@ internal fun git(root: Path, args: List<String>) {
     check(process.waitFor() == 0) { "git ${args.joinToString(" ")}: $output" }
 }
 
+/** Makes the stand-in for Gradle the wrapper of the checkout at [root]. */
+internal fun standIn(root: Path) {
+    root.resolve("gradlew").writeText(GRADLE_STAND_IN)
+    root.resolve("gradlew").toFile().setExecutable(true)
+}
+
+/**
+ * Makes the build at [root] a repository whose stand-in for Gradle reports what is in `reported` there, with one commit that
+ * holds everything but that, what a build writes and [ignored].
+ */
+internal fun commitSynced(root: Path, vararg ignored: String) {
+    standIn(root)
+    root.resolve(".gitignore").writeText((listOf("reported/", "runs", ".gradle/", "build/") + ignored).joinToString("") { "$it\n" })
+    git(root, listOf("init", "--quiet"))
+    git(root, listOf("add", "."))
+    git(root, listOf("commit", "--quiet", "-m", "first"))
+}
+
+/** Another checkout of the repository whose main checkout is at [main], at the same commit. */
+internal fun linkedTo(main: Path): Worktree {
+    val linked = Files.createTempDirectory("linked").toRealPath().resolve("checkout")
+    git(main, listOf("worktree", "add", "--quiet", "--detach", linked.toString()))
+    return Worktree(linked, Repo(main))
+}
+
 /** A repository with a root project and an `app` project, whose stand-in for Gradle reports what a test tells it to. */
 internal class SyncedRepository {
     val base: Path = Files.createTempDirectory("wirings").toRealPath()
@@ -54,8 +79,7 @@ internal class SyncedRepository {
     init {
         listOf(home.logs, home.scratch).forEach { it.createDirectories() }
         git(main, listOf("init", "--quiet"))
-        main.resolve("gradlew").writeText(GRADLE_STAND_IN)
-        main.resolve("gradlew").toFile().setExecutable(true)
+        standIn(main)
         main.resolve("settings.gradle").writeText("include ':app'\n")
         main.resolve("build.gradle").writeText("// root\n")
         main.resolve("app").createDirectories()
@@ -113,10 +137,7 @@ internal class SyncedRepository {
 
     /** Waits for a sync in the background to have stored [count] models. */
     fun await(count: Int) {
-        val deadline = System.currentTimeMillis() + 20_000
-        while (models().size < count && System.currentTimeMillis() < deadline) {
-            Thread.sleep(50)
-        }
+        await { models().size >= count }
         assertThat(models().size).isEqualTo(count)
     }
 }

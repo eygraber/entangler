@@ -37,6 +37,13 @@ internal fun hostOver(home: Home, worktree: Worktree): Host {
     }
 }
 
+/** What the analyzers need from a worker with a home of its own, once it has synced [worktree]. */
+internal fun hostOf(worktree: Worktree): Host {
+    val home = Home(Files.createTempDirectory("home").toRealPath())
+    listOf(home.logs, home.scratch).forEach { it.createDirectories() }
+    return hostOver(home, worktree)
+}
+
 /**
  * What the analyzers need from a worker, over a [SyncedRepository] synced with [rootProject] and [app] as its projects' reports
  * and [states] as the Spotless steps they name.
