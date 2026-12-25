@@ -24,11 +24,13 @@ import kotlin.io.path.writeText
  *
  * @param stamp the commit the running build was made from, as the build recorded it, or null when it recorded none
  * @param cache where the last lookup is kept between worker runs
+ * @param launcher the command whose `update` brings this installation up to date
  * @param lookup the commit `main` is at now, or null when that cannot be found out
  */
 internal class Updates(
     stamp: String?,
     private val cache: Path,
+    private val launcher: Path,
     private val clock: InstantSource,
     private val lookup: () -> String?
 ) {
@@ -61,13 +63,15 @@ internal class Updates(
         }
     }
 
-    /** One line saying that `main` differs from this installation, or null when it does not or that is not known. */
+    /** One line saying that `main` differs from this installation and how to update, or null when it does not or that is not known. */
     fun difference(): String? {
         val latest = known.latest
         if (installed == null || latest == null || latest == installed) {
             return null
         }
-        return "entangler on main (${latest.take(SHORT)}) differs from this installation (${installed.take(SHORT)})"
+        return "entangler on main (${latest.take(
+            SHORT
+        )}) differs from this installation (${installed.take(SHORT)}). To update, run: $launcher update"
     }
 
     /** [difference], the first time it is asked for [session] and null after that. */
