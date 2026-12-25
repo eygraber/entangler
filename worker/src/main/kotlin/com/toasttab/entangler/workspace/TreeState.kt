@@ -55,7 +55,10 @@ internal class Survey(
     val commit: String?,
     val changed: Map<String, String?>,
     val modified: Map<String, FileTime>
-)
+) {
+    /** Whether the look left nothing for the next one: it takes in so many files at most. */
+    val whole = changed.size < MAX_DISCOVERED
+}
 
 /** Whether the file at [relPath] is one the analyzers read. */
 internal fun isSource(relPath: String): Boolean =
@@ -143,7 +146,7 @@ internal fun readSurvey(root: Path, since: String?, entered: FileTime, seen: Map
         val commits = if (since != null && tree.commit != null && tree.commit != since) readCommitsSince(root, since) else emptyList()
         val changed = linkedMapOf<String, String?>()
         val modified = mutableMapOf<String, FileTime>()
-        var whole = true
+        var passed = true
         for ((files, revision, floor) in commits.map { Triple(it.files, "${it.id}^", null) } + Triple(tree.present, "HEAD", entered)) {
             val fresh =
                 files.filter { isSource(it) && it !in changed }.mapNotNull { relPath ->
@@ -157,9 +160,9 @@ internal fun readSurvey(root: Path, since: String?, entered: FileTime, seen: Map
                 changed[relPath] = before[relPath]
                 modified[relPath] = written
             }
-            whole = whole && (floor != null || taken.size == fresh.size)
+            passed = passed && (floor != null || taken.size == fresh.size)
         }
-        Survey(tree.commit.takeIf { whole } ?: since, changed, modified)
+        Survey(tree.commit.takeIf { passed } ?: since, changed, modified)
     }.getOrNull()
 
 /** The commit the worktree at [root] is at, or null when git names none. */

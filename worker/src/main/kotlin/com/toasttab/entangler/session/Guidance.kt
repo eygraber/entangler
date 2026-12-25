@@ -101,6 +101,9 @@ internal class Guidance(
                             1
                         )
                     }
+                    if (event.editedFiles().isEmpty() && event.readFile() == null) {
+                        session.checkouts.values.forEach { it.looked = false }
+                    }
                     if (event.command != null) {
                         concerned.forEach { look(session, it) }
                     }
@@ -197,14 +200,19 @@ internal class Guidance(
     }
 
     /**
-     * What to refuse the end of the turn with: every finding the session introduced and left in place.
+     * What to refuse the end of the turn with: every finding the session introduced and left in place. Each checkout is looked
+     * at first, unless a look at it started after the session's last tool call that could have changed a file unseen.
      *
      * @param fresh receives the findings a refusal tells the agent for the first time
      * @return null when the turn may end
      */
     private fun stop(session: Session, record: Record, fresh: MutableList<Told>): String? {
         val asked = monotonic()
-        val looks = session.checkouts.values.map { it to survey(it) }
+        val looks =
+            session.checkouts.values.mapNotNull { checkout ->
+                val look = if (checkout.looked) checkout.survey else survey(checkout)
+                look?.let { checkout to it }
+            }
         looks.forEach { (checkout, look) ->
             checkout.survey = null
             adopt(session, checkout, look.join())
@@ -321,6 +329,7 @@ internal class Guidance(
 
     /** Starts a look at [checkout] as the session knows it now, off the event's thread. */
     private fun survey(checkout: Checkout): CompletableFuture<Survey?> {
+        checkout.looked = true
         val since = checkout.commit
         val seen = checkout.seen.toMap()
         val entered = FileTime.from(checkout.entered)
@@ -329,6 +338,7 @@ internal class Guidance(
 
     /** Makes the files [survey] found the session's own: what each had before is its baseline, and what it has now is analyzed. */
     private fun adopt(session: Session, checkout: Checkout, survey: Survey?) {
+        checkout.looked = checkout.looked && survey?.whole == true
         survey ?: return
         checkout.commit = survey.commit ?: checkout.commit
         checkout.seen += survey.modified

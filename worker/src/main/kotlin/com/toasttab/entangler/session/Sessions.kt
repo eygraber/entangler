@@ -121,6 +121,13 @@ internal class Checkout(
 
     /** A look at the checkout that is under way or not folded into the session yet. */
     var survey: CompletableFuture<Survey?>? = null
+
+    /**
+     * Whether a look at the checkout started after every tool call of the session that could have changed a file in it unseen,
+     * which is any call but an edit or a read, and left nothing for the next. Another look then has nothing of the session's to
+     * find.
+     */
+    var looked = false
 }
 
 internal class Session {
