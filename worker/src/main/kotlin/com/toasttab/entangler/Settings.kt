@@ -28,9 +28,6 @@ internal class Settings(
     /** How long a compiler session may go unused before it is closed. */
     val sessionIdleMillis: Long = TimeUnit.MINUTES.toMillis(environment["ENTANGLER_SESSION_IDLE_MINUTES"]?.toLongOrNull() ?: 30)
 
-    /** How long a result stays on disk after it was last used. */
-    val resultTtlMillis: Long = TimeUnit.DAYS.toMillis(environment["ENTANGLER_RESULT_DAYS"]?.toLongOrNull() ?: 14)
-
     /** How long an hour of metrics is kept. */
     val metricDays: Long = environment["ENTANGLER_METRIC_DAYS"]?.toLongOrNull() ?: 400
 
