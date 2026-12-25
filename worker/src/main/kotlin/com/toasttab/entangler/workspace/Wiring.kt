@@ -326,15 +326,15 @@ internal class TaskTable(projects: Collection<ProjectWiring>) {
  * A worktree's static analysis wiring: for each of its builds, the model synced from build logic like the worktree's, or the
  * newest model while there is none. Files are named relative to the worktree.
  *
+ * @property unsynced the builds, by directory, that have no model synced from build logic like the worktree's
  * @param scriptHash names the content a file of the worktree has now
  * @param versions what a version catalog of the worktree pins now, by key
- * @param stale called with a build and a reason when a lookup finds the build was not synced as the worktree is now
  */
 internal class Wiring(
     val models: List<BuildModel>,
+    val unsynced: List<String>,
     private val scriptHash: (String) -> String,
     private val versions: (String) -> Map<String, String>,
-    private val stale: (String, String) -> Unit,
 ) {
     private val holders = Fresh<String, List<ProjectWiring>>(FRESH_MILLIS)
 
@@ -348,17 +348,26 @@ internal class Wiring(
     fun ktlint(relPath: String): KtlintWiring? =
         holding(relPath).firstNotNullOfOrNull { project -> project.ktlint?.takeIf { it.covers(relPath) } }
 
+    /** The nearest synced project whose directory holds [relPath]. */
+    fun owner(relPath: String): ProjectWiring? =
+        holding(relPath).firstOrNull()
+
     /**
-     * The nearest synced project whose directory holds [relPath].
+     * The builds that were not synced as the worktree is now, as far as analyzing [relPath] depends on them, each with the reason:
+     * its build logic differs, the build script of the file's project changed, or the file's module was never synced.
      *
-     * @param nearest the closest directory above the file that has a build script, which needs a sync when it is not that project's
+     * @param nearest the closest directory above the file that has a build script
      */
-    fun owner(relPath: String, nearest: String?): ProjectWiring? {
-        val owner = holding(relPath).firstOrNull() ?: return null
-        if (nearest != null && nearest != owner.dir) {
-            stale(owner.build, "$nearest is not synced")
+    fun outdated(relPath: String, nearest: String?): List<Pair<String, String>> {
+        val reasons = unsynced.filter { it.isEmpty() || relPath.startsWith("$it/") }.map { it to "its build logic has no synced model" }.toMutableList()
+        val owner = owner(relPath)
+        if (owner != null && owner.scriptHash != hashOf(owner)) {
+            reasons += owner.build to "${owner.script ?: owner.dir} changed since it was synced"
         }
-        return owner
+        if (owner != null && nearest != null && nearest != owner.dir) {
+            reasons += owner.build to "$nearest is not synced"
+        }
+        return reasons.distinctBy { it.first }
     }
 
     /** The project at [dir] as synced with the build script it has now, else as last synced. */
@@ -395,9 +404,11 @@ internal class Wiring(
         if (synced.isEmpty()) {
             return null
         }
-        return synced.firstOrNull { it.scriptHash == (it.script?.let(scriptHash) ?: NO_SCRIPT) }
-            ?: synced.first().also { stale(model.build, "${it.script ?: it.dir} changed since it was synced") }
+        return synced.firstOrNull { it.scriptHash == hashOf(it) } ?: synced.first()
     }
+
+    private fun hashOf(project: ProjectWiring): String =
+        project.script?.let(scriptHash) ?: NO_SCRIPT
 }
 
 internal const val NO_SCRIPT = "none"

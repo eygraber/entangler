@@ -178,6 +178,7 @@ internal class Guidance(
                 establishBaseline(state, headContent(state))
             }
             state.edited = true
+            wirings.need(state.worktree, state.relPath)
             submit(state, disk)
             edited = true
         }
@@ -320,8 +321,7 @@ internal class Guidance(
 
     /**
      * The checkouts [event] concerns: the ones its shell command names, or else the one the session runs in. On first sight of a
-     * checkout, what the repository checks say is recorded before the session changes anything, and the analyzers are warmed when
-     * the checkout is synced as it is now. Seeing a checkout does not sync it.
+     * checkout, what the repository checks say is recorded before the session changes anything, and the analyzers are warmed.
      */
     private fun enter(session: Session, event: HookEvent): List<Checkout> {
         val named = event.command?.let(worktrees::named).orEmpty()
@@ -333,11 +333,7 @@ internal class Guidance(
             Checkout(worktree).also {
                 it.commit = readHead(worktree.root)
                 it.repoBaseline = repoChecks.current(worktree, SPECULATIVE, null)
-                background.execute {
-                    if (wirings.exact(worktree)) {
-                        warm(worktree)
-                    }
-                }
+                warm(worktree)
             }
         }
 
@@ -417,6 +413,7 @@ internal class Guidance(
             val state = state(session, file) ?: continue
             establishBaseline(state, before)
             state.edited = true
+            wirings.need(state.worktree, state.relPath)
             val disk = read(file)
             if (disk == null) {
                 state.current = null
@@ -433,7 +430,7 @@ internal class Guidance(
      * @return null when there is nothing to say
      */
     private fun advise(session: Session, event: HookEvent, concerned: List<Checkout>, record: Record): Advice? {
-        val asked = gradleTasks(event.command.orEmpty())
+        val asked = gradleTasks(event.command.orEmpty()).ifEmpty { return null }
         val worktree = concerned.singleOrNull()?.worktree ?: return null
         val table = wirings.of(worktree).tasks
         val covered = asked.distinct().mapNotNull { name -> table.covered[name]?.let { Asked(name, it) } }
@@ -555,12 +552,9 @@ internal class Guidance(
             "yourself what the analyzers find in a file, in seconds: $launcher check <file>...\n"
     }
 
-    /**
-     * What an agent is told when its session starts in a repository whose builds have Gradle tasks the analyzers repeat. Starting
-     * in a checkout does not sync it: a session often works in another one.
-     */
+    /** What an agent is told when its session starts in a repository whose builds have Gradle tasks the analyzers repeat. */
     private fun standing(worktree: Worktree): String? {
-        val tasks = wirings.peek(worktree).tasks.common()
+        val tasks = wirings.of(worktree).tasks.common()
         if (tasks.isEmpty()) {
             return null
         }

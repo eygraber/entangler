@@ -45,8 +45,8 @@ import kotlin.io.path.writeText
  * A sync runs `sync/model.init.gradle` in one build of one worktree and stores what every project reported under `var/sync`, in a
  * file named for the build logic the worktree had. A worktree whose build logic matches a stored model uses it, whichever
  * worktree it was read in, and within it each project's entry is the one synced with the build script the worktree has now.
- * While there is no such model or entry the newest one answers and a sync runs in the background, one at a time. Only a
- * worktree in which a file is analyzed or a Gradle command is advised on is synced that way. Reporting never starts a sync.
+ * While there is no such model or entry the newest one answers. A sync in the background, one at a time, follows only when
+ * [need] says a file of the worktree matters to someone. Looking at a worktree's wiring never starts one.
  *
  * @param refresher runs the look at a worktree that an answer older than a minute sets off
  */
@@ -68,7 +68,7 @@ internal class Wirings(
     private val attempts = ConcurrentHashMap<String, Attempt>()
     private val syncing = Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon(true).name("sync").factory())
 
-    /** The worktree's wiring as last looked at. The first call for a worktree does the looking. */
+    /** The worktree's wiring as last looked at. The first call for a worktree does the looking. Starts no sync. */
     fun of(worktree: Worktree): Wiring {
         val view = views.computeIfAbsent(worktree.root) { View(look(worktree, null), System.currentTimeMillis()) }
         if (System.currentTimeMillis() - view.checked >= VIEW_MILLIS && view.checking.compareAndSet(false, true)) {
@@ -84,6 +84,15 @@ internal class Wirings(
         return view.wiring
     }
 
+    /**
+     * Asks for a sync of each build that was not synced as the worktree is now, as far as analyzing [relPath] depends on it. For
+     * a file a session changed or someone asked to have checked: reading a file or naming a checkout is no reason to run Gradle
+     * in it.
+     */
+    fun need(worktree: Worktree, relPath: String) {
+        of(worktree).outdated(relPath, worktree.moduleOf(relPath)).forEach { (build, reason) -> request(worktree, build, reason) }
+    }
+
     /** Syncs every build of the worktree now and says what came of each. */
     fun sync(worktree: Worktree): String {
         val builds = builds(worktree.root)
@@ -93,16 +102,7 @@ internal class Wirings(
         return builds.joinToString("") { build -> syncing.submit<String> { run(worktree, build) }.get() }
     }
 
-    /** The worktree's wiring for reporting its tasks, tools and artifacts: as last looked at, else as it would be used now. Asks for no sync. */
-    fun peek(worktree: Worktree): Wiring =
-        views[worktree.root]?.wiring
-            ?: wiring(worktree, builds(worktree.root).mapNotNull { build -> find(worktree, build).let { (exact, newest) -> exact ?: newest } }) { _, _ -> }
-
-    /** Whether every build of the worktree has a model synced from build logic like its own. Asks for no sync. */
-    fun exact(worktree: Worktree): Boolean =
-        builds(worktree.root).let { builds -> builds.isNotEmpty() && builds.all { find(worktree, it).first != null } }
-
-    /** One line per build of the worktree: the model it would use now and any sync under way or failed. Asks for no sync. */
+    /** One line per build of the worktree: the model it would use now and any sync under way or failed. */
     fun describe(worktree: Worktree): List<String> =
         builds(worktree.root).map { build ->
             val model = find(worktree, build).let { (exact, newest) -> exact ?: newest }
@@ -118,25 +118,14 @@ internal class Wirings(
         }
 
     private fun look(worktree: Worktree, last: Wiring?): Wiring {
-        val models = builds(worktree.root).mapNotNull { model(worktree, it) }
-        if (last != null && last.models == models) {
+        val found = builds(worktree.root).associateWith { find(worktree, it) }
+        val models = found.values.mapNotNull { (exact, newest) -> exact ?: newest }
+        val unsynced = found.filterValues { (exact, _) -> exact == null }.keys.toList()
+        if (last != null && last.models == models && last.unsynced == unsynced) {
             return last
         }
-        return wiring(worktree, models) { build, reason -> request(worktree, build, reason) }
-    }
-
-    private fun wiring(worktree: Worktree, models: List<BuildModel>, stale: (String, String) -> Unit): Wiring {
         val root = worktree.root
-        return Wiring(models, { disk.identity(listOf(root.resolve(it))) }, { toolchain.versions(root.resolve(it)) }, stale)
-    }
-
-    /** The model synced from build logic like the worktree's, or the newest one after asking for a sync. Null before any sync. */
-    private fun model(worktree: Worktree, build: String): BuildModel? {
-        val (exact, newest) = find(worktree, build)
-        if (exact == null) {
-            request(worktree, build, "its build logic has no synced model")
-        }
-        return exact ?: newest
+        return Wiring(models, unsynced, { disk.identity(listOf(root.resolve(it))) }, { toolchain.versions(root.resolve(it)) })
     }
 
     /** The build's model synced from build logic like the worktree's, and the build's newest model. */
@@ -220,7 +209,7 @@ internal class Wirings(
                 }
             }
         attempts[key] = Attempt(started, running = false, failed = failed)
-        views[root]?.checked = 0
+        views.clear()
         val line = "${build.ifEmpty { "." }}: $result in ${(System.currentTimeMillis() - started) / 1000} s"
         log("sync of $root $line")
         return "$line\n"

@@ -23,7 +23,7 @@ internal class Host(
     /** The classpath that the source set of the target's module compiles against. Calls [otherwise] with the reason when there is none. */
     inline fun classpath(target: Target, otherwise: (Plan.Skip) -> Nothing): ModuleClasspath {
         val worktree = target.worktree
-        val module = wirings.of(worktree).owner(target.relPath, worktree.moduleOf(target.relPath))?.dir?.takeIf { it.isNotEmpty() } ?: otherwise(Plan.Skip("module", "not inside a synced Gradle module"))
+        val module = wirings.of(worktree).owner(target.relPath)?.dir?.takeIf { it.isNotEmpty() } ?: otherwise(Plan.Skip("module", "not inside a synced Gradle module"))
         val inside = target.relPath.removePrefix("$module/")
         val sources = if (inside.startsWith("src/")) inside.split('/').take(2).joinToString("/") else inside.substringBefore('/')
         return models.find(worktree, module, sources) ?: otherwise(Plan.Skip("classpath", "no worktree has built a lint model that covers $module/$sources"))
