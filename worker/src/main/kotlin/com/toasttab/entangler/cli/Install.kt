@@ -208,7 +208,7 @@ internal class Install(
 
     private fun ours(handler: JsonElement): Boolean {
         val fields = handler as? JsonObject ?: return false
-        return fields.str("url")?.contains(CLAUDE_HOOK) == true || fields.str("command")?.startsWith("$LAUNCHER hook ") == true ||
+        return fields.str("url")?.let(OUR_URL::matches) == true || fields.str("command")?.startsWith("$LAUNCHER hook ") == true ||
             fields.str("server") == "entangler"
     }
 
@@ -257,6 +257,8 @@ internal class Install(
     }
 }
 
+/** The address this tool's HTTP hooks post to, on whichever port an installation listened. */
+private val OUR_URL = Regex("http://127\\.0\\.0\\.1:\\d+" + Regex.escape(CLAUDE_HOOK))
 private const val CLAUDE = ".claude"
 private const val CLAUDE_SETTINGS = "settings.json"
 private const val CODEX = ".codex"

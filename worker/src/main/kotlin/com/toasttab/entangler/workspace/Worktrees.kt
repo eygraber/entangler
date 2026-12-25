@@ -8,6 +8,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 import kotlin.io.path.isRegularFile
+import kotlin.io.path.isSymbolicLink
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 import kotlin.io.path.readText
@@ -56,7 +57,8 @@ internal class Worktree(
 
 /**
  * Maps a file to the worktree that contains it: the closest git checkout above it, when that has a Gradle wrapper at its root.
- * Files anywhere else are never read. A checkout is known by its real path, so one reached through a link is the same worktree.
+ * Files anywhere else are never read, and neither is a link or what lies behind a linked directory that leads out of the
+ * checkout. A checkout is known by its real path, so one reached through a link is the same worktree.
  */
 internal class Worktrees {
     private val repos = ConcurrentHashMap<Path, Repo>()
@@ -69,6 +71,9 @@ internal class Worktrees {
 
     fun find(file: Path): Pair<Worktree, String>? {
         val absolute = file.toAbsolutePath().normalize()
+        if (absolute.isSymbolicLink()) {
+            return null
+        }
         val (root, within) = roots.get(absolute.parent ?: return null, ::checkout) ?: return null
         val relPath = if (within.isEmpty()) absolute.name else "$within/${absolute.name}"
         if ("/build/" in "/$relPath") {
@@ -121,13 +126,19 @@ internal class Worktrees {
     private fun expand(command: String): String =
         command.replace("~/", "$USER_HOME/").replace("\$HOME/", "$USER_HOME/")
 
-    /** The closest git checkout at or above [start] when it has a Gradle wrapper, by its real path, and where [start] is inside it. */
+    /**
+     * The closest git checkout at or above [start] when it has a Gradle wrapper, by its real path, and where [start] really is
+     * inside it. Null when there is none, or when a link on the way leads out of it.
+     */
     private fun checkout(start: Path): Pair<Path, String>? {
         var directory: Path? = start
         while (directory != null && !directory.resolve(".git").exists()) {
             directory = directory.parent
         }
-        return directory?.takeIf { it.resolve(WRAPPER).exists() }?.let { it.toRealPath() to it.relativize(start).toString() }
+        val root = directory?.takeIf { it.resolve(WRAPPER).exists() } ?: return null
+        val real = root.toRealPath()
+        val inside = if (start.exists()) start.toRealPath() else real.resolve(root.relativize(start))
+        return (real to real.relativize(inside).toString()).takeIf { inside.startsWith(real) }
     }
 
     private fun worktree(root: Path): Worktree =
