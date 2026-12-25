@@ -63,9 +63,6 @@ internal class Checkout(
 
     /** A look at the checkout that is under way or not folded into the session yet. */
     var survey: CompletableFuture<Survey>? = null
-
-    /** What the repository checks said before the session changed anything here. */
-    var repoBaseline: CompletableFuture<Analysis?>? = null
 }
 
 internal class Session {

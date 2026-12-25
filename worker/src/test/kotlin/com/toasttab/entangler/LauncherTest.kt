@@ -119,19 +119,17 @@ class LauncherTest {
     }
 
     @Test
-    fun `a sync or a repo check is of the current directory or of a path relative to it`() {
+    fun `a sync is of the current directory or of a path relative to it`() {
         listen()
 
         run("", "sync")
         run("", "sync", "sub")
-        run("", "repo-check", "sub", "reuse")
-        run("", "repo-check", "/abs")
+        run("", "sync", "/abs")
 
         assertThat(commands).containsExactly(
             listOf("sync", "$elsewhere"),
             listOf("sync", "$elsewhere/sub"),
-            listOf("repo-check", "$elsewhere/sub", "reuse"),
-            listOf("repo-check", "/abs"),
+            listOf("sync", "/abs"),
         ).inOrder()
     }
 

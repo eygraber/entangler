@@ -2,23 +2,16 @@ package com.toasttab.entangler.workspace
 
 import java.io.IOException
 import java.nio.file.Files
-import java.nio.file.LinkOption
 import java.nio.file.Path
-import java.nio.file.attribute.BasicFileAttributes
-import java.security.MessageDigest
-import java.util.HexFormat
-import java.util.concurrent.TimeUnit
 
 /**
  * What git reports about a worktree: its commit and the files that differ from it.
  *
  * @property commit the commit the worktree is at, or null when git names none
- * @property fingerprint changes whenever the commit, the index, or the size or modification time of a differing file does
  * @property present the differing files that exist, relative to the worktree
  */
 internal class TreeState(
     val commit: String?,
-    val fingerprint: String,
     val present: List<String>
 )
 
@@ -48,7 +41,6 @@ internal class BranchChanges(
 internal fun readTreeState(root: Path): TreeState? {
     val status = git(root, listOf("status", "--porcelain=v2", "--branch", "--untracked-files=normal", "-z")) ?: return null
     val records = status.split(NUL)
-    val digest = MessageDigest.getInstance("SHA-256")
     val present = mutableListOf<String>()
     val directories = mutableListOf<String>()
     var commit: String? = null
@@ -58,34 +50,27 @@ internal fun readTreeState(root: Path): TreeState? {
         val fieldsBeforePath = record.firstOrNull()?.let(FIELDS_BEFORE_PATH::get)
         if (fieldsBeforePath == null) {
             if (record.startsWith(COMMIT_HEADER)) {
-                digest.add(record)
                 commit = record.removePrefix(COMMIT_HEADER).takeIf(COMMIT_ID::matches)
             }
             continue
         }
         val path = record.split(' ', limit = fieldsBeforePath + 1).getOrNull(fieldsBeforePath) ?: continue
-        digest.add(record)
         if (record[0] == RENAMED) {
-            digest.add(records.getOrElse(index++) { "" })
+            index++
         }
         if (path.endsWith('/')) {
             directories += path
             continue
         }
-        digest.add(identity(root.resolve(path)))
         if (record[0] == UNTRACKED || 'D' !in record.substring(2, 4)) {
             present += path
         }
     }
     if (directories.isNotEmpty()) {
         val inside = git(root, listOf("ls-files", "--others", "--exclude-standard", "-z", "--") + directories) ?: return null
-        inside.split(NUL).filter(String::isNotEmpty).take(UNTRACKED_LIMIT).forEach { path ->
-            digest.add(path)
-            digest.add(identity(root.resolve(path)))
-            present += path
-        }
+        present += inside.split(NUL).filter(String::isNotEmpty).take(UNTRACKED_LIMIT)
     }
-    return TreeState(commit, HexFormat.of().formatHex(digest.digest()), present)
+    return TreeState(commit, present)
 }
 
 /**
@@ -197,19 +182,6 @@ internal fun git(root: Path, arguments: List<String>): String? =
         val output = process.inputStream.readAllBytes().toString(Charsets.UTF_8)
         output.takeIf { process.waitFor() == 0 }
     }.getOrNull()
-
-private fun identity(file: Path): String =
-    try {
-        val attributes = Files.readAttributes(file, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
-        "${attributes.size()}:${attributes.lastModifiedTime().to(TimeUnit.NANOSECONDS)}"
-    } catch (_: IOException) {
-        "absent"
-    }
-
-private fun MessageDigest.add(text: String) {
-    update(text.toByteArray())
-    update(0)
-}
 
 private const val NUL = '\u0000'
 private const val LINE_FEED: Byte = 10

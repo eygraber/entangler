@@ -40,9 +40,6 @@ internal class Settings(
      */
     val threads: Int = environment["ENTANGLER_THREADS"]?.toIntOrNull() ?: (Runtime.getRuntime().availableProcessors() * 4 / 3).coerceIn(2, 32)
 
-    /** How many repository checks run at once. More than a few take the machine from sessions that are editing. */
-    val repoCheckThreads: Int = environment["ENTANGLER_REPO_CHECK_THREADS"]?.toIntOrNull() ?: 8
-
     private val modes = Fresh<Path, Mode>(FRESH_MILLIS)
 
     /** The mode on disk, or [Mode.ON] when the file is missing or names no mode. */
