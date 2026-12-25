@@ -55,10 +55,14 @@ internal class Loaders(
      * @param fetched jars this tool fetched, which are the same files for every worktree
      * @param built jars a worktree built, which worktrees share when their contents are equal
      */
-    fun get(fetched: List<Path>, built: List<Path>): Hosted {
+    fun get(fetched: List<Path>, built: List<Path>): Hosted =
+        get(fetched, built, "")
+
+    /** @param beside names what the objects in the loader go on to load themselves, so that each such set gets a loader of its own */
+    fun get(fetched: List<Path>, built: List<Path>, beside: String): Hosted {
         val request = requests.incrementAndGet()
         val hosted =
-            loaders.computeIfAbsent("${disk.stamp(fetched)}#${disk.identity(built)}") {
+            loaders.computeIfAbsent("${disk.stamp(fetched)}#${disk.identity(built)}#$beside") {
                 Hosted(
                     URLClassLoader(
                         (fetched + built).map {

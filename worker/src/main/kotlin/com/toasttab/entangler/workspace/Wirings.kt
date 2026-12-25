@@ -140,7 +140,7 @@ internal class Wirings(
         val directory = store(worktree.repo.main, build)
         val files = runCatching { directory.listDirectoryEntries("*.json") }.getOrDefault(emptyList())
         val newest = files.maxByOrNull { it.toFile().lastModified() }?.let(::load)
-        val logic = logic(worktree.root, build, newest?.included.orEmpty())
+        val logic = logic(worktree.root, build, newest?.included.orEmpty(), newest?.follows.orEmpty())
         return directory.resolve("$logic.json").takeIf { it in files }?.let(::load) to newest
     }
 
@@ -169,10 +169,13 @@ internal class Wirings(
 
     /**
      * Names the build logic of the build at [build] as the worktree has it: its root build scripts, `gradle.properties`, script
-     * plugins, `buildSrc` and the builds it includes, committed or not. Settings scripts and version catalogs are not part of it.
-     * The sync script is, so a model read by another version of it is not taken for current.
+     * plugins, `buildSrc` and the builds it includes, committed or not. Settings scripts and version catalogs are not part of it,
+     * except for the versions a catalog pins for what Spotless loads, since a model holds Spotless's steps as they were made
+     * with those versions. The sync script is, so a model read by another version of it is not taken for current.
+     *
+     * @param follows the catalog keys that pinned what Spotless loaded when the build was last synced
      */
-    private fun logic(root: Path, build: String, included: List<String>): String {
+    private fun logic(root: Path, build: String, included: List<String>, follows: List<Follow>): String {
         val specs = LOGIC.map { if (build.isEmpty()) it else "$build/$it" } + included
         val tracked = git(root, listOf("ls-files", "-s", "--") + specs).orEmpty()
         val changed =
@@ -180,7 +183,10 @@ internal class Wirings(
                 .filter {
                     it.length > PORCELAIN_PREFIX
                 }.map { it.substring(PORCELAIN_PREFIX) }.sorted().joinToString("\n") { "$it ${disk.identity(listOf(root.resolve(it)))}" }
-        return sha256("$tracked\n$changed\n${disk.identity(listOf(home.syncScript))}").take(NAME_LENGTH)
+        val pinned =
+            follows.filter { it.tool == SPOTLESS }.map { "${it.catalog}:${it.key}=${toolchain.versions(root.resolve(it.catalog))[it.key]}" }
+                .distinct().sorted().joinToString("\n")
+        return sha256("$tracked\n$changed\n${disk.identity(listOf(home.syncScript))}\n$pinned").take(NAME_LENGTH)
     }
 
     private fun request(worktree: Worktree, build: String, reason: String) {
@@ -283,16 +289,22 @@ internal class Wirings(
                 )
             }
         check(reported.isNotEmpty()) { "Gradle reported no projects" }
-        val logic = logic(root, build, reported.firstOrNull { it.str("path") == ":" }?.strings("included").orEmpty())
+        val states =
+            runCatching { out.resolve(STATES).listDirectoryEntries("*.json") }.getOrDefault(emptyList())
+                .mapNotNull { state -> parseObject(state.readText())?.let { state.name.removeSuffix(".json") to it } }.toMap()
+        val follows = follows(root, build, reported, states.values)
+        val logic = logic(root, build, reported.firstOrNull { it.str("path") == ":" }?.strings("included").orEmpty(), follows)
         val directory = store(worktree.repo.main, build).createDirectories()
         val file = directory.resolve("$logic.json")
         val fresh = reported.mapTo(mutableSetOf()) { it.str("dir") to it.str("scriptHash") }
+        val stored = file.takeIf { it.exists() }?.let { parseObject(it.readText()) }
         val earlier =
-            file.takeIf { it.exists() }?.let { parseObject(it.readText()) }?.list("projects").orEmpty().filterIsInstance<JsonObject>()
+            stored?.list("projects").orEmpty().filterIsInstance<JsonObject>()
                 .filter { (it.str("dir") to it.str("scriptHash")) !in fresh }
                 .groupBy {
                     it.str("dir")
                 }.values.flatMap { variants -> variants.sortedByDescending { it.long("synced") ?: 0 }.take(VARIANTS_KEPT - 1) }
+        val named = (reported + earlier).flatMapTo(mutableSetOf(), ::statesOf)
         val model =
             buildJsonObject {
                 put("build", build)
@@ -300,7 +312,7 @@ internal class Wirings(
                 put(
                     "follows",
                     buildJsonArray {
-                        follows(root, build, reported).forEach { follow ->
+                        follows.forEach { follow ->
                             addJsonObject {
                                 put("tool", follow.tool)
                                 put("version", follow.version)
@@ -310,6 +322,7 @@ internal class Wirings(
                         }
                     },
                 )
+                put("states", JsonObject((stored?.obj("states").orEmpty() + states).filterKeys { it in named }))
                 put("projects", JsonArray(reported + earlier))
             }
         val written = directory.resolve("$logic.json.part")
@@ -321,17 +334,22 @@ internal class Wirings(
         return "${reported.size} projects"
     }
 
+    /** The ids of the Spotless steps a project's report names. */
+    private fun statesOf(project: JsonObject): List<String> =
+        project.obj("spotless")?.list("formats").orEmpty().filterIsInstance<JsonObject>()
+            .flatMap { it.list("steps") }.filterIsInstance<JsonObject>().mapNotNull { it.str("state") }
+
     /**
      * For each tool version the projects name, the catalog key that pins it, when exactly one key that a library of the tool's
-     * group refers to has that version. The worktree's catalog then says what the version is after it changes.
+     * group refers to has that version. The worktree's catalog then says what the version is after it changes. The same goes for
+     * each jar Gradle fetched for Spotless and its steps, under the name of Spotless: a model is for the versions those keys pin.
      */
-    private fun follows(root: Path, build: String, projects: List<JsonObject>): List<Follow> {
-        val named =
+    private fun follows(root: Path, build: String, projects: List<JsonObject>, states: Collection<JsonObject>): List<Follow> {
+        val tools =
             projects.flatMapTo(mutableSetOf()) { project ->
                 val detekt = project.obj("detekt")
                 listOfNotNull(
                     detekt?.str("version")?.let { Tool.DETEKT to it },
-                    project.obj("ktlint")?.str("version")?.let { Tool.KTLINT to it },
                     project.obj("lint")?.str("agp")?.let { Tool.ANDROID_LINT to it },
                 ) +
                     detekt?.strings("plugins").orEmpty().mapNotNull { plugin ->
@@ -340,18 +358,21 @@ internal class Wirings(
                                 it
                         }
                     }
-            }
-        val catalogs = listOf(if (build.isEmpty()) CATALOG else "$build/$CATALOG", CATALOG).distinct().filter { root.resolve(it).exists() }
-        return named.mapNotNull { (tool, version) ->
-            catalogs.firstNotNullOfOrNull { catalog ->
-                val pinned = catalogVersions(root.resolve(catalog))
-                val keys = catalogReferences(root.resolve(catalog)).filterKeys { it in tool.groups }.values.flatten().distinct().filter {
-                    pinned[it] ==
-                        version
+            }.map { (tool, version) -> Triple(tool.key, tool.groups, version) }
+        val loaded =
+            (projects.flatMap { it.obj("spotless")?.strings("lib").orEmpty() } + states.flatMap { it.strings("fetched") })
+                .mapNotNullTo(mutableSetOf()) { jar ->
+                    FETCHED.find(jar)?.let { Triple(SPOTLESS, listOf(it.groupValues[1]), it.groupValues[2]) }
                 }
-                keys.singleOrNull()?.let { Follow(tool.key, version, catalog, it) }
+        val catalogs =
+            listOf(if (build.isEmpty()) CATALOG else "$build/$CATALOG", CATALOG).distinct().filter { root.resolve(it).exists() }
+                .map { Triple(it, catalogVersions(root.resolve(it)), catalogReferences(root.resolve(it))) }
+        return (tools + loaded).mapNotNull { (tool, groups, version) ->
+            catalogs.firstNotNullOfOrNull { (catalog, pinned, references) ->
+                val keys = references.filterKeys { it in groups }.values.flatten().distinct().filter { pinned[it] == version }
+                keys.singleOrNull()?.let { Follow(tool, version, catalog, it) }
             }
-        }
+        }.distinctBy { listOf(it.tool, it.version, it.catalog, it.key) }
     }
 
     private fun store(main: Path, build: String): Path =
@@ -364,6 +385,10 @@ private const val WRAPPER = "gradlew"
 private const val TASK = "entanglerModel"
 private const val CATALOG = "gradle/libs.versions.toml"
 private const val SYNC_LOG = "sync.log"
+private const val STATES = "states"
+
+/** A jar in Gradle's cache of fetched modules: its group and its version. */
+private val FETCHED = Regex("/modules-2/files-2\\.1/([^/]+)/[^/]+/([^/]+)/[0-9a-f]+/[^/]+$")
 private const val ROOT_BUILD = "root"
 private val SETTINGS = listOf("settings.gradle", "settings.gradle.kts")
 private val LOGIC = listOf("build.gradle", "build.gradle.kts", "gradle.properties", "gradle/*.gradle", "gradle/*.gradle.kts", "buildSrc")

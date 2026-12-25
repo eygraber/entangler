@@ -12,7 +12,7 @@ import kotlin.io.path.readLines
 import kotlin.io.path.writeText
 import kotlin.test.assertEquals
 
-/** Stands in for Gradle: reports whatever is in `reported` beside it and notes that it ran. */
+/** Stands in for Gradle: reports whatever is in `reported` beside it, the Spotless steps under `states` included, and notes that it ran. */
 internal const val GRADLE_STAND_IN =
     """#!/bin/sh
 for argument in "${'$'}@"; do
@@ -22,18 +22,21 @@ for argument in "${'$'}@"; do
 done
 here=${'$'}(dirname "${'$'}0")
 echo run >> "${'$'}here/runs"
-cp "${'$'}here"/reported/*.json "${'$'}out"/
+cp -R "${'$'}here"/reported/. "${'$'}out"/
 """
 
 internal const val SYNCED_CATALOG =
     """[versions]
-ktlint = "1.8.0"
+detekt = "2.0.0"
+spotless-lib = "4.12.0"
 
 [libraries]
-ktlint-engine = { module = "com.pinterest.ktlint:ktlint-rule-engine", version.ref = "ktlint" }
+detekt-cli = { module = "dev.detekt:detekt-cli", version.ref = "detekt" }
+spotless-lib = { module = "com.diffplug.spotless:spotless-lib", version.ref = "spotless-lib" }
 """
 
-private fun git(root: Path, vararg args: String) {
+/** Runs git in the checkout at [root], as a committer that signs nothing and runs no hooks. */
+internal fun git(root: Path, args: List<String>) {
     val settings =
         listOf("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null")
     val process = ProcessBuilder(listOf("git", "-C", root.toString()) + settings + args).redirectErrorStream(true).start()
@@ -50,7 +53,7 @@ internal class SyncedRepository {
 
     init {
         listOf(home.logs, home.scratch).forEach { it.createDirectories() }
-        git(main, "init", "--quiet")
+        git(main, listOf("init", "--quiet"))
         main.resolve("gradlew").writeText(GRADLE_STAND_IN)
         main.resolve("gradlew").toFile().setExecutable(true)
         main.resolve("settings.gradle").writeText("include ':app'\n")
@@ -60,8 +63,8 @@ internal class SyncedRepository {
         main.resolve("gradle").createDirectories()
         main.resolve("gradle/libs.versions.toml").writeText(SYNCED_CATALOG)
         main.resolve(".gitignore").writeText("reported/\nruns\n")
-        git(main, "add", ".")
-        git(main, "commit", "--quiet", "-m", "first")
+        git(main, listOf("add", "."))
+        git(main, listOf("commit", "--quiet", "-m", "first"))
         report(main, "9.5.1")
     }
 
@@ -69,21 +72,28 @@ internal class SyncedRepository {
     fun report(root: Path, agp: String) {
         report(
             root,
-            """{"path": ":", "dir": "", "script": "build.gradle", "ktlint": {"version": "1.8.0", "rules": [], "targets": [{"path": "", "includes": ["**/*.kts"]}]}}""",
+            """{"path": ":", "dir": "", "script": "build.gradle", "detekt": {"version": "2.0.0", "tasks": []}}""",
             """{"path": ":app", "dir": "app", "script": "app/build.gradle", "lint": {"agp": "$agp", "models": []}}""",
+            emptyMap()
         )
     }
 
-    /** What the stand-in for Gradle reports in the checkout at [root] for the root project and for `app`. */
-    fun report(root: Path, rootProject: String, app: String) {
+    /**
+     * What the stand-in for Gradle reports in the checkout at [root] for the root project and for `app`.
+     *
+     * @param states the Spotless steps it reports, by id
+     */
+    fun report(root: Path, rootProject: String, app: String, states: Map<String, String>) {
         val reported = root.resolve("reported").createDirectories()
         reported.resolve("%.json").writeText(rootProject)
         reported.resolve("%app.json").writeText(app)
+        val directory = reported.resolve("states").createDirectories()
+        states.forEach { (id, state) -> directory.resolve("$id.json").writeText(state) }
     }
 
     /** Runs git in the main checkout. */
     fun git(vararg args: String) {
-        git(main, *args)
+        git(main, args.toList())
     }
 
     /** A worker's view, which believes nothing an earlier one read. */

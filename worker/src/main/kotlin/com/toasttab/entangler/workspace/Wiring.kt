@@ -7,13 +7,13 @@ import com.toasttab.entangler.list
 import com.toasttab.entangler.lists
 import com.toasttab.entangler.long
 import com.toasttab.entangler.obj
-import com.toasttab.entangler.sha256
 import com.toasttab.entangler.str
 import com.toasttab.entangler.strings
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import java.util.Base64
 
 /** Ant-style include and exclude patterns, as Gradle applies them to a path relative to a directory. No includes allows every path. */
 internal class Patterns(
@@ -128,29 +128,56 @@ internal class LintWiring(
     val models: List<String>
 )
 
-/**
- * ktlint as the project's Spotless formats run it.
- *
- * @property rules rule set jars: built in the repository, as paths relative to the checkout, or published, as the absolute paths
- * Gradle fetched them to, or as coordinates when it could not
- * @property overrides the `.editorconfig` properties the build sets on top of the file
- * @property overridesKey names [overrides], and is empty without any
- * @property others what the project's other Spotless formats read
- */
-internal class KtlintWiring(
-    val version: String,
-    val rules: List<String>,
-    val editorConfig: String?,
-    val overrides: Map<String, String?>,
-    private val targets: List<Tree>,
-    private val excluded: List<Tree>,
-    val others: List<Tree>,
-) {
-    val overridesKey: String = if (overrides.isEmpty()) "" else sha256(overrides.toSortedMap().toString()).take(KEY_LENGTH)
+/** One step of a Spotless format, with the id its state has in the build's model. */
+internal class SpotlessStep(
+    val name: String,
+    val state: String
+)
 
+/**
+ * One Spotless format of a project.
+ *
+ * @property ending the line ending Spotless leaves in the format's files, by the name Spotless has for it
+ * @property unable why the sync could not read the format's steps, or null when it read them
+ * @property targets what the format reads before its exclusions
+ */
+internal class SpotlessFormat(
+    val name: String,
+    val ending: String,
+    val encoding: String,
+    val targets: List<Tree>,
+    private val excluded: List<Tree>,
+    val steps: List<SpotlessStep>,
+    val unable: String?,
+) {
     fun covers(relPath: String): Boolean =
         targets.any { it.covers(relPath) } && excluded.none { it.covers(relPath) }
 }
+
+/**
+ * Spotless as a project's build runs it.
+ *
+ * @property lib the jars of Spotless itself that the build loaded, as Gradle fetched them
+ */
+internal class SpotlessWiring(
+    val lib: List<String>,
+    val formats: List<SpotlessFormat>
+) {
+    fun formats(relPath: String): List<SpotlessFormat> =
+        formats.filter { it.covers(relPath) }
+}
+
+/**
+ * A Spotless step as a build configured it, written by the sync in a form any checkout of the repository can read.
+ *
+ * @property local the files inside the checkout that the step names, relative to the checkout
+ * @property fetched the files outside the checkout that the step names, which Gradle fetched
+ */
+internal class StepState(
+    val bytes: ByteArray,
+    val local: List<String>,
+    val fetched: List<String>
+)
 
 /**
  * How one Gradle project wires its static analysis, as the project reported it to a sync.
@@ -173,7 +200,7 @@ internal class ProjectWiring(
     val included: List<String>,
     val detekt: DetektWiring?,
     val lint: LintWiring?,
-    val ktlint: KtlintWiring?,
+    val spotless: SpotlessWiring?,
     val offers: List<List<String>>,
     val classes: List<String>,
     val tasks: Map<String, Set<String>>,
@@ -193,11 +220,13 @@ internal class Follow(
  * with, the most recent first.
  *
  * @property logic names the build logic the projects were read under
+ * @property states the Spotless steps the projects name, by id
  */
 internal class BuildModel(
     val build: String,
     val logic: String,
     val follows: List<Follow>,
+    val states: Map<String, StepState>,
     entries: List<ProjectWiring>
 ) {
     private val byDir: Map<String, List<ProjectWiring>> = entries.sortedByDescending { it.synced }.groupBy { it.dir }
@@ -229,10 +258,18 @@ internal class WiringReader {
                     follow.str("key").orEmpty()
                 )
             }
+        val states =
+            source.obj("states")?.entries?.mapNotNull { (id, state) ->
+                (state as? JsonObject)?.let {
+                    id to
+                        StepState(Base64.getDecoder().decode(it.str("bytes").orEmpty()), it.strings("local"), it.strings("fetched"))
+                }
+            }.orEmpty().toMap()
         return BuildModel(
             build,
             source.str("logic").orEmpty(),
             follows,
+            states,
             source.list("projects").filterIsInstance<JsonObject>().map {
                 project(build, it)
             }
@@ -250,7 +287,7 @@ internal class WiringReader {
             included = source.strings("included"),
             detekt = source.obj("detekt")?.let(::detekt),
             lint = source.obj("lint")?.let(::lint),
-            ktlint = source.obj("ktlint")?.let(::ktlint),
+            spotless = source.obj("spotless")?.let(::spotless),
             offers = source.lists("offers"),
             classes = source.strings("classes"),
             tasks = source.obj("tasks")?.entries?.associate { (name, analyzers) ->
@@ -289,18 +326,23 @@ internal class WiringReader {
             models = source.strings("models"),
         )
 
-    private fun ktlint(source: JsonObject): KtlintWiring =
-        KtlintWiring(
-            version = shared(source.str("version").orEmpty()),
-            rules = shared(source.strings("rules")),
-            editorConfig = source.str("editorConfig")?.let(::shared),
-            overrides = source.obj("overrides")?.entries?.associate { (name, value) ->
-                shared(name) to
-                    (value as? JsonPrimitive)?.contentOrNull?.let(::shared)
-            }.orEmpty(),
-            targets = trees(source, "targets"),
-            excluded = trees(source, "excluded"),
-            others = trees(source, "others"),
+    private fun spotless(source: JsonObject): SpotlessWiring =
+        SpotlessWiring(
+            lib = shared(source.strings("lib")),
+            formats =
+            source.list("formats").filterIsInstance<JsonObject>().map { format ->
+                SpotlessFormat(
+                    name = shared(format.str("name").orEmpty()),
+                    ending = shared(format.str("ending").orEmpty()),
+                    encoding = shared(format.str("encoding").orEmpty()),
+                    targets = trees(format, "targets"),
+                    excluded = trees(format, "excluded"),
+                    steps = format.list("steps").filterIsInstance<JsonObject>().map {
+                        SpotlessStep(shared(it.str("name").orEmpty()), shared(it.str("state").orEmpty()))
+                    },
+                    unable = format.str("unable"),
+                )
+            },
         )
 
     private fun trees(source: JsonObject, key: String): List<Tree> =
@@ -329,9 +371,11 @@ internal class WiringReader {
  * and an umbrella in another is left out.
  *
  * @property covered each task's name with the analyzers it runs
+ * @param states the Spotless steps the projects name
  */
 internal class TaskTable(
-    projects: Collection<ProjectWiring>
+    projects: Collection<ProjectWiring>,
+    states: Collection<StepState>
 ) {
     val covered: Map<String, Set<String>>
     private val counts = mutableMapOf<String, Int>()
@@ -363,17 +407,15 @@ internal class TaskTable(
                 files.getOrPut("lint") { sortedSetOf() } +=
                     listOfNotNull(it.config, it.baseline) + it.checks.mapNotNull(::sourceOf)
             }
-            project.ktlint?.let { ktlint ->
-                files.getOrPut("ktlint") { sortedSetOf() } += ktlint.rules.mapNotNull(::sourceOf)
-                for (other in ktlint.others) {
-                    formats.putIfAbsent(other.path to other.patterns, other)
-                }
+            for (unread in project.spotless?.formats.orEmpty().filter { it.unable != null }.flatMap { it.targets }) {
+                formats.putIfAbsent(unread.path to unread.patterns, unread)
             }
         }
+        files.getOrPut(SPOTLESS) { sortedSetOf() } += states.flatMap { it.local }.mapNotNull(::sourceOf)
         reads =
             files.mapValues { (analyzer, paths) ->
                 paths.map { Tree(it, everything) } + if (analyzer ==
-                    "ktlint"
+                    SPOTLESS
                 ) {
                     formats.values
                 } else {
@@ -394,7 +436,8 @@ internal class TaskTable(
 
     /**
      * The first of [files] that a task running [analyzers] reads and no analyzer here does: rule configuration, a baseline, the
-     * source of a rule jar, what other formats of the formatter cover, and for lint the resource and build files it also checks.
+     * source of a rule jar, what a format of the formatter that could not be read covers, and for lint the resource and build
+     * files it also checks.
      */
     fun alsoReads(analyzers: Set<String>, files: List<String>): String? {
         val trees = analyzers.flatMap { reads[it].orEmpty() }
@@ -423,15 +466,21 @@ internal class Wiring(
 ) {
     private val holders = Fresh<String, List<ProjectWiring>>(FRESH_MILLIS)
 
-    val tasks: TaskTable by lazy { TaskTable(models.flatMap { it.latest() }) }
+    val tasks: TaskTable by lazy { TaskTable(models.flatMap { it.latest() }, models.flatMap { it.states.values }) }
 
     /** The detekt task that analyzes [relPath] with or without type resolution, and its project: the nearest project that has one. */
     fun detekt(relPath: String, typed: Boolean): Pair<ProjectWiring, DetektTask>? =
         holding(relPath).firstNotNullOfOrNull { project -> project.detekt?.task(relPath, typed)?.let { project to it } }
 
-    /** ktlint as the nearest project whose formatter covers [relPath] runs it. */
-    fun ktlint(relPath: String): KtlintWiring? =
-        holding(relPath).firstNotNullOfOrNull { project -> project.ktlint?.takeIf { it.covers(relPath) } }
+    /** Spotless as the nearest project with a format that covers [relPath] runs it, and those formats. */
+    fun spotless(relPath: String): Pair<SpotlessWiring, List<SpotlessFormat>>? =
+        holding(relPath).firstNotNullOfOrNull { project ->
+            project.spotless?.let { spotless -> spotless.formats(relPath).takeIf { it.isNotEmpty() }?.let { spotless to it } }
+        }
+
+    /** The Spotless step a format names as [id]. */
+    fun state(id: String): StepState? =
+        models.firstNotNullOfOrNull { it.states[id] }
 
     /** The nearest synced project whose directory holds [relPath]. */
     fun owner(relPath: String): ProjectWiring? =
@@ -473,19 +522,17 @@ internal class Wiring(
         models.flatMap { it.latest() }.flatMapTo(sortedSetOf(compareBy({ it.first }, { it.second }))) { project ->
             listOfNotNull(
                 project.detekt?.version?.let { Tool.DETEKT to it },
-                project.ktlint?.let { Tool.KTLINT to it.version },
                 project.lint?.let { lint -> (lint.version ?: lint.agp?.let(::lintVersion))?.let { Tool.ANDROID_LINT to it } },
             ) + project.detekt?.plugins.orEmpty().mapNotNull { plugin -> Tool.COMPOSE_DETEKT.version(plugin)?.let { Tool.COMPOSE_DETEKT to it } }
         }
 
     /** Every rule jar the projects name that is built in the repository. A published one that Gradle fetched is not. */
     fun artifacts(): Set<String> =
-        models.flatMap { it.latest() }.flatMapTo(sortedSetOf()) { project ->
-            (project.detekt?.plugins.orEmpty() + project.lint?.checks.orEmpty() + project.ktlint?.rules.orEmpty()).filter {
-                it.endsWith(".jar") &&
-                    !it.startsWith('/')
-            }
-        }
+        (
+            models.flatMap { it.latest() }.flatMap { it.detekt?.plugins.orEmpty() + it.lint?.checks.orEmpty() } +
+                models.flatMap { it.states.values }.flatMap { it.local }
+            )
+            .filterTo(sortedSetOf()) { it.endsWith(".jar") && !it.startsWith('/') }
 
     private fun holding(relPath: String): List<ProjectWiring> =
         holders.get(relPath.substringBeforeLast('/', "")) { start ->
@@ -507,8 +554,8 @@ internal class Wiring(
 }
 
 internal const val NO_SCRIPT = "none"
-private const val KEY_LENGTH = 16
-private val ANALYZERS = listOf("ktlint", "detekt", "detekt-tr", "lint")
+internal const val SPOTLESS = "spotless"
+private val ANALYZERS = listOf(SPOTLESS, "detekt", "detekt-tr", "lint")
 private const val COMMON_PER_ANALYZER = 4
 
 /** What Android lint checks besides Kotlin and Java sources, which the lint analyzer here does not. */
