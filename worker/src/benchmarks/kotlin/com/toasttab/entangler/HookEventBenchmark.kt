@@ -1,6 +1,6 @@
 package com.toasttab.entangler
 
-import com.toasttab.entangler.harness.ClaudeCode
+import com.toasttab.entangler.harness.claude.ClaudeCode
 import org.openjdk.jmh.annotations.Benchmark
 import org.openjdk.jmh.annotations.Scope
 import org.openjdk.jmh.annotations.State
@@ -10,6 +10,7 @@ private const val EDIT_LINES = 40
 /** Reading one hook payload: an edit of forty lines, as Claude Code posts it before the tool runs. */
 @State(Scope.Benchmark)
 class HookEventBenchmark {
+    private val harness = ClaudeCode()
     private val before = "        logger.info { \\\"count=\$count\\\" }\\n".repeat(EDIT_LINES)
     private val after = "        logger.debug { \\\"count=\$count\\\" }\\n".repeat(EDIT_LINES)
     private val payload =
@@ -18,5 +19,5 @@ class HookEventBenchmark {
 
     @Benchmark
     fun parse(): Any =
-        ClaudeCode.event(parseObject(payload)!!)!!
+        harness.event(parseObject(payload)!!)!!
 }

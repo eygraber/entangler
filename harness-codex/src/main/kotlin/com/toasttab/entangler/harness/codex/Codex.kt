@@ -1,6 +1,12 @@
-package com.toasttab.entangler.harness
+package com.toasttab.entangler.harness.codex
 
-import com.toasttab.entangler.str
+import com.toasttab.entangler.harness.Command
+import com.toasttab.entangler.harness.Hook
+import com.toasttab.entangler.harness.HookHarness
+import com.toasttab.entangler.harness.McpTool
+import com.toasttab.entangler.harness.Moment
+import com.toasttab.entangler.harness.Server
+import com.toasttab.entangler.harness.Setup
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -8,7 +14,7 @@ import kotlinx.serialization.json.JsonObject
  * worker's MCP tool, and only a shell command or a patch has one. Codex leaves a new or changed hook off until the person
  * trusts it.
  */
-internal object Codex : HookHarness() {
+class Codex : HookHarness() {
     override val name = "codex"
     override val title = "Codex"
     override val setup =
@@ -30,7 +36,7 @@ internal object Codex : HookHarness() {
 
     override fun written(tool: String, input: JsonObject): List<String> =
         if (tool == PATCH) {
-            PATCH_FILE.findAll(input.str("command") ?: input.str("patch").orEmpty()).map { it.groupValues[1].trim() }.toList()
+            PATCH_FILE.findAll(input.text("command") ?: input.text("patch").orEmpty()).map { it.groupValues[1].trim() }.toList()
         } else {
             emptyList()
         }

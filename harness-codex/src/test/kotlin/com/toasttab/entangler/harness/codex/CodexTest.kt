@@ -1,0 +1,48 @@
+package com.toasttab.entangler.harness.codex
+
+import com.google.common.truth.Truth.assertThat
+import com.toasttab.entangler.harness.Event
+import com.toasttab.entangler.harness.Harness
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import org.junit.jupiter.api.Test
+import java.nio.file.Path
+import java.util.ServiceLoader
+
+private const val PATCH =
+    "*** Begin Patch\\n*** Update File: /repo/a/B.kt\\n@@\\n-x\\n+y\\n*** Add File: c/D.kt\\n+z\\n*** Delete File: e/F.kt\\n*** End Patch"
+private val CODEX = Codex()
+
+private fun event(tool: String, input: String): Event =
+    CODEX.event(Json.parseToJsonElement("""{"event":"PostToolUse","cwd":"/repo","tool_name":"$tool","tool_input":$input}""") as JsonObject)!!
+
+class CodexTest {
+    @Test
+    fun `the worker finds it by its module's service entry`() {
+        assertThat(ServiceLoader.load(Harness::class.java).map { it.name }).containsExactly("codex")
+    }
+
+    @Test
+    fun `it tells of shell commands and patches only`() {
+        assertThat(CODEX.setup.tellsEveryCall).isFalse()
+    }
+
+    @Test
+    fun `a patch names the files it updates and adds, under either key, and is no shell command`() {
+        val command = event("apply_patch", """{"command":"$PATCH"}""")
+        val patch = event("apply_patch", """{"patch":"$PATCH"}""")
+
+        assertThat(command.edited).containsExactly(Path.of("/repo/a/B.kt"), Path.of("/repo/c/D.kt")).inOrder()
+        assertThat(patch.edited).isEqualTo(command.edited)
+        assertThat(command.command).isNull()
+        assertThat(command.proposed("x")).isNull()
+    }
+
+    @Test
+    fun `a shell command writes no file the worker knows of ahead`() {
+        val shell = event("Bash", """{"command":"ls"}""")
+
+        assertThat(shell.command).isEqualTo("ls")
+        assertThat(shell.edited).isEmpty()
+    }
+}
