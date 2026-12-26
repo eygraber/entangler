@@ -96,6 +96,17 @@ class LintTest {
     }
 
     @Test
+    fun `a project with sources no lint model is written for has what they compile against reported`() {
+        androidLint(project)
+        project.extensions.add("android", Android(LintSettings(null, null)))
+        project.configurations.create("debugScreenshotTestCompileClasspath")
+        project.dependencies.add("debugScreenshotTestCompileClasspath", checkout.child("beside").also { it.configurations.create("default") })
+        checkout.file("src/screenshotTestDebug/kotlin/Shot.kt")
+
+        assertThat(checkout.reported().at("lint")["libraries"]).isEqualTo(mapOf("screenshotTest" to listOf("project::beside")))
+    }
+
+    @Test
     fun `the tasks that run lint are told apart from those that rewrite files, the vital ones and those that only move reports`() {
         androidLint(project)
 

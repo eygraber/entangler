@@ -57,6 +57,22 @@ class DetektBridgeTest {
     }
 
     @Test
+    fun `a file that compiles against the classpath and not beside the files it was given is answered from the classpath`() {
+        val bridge = DetektBridge()
+        try {
+            val caller = "package app\n\nfun f() {\n}\n\nfun one(): Any = lib.Api()\n"
+            val beside = listOf(DetektSource("src/main/kotlin/lib/Api.kt", "package lib\n\nclass Api private constructor()\n"))
+
+            val reply = bridge.analyze(request("shared", directory, jar, caller, beside = beside))
+
+            assertThat(reply.errors).isEmpty()
+            assertThat(reply.issues.map { it.rule }).contains("EmptyFunctionBlock")
+        } finally {
+            bridge.close()
+        }
+    }
+
+    @Test
     fun `requests at once for one setup with type resolution each get the answer for their own file`() {
         val bridge = DetektBridge()
         val threads = Executors.newFixedThreadPool(8)

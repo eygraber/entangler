@@ -120,8 +120,9 @@ internal class DetektWiring(
 /**
  * @property agp the Android Gradle plugin's version, which decides lint's unless [version] overrides it
  * @property models where the project's build writes its lint models, relative to the checkout, the usual variant first
- * @property libraries what the project's main sources compile against now, and under `test` its test sources, when its build
- * script was written after those models, and empty otherwise: a jar's path, or `project:<path>` for a project of the build
+ * @property libraries what the project's sources compile against now where a lint model does not say, by kind of source set:
+ * `main` and `test` when its build script was written after those models, and `androidTest` and `screenshotTest` when the
+ * project has such sources. Each is a jar's path, or `project:<path>` for a project of the build
  */
 internal class LintWiring(
     val agp: String?,
@@ -366,7 +367,7 @@ internal class WiringReader {
             config = source.str("config")?.let(::shared),
             baseline = source.str("baseline")?.let(::shared),
             models = source.strings("models"),
-            libraries = listOf("main", "test").associateWith { kind -> source.obj("libraries")?.strings(kind).orEmpty() },
+            libraries = source.obj("libraries")?.let { reported -> reported.keys.associateWith(reported::strings) }.orEmpty(),
         )
 
     private fun spotless(source: JsonObject): SpotlessWiring =

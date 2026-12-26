@@ -50,6 +50,9 @@ import kotlin.concurrent.withLock
  * Runs detekt's analyzer on in-memory files inside analysis sessions that stay alive between requests. Calls may overlap: a setup
  * without type resolution serves several requests at once, and requests for a setup with it take turns.
  *
+ * A file that does not compile beside the other files it was given is tried again against the classpath alone, and that answer
+ * stands when it compiles there: a function declared in one of those files and in the compiled classes is found twice.
+ *
  * A request names a setup: one configuration, plugin set and classpath. The first request for a setup loads the rules and builds
  * the compiler session; later ones add only their files on top. Rule execution, suppression, path filters and baseline matching are
  * detekt's own code.
@@ -93,7 +96,15 @@ class DetektBridge :
                 }
             val target = setup.file(request.relPath, request.content, request.beside)
             val errors = mutableListOf<CompileError>()
-            val issues = if (request.full) typed(setup, target, errors) else setup.run(target)
+            var issues = if (request.full) typed(setup, target, errors) else setup.run(target)
+            if (errors.isNotEmpty() && request.beside.isNotEmpty()) {
+                val alone = mutableListOf<CompileError>()
+                val against = typed(setup, setup.file(request.relPath, request.content, emptyList()), alone)
+                if (alone.isEmpty()) {
+                    errors.clear()
+                    issues = against
+                }
+            }
             val kept = request.baseline?.let { BaselineResultMapping().filterByBaseline(Path.of(it), issues) } ?: issues
             return DetektReply(kept.map(::describe), errors, reused)
         } catch (failure: Throwable) {

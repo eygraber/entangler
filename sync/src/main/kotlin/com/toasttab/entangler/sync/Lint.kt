@@ -83,13 +83,18 @@ private class LintModel(
 }
 
 /**
- * What the project's main and test sources compile against now, when its build script was written after the lint models in
- * [directories] were, or when none was written: a model says nothing of a dependency added since. Null otherwise. A library
- * from a repository is its jars, and another project of the build is `project:<path>`, since what it offers may not be built.
+ * What the project's sources compile against now, by kind of source set, where a lint model does not say. For `main` and
+ * `test` that is when the build script was written after the lint models in [directories] were, or when none was written: a
+ * model says nothing of a dependency added since. For the source sets no lint model is written for, [UNMODELED], it is whenever
+ * the project has such a directory. Null when there is nothing to say. A library from a repository is its jars, and another
+ * project of the build is `project:<path>`, since what it offers may not be built.
  */
 private fun ProjectReader.libraries(usual: List<String>, directories: List<String>): Entry? {
     val written = directories.maxOfOrNull { File(File(checkout, it), "module.xml").lastModified() } ?: 0
-    if (written >= project.buildFile.lastModified()) {
+    val stale = written < project.buildFile.lastModified()
+    val held = File(project.projectDir, "src").list().orEmpty()
+    val kinds = UNMODELED.filter { kind -> held.any { it.startsWith(kind) } }
+    if (!stale && kinds.isEmpty()) {
         return null
     }
     val android = project.extensions.findByName("android") != null
@@ -116,8 +121,17 @@ private fun ProjectReader.libraries(usual: List<String>, directories: List<Strin
                 }
             }
             .orEmpty()
-    return entry("main" to jars("CompileClasspath"), "test" to jars("UnitTestCompileClasspath").ifEmpty { jars("TestCompileClasspath") })
+    val reported = entry()
+    if (stale) {
+        reported["main"] = jars("CompileClasspath")
+        reported["test"] = jars("UnitTestCompileClasspath").ifEmpty { jars("TestCompileClasspath") }
+    }
+    kinds.forEach { reported[it] = jars(it.replaceFirstChar(Char::uppercase) + "CompileClasspath") }
+    return reported
 }
+
+/** Source sets of an Android project that the Android Gradle plugin writes no lint model for, by the start of their directory's name. */
+private val UNMODELED = listOf("androidTest", "screenshotTest")
 
 private val ARTIFACT_TYPE = Attribute.of("artifactType", String::class.java)
 

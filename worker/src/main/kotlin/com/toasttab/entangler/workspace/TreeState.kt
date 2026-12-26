@@ -200,6 +200,22 @@ internal fun readBranchChanges(root: Path, tree: TreeState): BranchChanges? {
 }
 
 /**
+ * The names of the files that the baseline entries the checkout at [root] has added to or taken out of [baseline] since [base]
+ * are about: a detekt entry names its file after its rule, and a lint entry in its location. Null when git cannot say.
+ */
+internal fun readBaselineChanges(root: Path, base: String, baseline: String): Set<String>? {
+    val diff = git(root, listOf("diff", "--unified=0", "--no-renames", base, "--", baseline)) ?: return null
+    return diff.lineSequence()
+        .filter { (it.startsWith("+") || it.startsWith("-")) && !it.startsWith("+++") && !it.startsWith("---") }
+        .flatMap { line -> BASELINE_FILE.findAll(line).map { it.groupValues[1].ifEmpty { it.groupValues[2] }.substringAfterLast('/') } }
+        .toSet()
+}
+
+/** The files the checkout at [root] has deleted since [base], or null when git cannot say. */
+internal fun readDeleted(root: Path, base: String): List<String>? =
+    git(root, listOf("diff", "--name-only", "--no-renames", "--diff-filter=D", "-z", base))?.split(NUL)?.filter(String::isNotEmpty)
+
+/**
  * The content each of [paths] has at [revision], from one git process. Paths that revision does not have are left out. Git
  * answers for a file it cannot read as for one the revision does not have, so the files it gave nothing for are looked up in
  * the revision's tree.
@@ -302,3 +318,4 @@ private val COMMIT_MOVES = listOf("commit", "cherry-pick")
 
 /** In `git status --porcelain=v2`, how many space-separated fields come before the path, by the entry's first character. */
 private val FIELDS_BEFORE_PATH = mapOf('1' to 8, 'u' to 10, UNTRACKED to 1)
+private val BASELINE_FILE = Regex("""<ID>[^:<]+:([^:<]+):|file="([^"]+)"""")
