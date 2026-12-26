@@ -134,6 +134,16 @@ class ModuleModelsTest {
     }
 
     @Test
+    fun `sources that had no model are found as soon as a build has written one`() {
+        val checkout = Checkout()
+        assertThat(checkout.find("src/test")).isNull()
+
+        checkout.model("debugUnitTest", """<testSourceProviders><sourceProvider javaDirectories="src/test/kotlin"/></testSourceProviders>""")
+
+        assertThat(checkout.find("src/test")).isNotNull()
+    }
+
+    @Test
     fun `a module that compiled after its jar was made is its class directories`() {
         val checkout = Checkout()
         checkout.file("lib/build/classes/META-INF/lib.kotlin_module", COMPILED + 5_000)

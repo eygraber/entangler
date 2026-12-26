@@ -163,11 +163,13 @@ internal class ModuleModels(
 
     /**
      * The classpath that [sources] of [module] compile against, or null when no worktree has built a model that covers them.
+     * That there is none is looked up each time: a build takes its models away while it writes them again, and remembering
+     * the moment without one would leave the sources unchecked until the next request.
      *
      * @param sources a source set's directory relative to the module, such as `src/testFixtures`
      */
     fun find(worktree: Worktree, module: String, sources: String): ModuleClasspath? =
-        resolved.get(Sources(worktree, module, sources)).classpath
+        Sources(worktree, module, sources).let { key -> resolved.get(key).classpath ?: resolved.again(key).classpath }
 
     /** The model that covers [sources] now and its classpath with what has been rebuilt since [known] was read. */
     private fun look(sources: Sources, known: Resolved?): Resolved {

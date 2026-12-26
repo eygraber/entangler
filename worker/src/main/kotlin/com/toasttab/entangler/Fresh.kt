@@ -56,6 +56,12 @@ internal class Refreshed<K : Any, V : Any>(
     fun get(key: K): V =
         answers.get(key)
 
+    /** Reads the value for [key] now, as for a key that was never asked for, and answers with that. */
+    fun again(key: K): V {
+        answers.invalidate(key)
+        return answers.get(key)
+    }
+
     fun clear() {
         answers.invalidateAll()
     }
