@@ -23,11 +23,13 @@ import com.toasttab.entangler.workspace.Worktrees
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
+import java.nio.file.Path
 import java.time.Duration
 import java.time.InstantSource
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.readLines
+import kotlin.io.path.readText
 import kotlin.io.path.writeText
 
 private const val SOURCE = "app/src/A.kt"
@@ -100,7 +102,7 @@ private class Marked(
 
 /**
  * Stands in for detekt with type resolution: reports every line that calls `ignored()`, which it could only tell by resolving
- * the call. It covers no file until it is [on].
+ * the call. It covers no file until it is [on]. While the file named [beside] holds `lenient`, it lets every call be.
  */
 private class Typed(
     private val wirings: Wirings
@@ -110,15 +112,23 @@ private class Typed(
     @Volatile
     var on = false
 
+    @Volatile
+    var beside: Path? = null
+
     override fun plan(target: Target): Plan =
         if (!on || wirings.of(target.worktree).models.isEmpty()) {
             Plan.NotApplicable
         } else {
-            Plan.Run("typed", null, null) {
+            val lenient = beside?.let { runCatching { it.readText() }.getOrNull() }.orEmpty().contains("lenient")
+            Plan.Run("typed $lenient", null, null) {
                 Verdict(
                     Outcome.OK,
                     target.content.lines().mapIndexedNotNull { index, line ->
-                        if ("ignored()" in line) Finding("detekt-tr", "Ignored", "ignores what the call returns", index + 1, 1) else null
+                        if ("ignored()" in line && !lenient) {
+                            Finding("detekt-tr", "Ignored", "ignores what the call returns", index + 1, 1)
+                        } else {
+                            null
+                        }
                     }
                 )
             }
@@ -422,6 +432,23 @@ class GuidanceTest {
         hook("PostToolUse", CALLER_EDIT)
 
         assertThat(parseObject(hook("Stop"))!!.str("reason")).contains("$OTHER\n  3:1 detekt-tr Ignored")
+    }
+
+    @Test
+    fun `a file is analyzed again once the session changes another file that its analysis reads`() {
+        typed.on = true
+        typed.beside = synced.main.resolve(OTHER)
+        sync()
+        synced.main.resolve(OTHER).writeText("// lenient\n")
+        synced.main.resolve(SOURCE).writeText(CALLER)
+        hook("PostToolUse", EDIT)
+        settle()
+
+        synced.main.resolve(OTHER).writeText(CLEAN)
+        val edit = hook("PostToolUse", CALLER_EDIT)
+        settle()
+
+        assertThat(edit + hook("UserPromptSubmit")).contains("3:1 detekt-tr Ignored")
     }
 
     @Test

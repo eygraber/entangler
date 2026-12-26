@@ -14,6 +14,7 @@ import com.toasttab.entangler.bridge.protocol.DetektIssue
 import com.toasttab.entangler.bridge.protocol.DetektProtocol
 import com.toasttab.entangler.bridge.protocol.DetektReply
 import com.toasttab.entangler.bridge.protocol.DetektRequest
+import com.toasttab.entangler.bridge.protocol.DetektSource
 import dev.detekt.api.Config
 import dev.detekt.api.Issue
 import dev.detekt.core.Analyzer
@@ -90,7 +91,7 @@ class DetektBridge :
                     reused = false
                     create(request)
                 }
-            val target = setup.file(request.relPath, request.content)
+            val target = setup.file(request.relPath, request.content, request.beside)
             val errors = mutableListOf<CompileError>()
             val issues = if (request.full) typed(setup, target, errors) else setup.run(target)
             val kept = request.baseline?.let { BaselineResultMapping().filterByBaseline(Path.of(it), issues) } ?: issues
@@ -278,9 +279,12 @@ private class Setup(
         }
     }
 
-    /** An in-memory file at [relPath] under the base path the setup was created with, which resolves against the setup's module. */
-    fun file(relPath: String, content: String): KtFile =
-        kotlinFile(module, base.resolve(relPath), content)
+    /**
+     * An in-memory file at [relPath] under the base path the setup was created with, which resolves against the files [beside]
+     * it and then the setup's module.
+     */
+    fun file(relPath: String, content: String, beside: List<DetektSource>): KtFile =
+        kotlinFile(module, base.resolve(relPath), content, beside.associate { base.resolve(it.relPath) to it.content })
 
     /** Lets go of the files of a finished request. Only for a setup that serves one request at a time. */
     fun forget() {

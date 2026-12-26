@@ -37,6 +37,8 @@ internal class LintOptions(
  * @property entries dependency classes and the module's own compiled classes, in classpath order
  * @property friends the module's own compiled classes, whose internal declarations its sources may use
  * @property stamp changes whenever the model this was read from changes or a module of the repository on the classpath is rebuilt
+ * @property sources the module's source directories whose declarations the sources may use
+ * @property compiled when the module's own classes were last compiled, in epoch milliseconds, or 0 when they never were
  */
 internal class ModuleClasspath(
     val module: String,
@@ -50,6 +52,8 @@ internal class ModuleClasspath(
     val lint: LintOptions,
     val origin: Path,
     val stamp: String,
+    val sources: List<Path>,
+    val compiled: Long,
 ) {
     /** Names everything a compiler session for this classpath is built from. Equal for worktrees that share build outputs. */
     val identity: String = sha256(listOf(stamp, module, test, android, compileTarget, boot, entries, friends).joinToString("|"))
@@ -272,6 +276,12 @@ internal class ModuleModels(
             )
         val written = offered.fold(compiled) { sum, offer -> 31 * sum + (offer?.written ?: 0) }
         val stamp = "${place.stamp}|$written"
+        val main =
+            wiring(worktree).at(module)?.lint?.models.orEmpty().firstNotNullOfOrNull { location ->
+                coverage(place.root.resolve(location))?.main?.takeIf { it.isNotEmpty() }
+            }
+        val tests = if (place.test) place.coverage.test + place.coverage.fixtures else emptyList()
+        val visible = (main.orEmpty() + place.coverage.main + tests).distinct()
         if (last?.stamp == stamp) {
             return last
         }
@@ -292,6 +302,8 @@ internal class ModuleModels(
             model.lint,
             place.directory,
             stamp,
+            visible.map(worktree.root.resolve(module)::resolve),
+            compiled,
         )
     }
 

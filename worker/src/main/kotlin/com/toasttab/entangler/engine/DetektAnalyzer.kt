@@ -2,11 +2,15 @@ package com.toasttab.entangler.engine
 
 import com.toasttab.entangler.bridge.protocol.DetektProtocol
 import com.toasttab.entangler.bridge.protocol.DetektRequest
+import com.toasttab.entangler.bridge.protocol.DetektSource
 import com.toasttab.entangler.sha256
 import com.toasttab.entangler.workspace.ModuleClasspath
 import com.toasttab.entangler.workspace.Tool
 import com.toasttab.entangler.workspace.composeDetektVersion
+import com.toasttab.entangler.workspace.readSource
+import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
 import java.time.Duration
 
 /**
@@ -15,6 +19,9 @@ import java.time.Duration
  *
  * It runs in a bridge loaded next to the detekt jars that keeps compiler sessions alive between requests. A session belongs to
  * one configuration and classpath, not to one worktree, so worktrees with equal rules and build outputs share it.
+ *
+ * The classpath holds the module's own classes as they were last compiled. With type resolution, the module's Kotlin files
+ * written since then go along with the file, so a declaration changed in one of them is seen as it is now.
  *
  * @param loaders shared by both detekt analyzers, so they run in one class loader
  */
@@ -32,6 +39,7 @@ internal class DetektAnalyzer(
         val baseline: Path?,
         val buildUponDefaultConfig: Boolean,
         val classpath: ModuleClasspath?,
+        val beside: List<DetektSource>,
         val jvmTarget: String?,
         val setup: String,
     )
@@ -82,9 +90,23 @@ internal class DetektAnalyzer(
                     task.jvmTarget
                 ).joinToString("|")
             )
+        val beside = classpath?.let { uncompiled(target, it) }.orEmpty()
         val inputs =
-            Inputs(target, toolClasspath, toolStamp, plugins, configs, baseline, task.buildUponDefaultConfig, classpath, task.jvmTarget, setup)
-        val fingerprint = listOf(toolStamp, setup, disk.identity(listOf(baseline))).joinToString("#")
+            Inputs(
+                target,
+                toolClasspath,
+                toolStamp,
+                plugins,
+                configs,
+                baseline,
+                task.buildUponDefaultConfig,
+                classpath,
+                beside,
+                task.jvmTarget,
+                setup,
+            )
+        val written = sha256(beside.joinToString("|") { "${it.relPath}:${sha256(it.content)}" })
+        val fingerprint = listOf(toolStamp, setup, disk.identity(listOf(baseline)), written).joinToString("#")
         return Plan.Run(fingerprint, classpath?.let { "detekt:$setup" }, classpath?.let { "$id:${it.origin}" }) { bridge(inputs) }
     }
 
@@ -94,6 +116,26 @@ internal class DetektAnalyzer(
 
     override fun kept(): String =
         "${loaders.askCreated { it.count(full) }.sum()} sessions"
+
+    /** The newest Kotlin files of the target's module, other than the target, written since the module was compiled. */
+    private fun uncompiled(target: Target, classpath: ModuleClasspath): List<DetektSource> {
+        val root = target.worktree.root
+        val own = root.resolve(target.relPath)
+        return classpath.sources
+            .flatMap { directory ->
+                runCatching {
+                    Files.find(directory, Int.MAX_VALUE, { file, facts -> file != own && written(file, facts, classpath.compiled) })
+                        .use { found -> found.map { it to Files.getLastModifiedTime(it) }.toList() }
+                }.getOrDefault(emptyList())
+            }
+            .sortedByDescending { it.second }
+            .take(MAX_BESIDE)
+            .mapNotNull { (file, _) -> readSource(file)?.let { DetektSource(root.relativize(file).toString(), it) } }
+            .sortedBy { it.relPath }
+    }
+
+    private fun written(file: Path, facts: BasicFileAttributes, since: Long): Boolean =
+        facts.isRegularFile && facts.lastModifiedTime().toMillis() > since && file.toString().endsWith(".kt")
 
     private fun bridge(inputs: Inputs): Verdict {
         val target = inputs.target
@@ -106,6 +148,7 @@ internal class DetektAnalyzer(
                 basePath = target.worktree.root.toString(),
                 relPath = target.relPath,
                 content = target.content,
+                beside = inputs.beside,
                 configs = inputs.configs.map { it.toString() },
                 buildUponDefaultConfig = inputs.buildUponDefaultConfig,
                 plugins = inputs.plugins.map { it.toString() },
@@ -132,3 +175,4 @@ internal class DetektAnalyzer(
 
 private val FINDING_ORDER = compareBy<Finding>({ it.line }, { it.column }, { it.rule }, { it.message })
 private const val LIGHT_SETUP_LIMIT = 4
+private const val MAX_BESIDE = 24
