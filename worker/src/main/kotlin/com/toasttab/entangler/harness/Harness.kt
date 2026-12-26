@@ -1,0 +1,132 @@
+package com.toasttab.entangler.harness
+
+import kotlinx.serialization.json.JsonObject
+import java.nio.file.Path
+
+/**
+ * An agent harness as the worker knows one: how its hook events read, what its hooks print in reply, and how its installs are
+ * pointed at the worker. Everything else in the worker deals in [Event] and [Answer] and names no harness.
+ */
+internal interface Harness {
+    /** What the launcher's `hook` command, the HTTP path and the event log call it. */
+    val name: String
+
+    /** What a person calls it. */
+    val title: String
+
+    /** How its installs are pointed at the worker. */
+    val setup: Setup
+
+    /** The event a hook's payload describes, or null when it is not one the worker acts on. */
+    fun event(payload: JsonObject): Event?
+
+    /** What its hook prints for [answer] to [event]. */
+    fun reply(event: Event, answer: Answer): String
+}
+
+/** When in a session a hook fires. A moment's [label] is its name in the event log and the stats. */
+internal enum class Moment(
+    val label: String
+) {
+    SESSION_START("SessionStart"),
+    PROMPT("UserPromptSubmit"),
+    BEFORE_TOOL("PreToolUse"),
+    AFTER_TOOL("PostToolUse"),
+    STOP("Stop"),
+}
+
+/**
+ * What a harness told the worker, in the worker's terms.
+ *
+ * @param tool the harness's name for the tool the call uses, for the event log
+ * @param command the shell command the tool call runs, or null when it runs none
+ * @param edited the files the tool call writes, as absolute paths
+ * @param read the file the tool call reads, as an absolute path
+ * @param held whether the turn that wants to end was already kept from ending once
+ * @param proposed the content an edited file will have once the tool call succeeds, given what it holds now, or null when that
+ * cannot be known before the call runs
+ */
+internal class Event(
+    val harness: Harness,
+    val moment: Moment,
+    val session: String,
+    val cwd: Path?,
+    val tool: String?,
+    val command: String?,
+    val edited: List<Path>,
+    val read: Path?,
+    val held: Boolean,
+    val proposed: (current: String?) -> String?,
+)
+
+/**
+ * What the worker says to an event. One with nothing set says nothing.
+ *
+ * @param advice what the agent is to read
+ * @param hold why the turn may not end yet
+ * @param notice a line for the person at the keyboard, which the agent does not see
+ */
+internal data class Answer(
+    val advice: String? = null,
+    val hold: String? = null,
+    val notice: String? = null
+)
+
+/**
+ * How a harness's installs are pointed at the worker: handlers added to the hooks in a JSON settings file.
+ *
+ * @param directory the name of its settings directory under the person's home. An install may use one named after it with a suffix
+ * @param file the JSON file in that directory that holds its hooks
+ * @param owned whether [file] is this tool's own, to be removed once nothing is left in it
+ * @param hooks the handlers to add
+ * @param server the entry that registers the worker as an MCP server, for a harness whose hooks call its tool
+ * @param changed what to tell the person once the hooks are not as they were
+ */
+internal class Setup(
+    val directory: String,
+    val file: String,
+    val owned: Boolean,
+    val hooks: List<Hook>,
+    val server: Server?,
+    val changed: String,
+) {
+    /** Whether the harness tells of every tool call, and not only of the tools a matcher names. */
+    val tellsEveryCall = hooks.any { it.moment == Moment.AFTER_TOOL && it.matcher == null }
+}
+
+/** A handler to install: at [moment], for the tools [matcher] names or for every tool, reach the worker through [handler]. */
+internal class Hook(
+    val moment: Moment,
+    val matcher: String?,
+    val handler: Handler
+)
+
+/** How a hook reaches the worker, and how many seconds the harness waits for it. */
+internal sealed interface Handler {
+    val timeout: Int
+}
+
+/** Runs the launcher, which starts a worker that is not running. */
+internal class Command(
+    override val timeout: Int
+) : Handler
+
+/** Posts the event to the worker over loopback HTTP. */
+internal class Http(
+    override val timeout: Int
+) : Handler
+
+/** Calls the worker's MCP tool with the session, its directory and these [fields] of the event. */
+internal class McpTool(
+    override val timeout: Int,
+    vararg val fields: String
+) : Handler
+
+/** The lines that register the worker as an MCP server in [file], a TOML file beside the hooks. */
+internal class Server(
+    val file: String,
+    val entry: String
+)
+
+/** What a hook prints when the worker has nothing to say, or could not read the event. */
+internal const val NOTHING = "{}"

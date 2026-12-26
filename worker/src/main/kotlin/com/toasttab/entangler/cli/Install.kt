@@ -1,11 +1,17 @@
 package com.toasttab.entangler.cli
 
 import com.toasttab.entangler.Home
+import com.toasttab.entangler.harness.Command
+import com.toasttab.entangler.harness.Handler
+import com.toasttab.entangler.harness.Harness
+import com.toasttab.entangler.harness.Http
+import com.toasttab.entangler.harness.McpTool
+import com.toasttab.entangler.harness.Setup
 import com.toasttab.entangler.list
 import com.toasttab.entangler.obj
 import com.toasttab.entangler.parseObject
 import com.toasttab.entangler.str
-import com.toasttab.entangler.transport.CLAUDE_HOOK
+import com.toasttab.entangler.transport.HOOK_PATH
 import com.toasttab.entangler.transport.MCP_TOOL
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
@@ -29,16 +35,18 @@ import kotlin.io.path.writeText
 
 /**
  * Writes and removes the hook configuration that points every session of a harness at the worker. A harness keeps its settings in
- * a directory under the person's home: `.claude` for Claude Code and `.codex` for Codex, or one named after it with a suffix
- * where the person runs more than one install. What is written names the launcher through `~/.entangler`, a link to this
- * installation, so it reads the same on every machine. Only handlers this tool wrote are touched.
+ * a directory under the person's home, or in one named after it with a suffix where the person runs more than one install. What
+ * is written names the launcher through `~/.entangler`, a link to this installation, so it reads the same on every machine. Only
+ * handlers this tool wrote are touched.
  *
  * @param userHome the person's home directory
+ * @param harnesses every harness this tool can be installed for
  */
 internal class Install(
     private val home: Home,
     port: Int,
-    private val userHome: Path
+    private val userHome: Path,
+    private val harnesses: List<Harness>,
 ) {
     @OptIn(ExperimentalSerializationApi::class)
     private val pretty =
@@ -46,8 +54,12 @@ internal class Install(
             prettyPrint = true
             prettyPrintIndent = "  "
         }
-    private val url = "http://127.0.0.1:$port$CLAUDE_HOOK"
+    private val origin = "http://127.0.0.1:$port"
     private val link = userHome.resolve(".entangler")
+
+    /** The addresses this tool's HTTP hooks post to, on whichever port an installation listened. */
+    private val ourUrl =
+        Regex("http://127\\.0\\.0\\.1:\\d+" + Regex.escape(HOOK_PATH) + harnesses.joinToString("|", "(", ")") { Regex.escape(it.name) })
 
     /**
      * Points `~/.entangler` at this installation.
@@ -68,65 +80,37 @@ internal class Install(
     }
 
     /**
-     * Session starts and prompts go through the launcher, which starts a worker that is not running. Other events go straight to
-     * HTTP. Claude Code takes the hooks up on its own, which the result says when they are not as they were.
+     * Adds [harness]'s handlers to the hooks of each of its installs, and its server entry where it has one. The result ends with
+     * what the person is to know when the hooks are not as they were.
      */
-    fun claude(): String {
-        val files = homes(CLAUDE).map { it.resolve(CLAUDE_SETTINGS) }.ifEmpty { return "found no Claude Code settings directory in $userHome" }
-        val before = files.map(::content)
-        val written =
-            files.map { file ->
-                rewrite(file) { hooks ->
-                    hooks +
-                        mapOf(
-                            "SessionStart" to group(null, command("claude", 15)),
-                            "UserPromptSubmit" to group(null, command("claude", 15)),
-                            "PreToolUse" to group("Edit|Write|MultiEdit|Bash", http(30)),
-                            "PostToolUse" to group(null, http(5)),
-                            "Stop" to group(null, http(60)),
-                        ).mapValues { (event, ours) -> JsonArray(hooks[event].orEmpty() + ours) }
-                }
-            }
-        return (written + listOfNotNull(CLAUDE_READY.takeIf { files.map(::content) != before })).joinToString("\n")
-    }
-
-    /**
-     * The session start goes through the launcher, because Codex has not connected the MCP server yet. Other events call its tool.
-     * Codex leaves a new or changed hook off until the person trusts it, so the result says to when the hooks are not as they were.
-     */
-    fun codex(): String {
-        val directories = homes(CODEX).ifEmpty { return "found no Codex settings directory in $userHome" }
-        val files = directories.map { it.resolve(CODEX_HOOKS) }
+    fun install(harness: Harness): String {
+        val setup = harness.setup
+        val directories = homes(setup).ifEmpty { return "found no ${harness.title} settings directory in $userHome" }
+        val files = directories.map { it.resolve(setup.file) }
         val before = files.map(::content)
         val written =
             directories.flatMap { directory ->
                 val hooks =
-                    rewrite(directory.resolve(CODEX_HOOKS)) { hooks ->
-                        hooks +
-                            mapOf(
-                                "SessionStart" to group(null, command("codex", 15)),
-                                "UserPromptSubmit" to group(null, mcp(10, "prompt", "turn_id")),
-                                "PreToolUse" to group("Bash|apply_patch", mcp(30, "tool_name", "tool_input", "tool_use_id", "turn_id")),
-                                "PostToolUse" to group(
-                                    "Bash|apply_patch",
-                                    mcp(10, "tool_name", "tool_input", "tool_response", "tool_use_id", "turn_id")
-                                ),
-                                "Stop" to group(null, mcp(60, "stop_hook_active", "turn_id")),
-                            ).mapValues { (event, ours) -> JsonArray(hooks[event].orEmpty() + ours) }
+                    rewrite(directory.resolve(setup.file)) { kept ->
+                        kept +
+                            setup.hooks.associate { it.moment.label to group(it.matcher, handler(harness, it.handler)) }
+                                .mapValues { (event, ours) -> JsonArray(kept[event].orEmpty() + ours) }
                     }
-                val config = directory.resolve(CODEX_CONFIG)
-                config.writeText("${content(config)?.let(::strip).orEmpty()}$TOML_BEGIN\n$CODEX_SERVER\n$TOML_END\n")
-                listOf(hooks, "wrote $config")
+                listOf(hooks) + listOfNotNull(setup.server?.let { register(directory.resolve(it.file), it.entry) })
             }
-        return (written + listOfNotNull(CODEX_TRUST.takeIf { files.map(::content) != before })).joinToString("\n")
+        return (written + listOfNotNull(setup.changed.takeIf { files.map(::content) != before })).joinToString("\n")
     }
 
     /** Takes this tool's handlers and server entries out of every harness's settings, and its link away. */
     fun remove(): String {
         val hooks =
-            homes(CLAUDE).map { it.resolve(CLAUDE_SETTINGS) }.filter(::holdsOurs).map { clean(it, discard = false) } +
-                homes(CODEX).map { it.resolve(CODEX_HOOKS) }.filter(::holdsOurs).map { clean(it, discard = true) }
-        val servers = homes(CODEX).map { it.resolve(CODEX_CONFIG) }.mapNotNull(::cleanServer)
+            harnesses.flatMap { harness ->
+                homes(harness.setup).map { it.resolve(harness.setup.file) }.filter(::holdsOurs).map { clean(it, harness.setup.owned) }
+            }
+        val servers =
+            harnesses.flatMap { harness ->
+                harness.setup.server?.let { server -> homes(harness.setup).mapNotNull { unregister(it.resolve(server.file)) } }.orEmpty()
+            }
         if (Files.isSymbolicLink(link) && Files.readSymbolicLink(link) == home.root) {
             link.deleteIfExists()
         }
@@ -135,18 +119,17 @@ internal class Install(
 
     /** Writes again the configuration of each harness that has this tool's handlers, so they are the ones this build installs. */
     fun refresh(): String {
-        val claude = homes(CLAUDE).any { holdsOurs(it.resolve(CLAUDE_SETTINGS)) }
-        val codex = homes(CODEX).any { holdsOurs(it.resolve(CODEX_HOOKS)) }
-        if (!claude && !codex) {
+        val installed = harnesses.filter { harness -> homes(harness.setup).any { holdsOurs(it.resolve(harness.setup.file)) } }
+        if (installed.isEmpty()) {
             return ""
         }
-        return listOfNotNull(link(), if (claude) claude() else null, if (codex) codex() else null).joinToString("\n")
+        return (listOfNotNull(link()) + installed.map(::install)).joinToString("\n")
     }
 
-    /** The directories of a harness's installs: the one named [name] and any named after it with a suffix. */
-    private fun homes(name: String): List<Path> =
+    /** The directories of a harness's installs: the one its setup names and any named after it with a suffix. */
+    private fun homes(setup: Setup): List<Path> =
         runCatching { userHome.listDirectoryEntries() }.getOrDefault(emptyList())
-            .filter { it.isDirectory() && (it.name == name || it.name.startsWith("$name-")) }.sorted()
+            .filter { it.isDirectory() && (it.name == setup.directory || it.name.startsWith("${setup.directory}-")) }.sorted()
 
     private fun content(file: Path): String? =
         file.takeIf { it.exists() }?.readText()
@@ -169,8 +152,14 @@ internal class Install(
         return result.replaceFirst("wrote", "cleaned")
     }
 
-    /** Takes this tool's server entry out of the Codex settings in [file], and the file away when it held nothing else. Null when it holds no entry. */
-    private fun cleanServer(file: Path): String? {
+    /** Puts [entry] into [file] between this tool's marks, in place of one that is there. */
+    private fun register(file: Path, entry: String): String {
+        file.writeText("${content(file)?.let(::strip).orEmpty()}$TOML_BEGIN\n$entry\n$TOML_END\n")
+        return "wrote $file"
+    }
+
+    /** Takes this tool's server entry out of [file], and the file away when it held nothing else. Null when it holds no entry. */
+    private fun unregister(file: Path): String? {
         val toml = content(file)?.takeIf { TOML_BEGIN in it } ?: return null
         val left = strip(toml)
         if (left.isBlank()) {
@@ -208,7 +197,7 @@ internal class Install(
 
     private fun ours(handler: JsonElement): Boolean {
         val fields = handler as? JsonObject ?: return false
-        return fields.str("url")?.let(OUR_URL::matches) == true || fields.str("command")?.startsWith("$LAUNCHER hook ") == true ||
+        return fields.str("url")?.let(ourUrl::matches) == true || fields.str("command")?.startsWith("$LAUNCHER hook ") == true ||
             fields.str("server") == "entangler"
     }
 
@@ -224,30 +213,30 @@ internal class Install(
             )
         }
 
-    private fun http(timeout: Int): JsonObject =
+    private fun handler(harness: Harness, handler: Handler): JsonObject =
         buildJsonObject {
-            put("type", "http")
-            put("url", url)
-            put("timeout", timeout)
-        }
+            when (handler) {
+                is Command -> {
+                    put("type", "command")
+                    put("command", "$LAUNCHER hook ${harness.name}")
+                }
 
-    private fun command(harness: String, timeout: Int): JsonObject =
-        buildJsonObject {
-            put("type", "command")
-            put("command", "$LAUNCHER hook $harness")
-            put("timeout", timeout)
-        }
+                is Http -> {
+                    put("type", "http")
+                    put("url", "$origin$HOOK_PATH${harness.name}")
+                }
 
-    private fun mcp(timeout: Int, vararg fields: String): JsonObject =
-        buildJsonObject {
-            put("type", "mcp_tool")
-            put("server", "entangler")
-            put("tool", MCP_TOOL)
-            putJsonObject("input") {
-                put("event", "\${hook_event_name}")
-                (listOf("session_id", "cwd") + fields).forEach { put(it, "\${$it}") }
+                is McpTool -> {
+                    put("type", "mcp_tool")
+                    put("server", "entangler")
+                    put("tool", MCP_TOOL)
+                    putJsonObject("input") {
+                        put("event", "\${hook_event_name}")
+                        (listOf("session_id", "cwd") + handler.fields).forEach { put(it, "\${$it}") }
+                    }
+                }
             }
-            put("timeout", timeout)
+            put("timeout", handler.timeout)
         }
 
     private fun strip(toml: String): String {
@@ -257,18 +246,6 @@ internal class Install(
     }
 }
 
-/** The address this tool's HTTP hooks post to, on whichever port an installation listened. */
-private val OUR_URL = Regex("http://127\\.0\\.0\\.1:\\d+" + Regex.escape(CLAUDE_HOOK))
-private const val CLAUDE = ".claude"
-private const val CLAUDE_SETTINGS = "settings.json"
-private const val CODEX = ".codex"
-private const val CODEX_HOOKS = "hooks.json"
-private const val CODEX_CONFIG = "config.toml"
 private const val LAUNCHER = "~/.entangler/bin/entangle"
-private const val CODEX_SERVER = "[mcp_servers.entangler]\ncommand = \"/bin/sh\"\nargs = [\"-c\", \"exec ~/.entangler/bin/entangle-mcp\"]"
-private const val CLAUDE_READY = "Claude Code: no additional setup. Open sessions pick the hooks up too."
-private const val CODEX_TRUST =
-    "Codex: the hooks stay off until you trust them. Choose \"Trust all and continue\" when Codex next opens, in each Codex " +
-        "home you use."
 private const val TOML_BEGIN = "# >>> entangler"
 private const val TOML_END = "# <<< entangler"

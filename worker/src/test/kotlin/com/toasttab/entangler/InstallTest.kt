@@ -2,6 +2,8 @@ package com.toasttab.entangler
 
 import com.google.common.truth.Truth.assertThat
 import com.toasttab.entangler.cli.Install
+import com.toasttab.entangler.harness.ClaudeCode
+import com.toasttab.entangler.harness.Codex
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
 import java.nio.file.Path
@@ -34,12 +36,13 @@ private const val EXISTING =
 """
 private const val URL = "http://127.0.0.1:47912/hook/claude"
 private const val LAUNCHED = "~/.entangler/bin/entangle hook"
+private val HARNESSES = listOf(ClaudeCode, Codex)
 
 class InstallTest {
     private val base: Path = Files.createTempDirectory("install").toRealPath()
     private val user = base.resolve("user")
     private val tool = base.resolve("tool").createDirectories()
-    private val install = Install(Home(tool), 47912, user)
+    private val install = Install(Home(tool), 47912, user, HARNESSES)
     private val settings = user.resolve(".claude/settings.json")
     private val direct = user.resolve(".claude-second/settings.json")
     private val codexHooks = user.resolve(".codex/hooks.json")
@@ -57,7 +60,7 @@ class InstallTest {
     fun `installing for claude writes every install's settings and keeps what they held`() {
         settings.writeText(EXISTING)
 
-        install.claude()
+        install.install(ClaudeCode)
 
         val written = settings.readText()
         assertThat(written).contains("/other/tool")
@@ -71,8 +74,8 @@ class InstallTest {
 
     @Test
     fun `what is written names no token and nothing of where this installation is`() {
-        install.claude()
-        install.codex()
+        install.install(ClaudeCode)
+        install.install(Codex)
 
         listOf(settings, codexHooks, codexConfig).forEach { assertThat(it.readText()).doesNotContain(base.toString()) }
         assertThat(occurrences(settings, "/hook/claude\"")).isEqualTo(3)
@@ -92,13 +95,13 @@ class InstallTest {
         link.createDirectories()
 
         assertThat(install.link()).contains("in the way")
-        assertThat(Install(Home(link), 47912, user).link()).isNull()
+        assertThat(Install(Home(link), 47912, user, HARNESSES).link()).isNull()
     }
 
     @Test
     fun `installing twice does not duplicate handlers`() {
-        install.claude()
-        install.claude()
+        install.install(ClaudeCode)
+        install.install(ClaudeCode)
 
         assertThat(occurrences(settings, URL)).isEqualTo(3)
         assertThat(occurrences(settings, "$LAUNCHED claude")).isEqualTo(2)
@@ -108,8 +111,8 @@ class InstallTest {
     fun `removing leaves the settings as they were, byte for byte, and takes the link away`() {
         settings.writeText(EXISTING)
         install.link()
-        install.claude()
-        install.codex()
+        install.install(ClaudeCode)
+        install.install(Codex)
 
         install.remove()
 
@@ -128,7 +131,7 @@ class InstallTest {
         )
         val before = settings.readText()
 
-        install.claude()
+        install.install(ClaudeCode)
         assertThat(settings.readText()).contains(theirs)
         install.remove()
 
@@ -146,7 +149,7 @@ class InstallTest {
 
     @Test
     fun `refreshing writes again only the harnesses that are installed`() {
-        install.claude()
+        install.install(ClaudeCode)
         settings.writeText(settings.readText().replace("47912", "1"))
 
         install.refresh()
@@ -168,23 +171,23 @@ class InstallTest {
 
     @Test
     fun `installing for claude says nothing more is needed when the hooks are new, and nothing when they are as they were`() {
-        assertThat(install.claude()).contains("no additional setup")
-        assertThat(install.claude()).doesNotContain("no additional setup")
+        assertThat(install.install(ClaudeCode)).contains("no additional setup")
+        assertThat(install.install(ClaudeCode)).doesNotContain("no additional setup")
     }
 
     @Test
     fun `installing for codex says to trust the hooks when they are new or changed, and not when they are as they were`() {
-        assertThat(install.codex()).contains("until you trust them")
-        assertThat(install.codex()).doesNotContain("until you trust them")
+        assertThat(install.install(Codex)).contains("until you trust them")
+        assertThat(install.install(Codex)).doesNotContain("until you trust them")
         codexHooks.writeText(codexHooks.readText().replace(LAUNCHED, "/somewhere/bin/entangle hook"))
-        assertThat(install.codex()).contains("until you trust them")
+        assertThat(install.install(Codex)).contains("until you trust them")
     }
 
     @Test
     fun `codex gets hooks and a server entry in its home, and removing takes both out`() {
         codexConfig.writeText("model = \"x\"\n")
 
-        install.codex()
+        install.install(Codex)
 
         assertThat(codexHooks.readText()).contains("\"mcp_tool\"")
         assertThat(codexHooks.readText()).contains("$LAUNCHED codex")
@@ -197,9 +200,9 @@ class InstallTest {
 
     @Test
     fun `a harness with no settings directory is said to be missing`() {
-        val bare = Install(Home(tool), 47912, base.resolve("nobody").createDirectories())
+        val bare = Install(Home(tool), 47912, base.resolve("nobody").createDirectories(), HARNESSES)
 
-        assertThat(bare.claude()).contains("found no Claude Code settings directory")
-        assertThat(bare.codex()).contains("found no Codex settings directory")
+        assertThat(bare.install(ClaudeCode)).contains("found no Claude Code settings directory")
+        assertThat(bare.install(Codex)).contains("found no Codex settings directory")
     }
 }

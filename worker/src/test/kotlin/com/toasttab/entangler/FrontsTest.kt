@@ -1,7 +1,14 @@
 package com.toasttab.entangler
 
 import com.google.common.truth.Truth.assertThat
-import com.toasttab.entangler.harness.HookEvent
+import com.toasttab.entangler.harness.Answer
+import com.toasttab.entangler.harness.Event
+import com.toasttab.entangler.harness.Harness
+import com.toasttab.entangler.harness.Hook
+import com.toasttab.entangler.harness.McpTool
+import com.toasttab.entangler.harness.Moment
+import com.toasttab.entangler.harness.NOTHING
+import com.toasttab.entangler.harness.Setup
 import com.toasttab.entangler.transport.Fronts
 import com.toasttab.entangler.transport.MCP_TOOL
 import kotlinx.serialization.json.JsonObject
@@ -34,7 +41,7 @@ private fun ask(socket: Path, request: String): String =
         Channels.newInputStream(channel).readAllBytes().toString(Charsets.UTF_8)
     }
 
-/** A connection that speaks MCP to the listener on [socket] as Codex does: one JSON message a line for as long as it stays open. */
+/** A connection that speaks MCP to the listener on [socket] as a harness does: one JSON message a line for as long as it stays open. */
 private class McpConnection(
     socket: Path
 ) : AutoCloseable {
@@ -55,16 +62,37 @@ private class McpConnection(
     }
 }
 
+/**
+ * A harness that is neither of the real ones. It reads a payload's session, prints what a turn is held with, and its hooks call
+ * the MCP tool when [calls].
+ */
+private class Stand(
+    override val name: String,
+    calls: Boolean
+) : Harness {
+    override val title = name
+    override val setup = Setup("", "", false, listOfNotNull(Hook(Moment.STOP, null, McpTool(1)).takeIf { calls }), null, "")
+
+    override fun event(payload: JsonObject): Event? =
+        payload.str("session_id")?.let { Event(this, Moment.STOP, it, null, null, null, emptyList(), null, false) { null } }
+
+    override fun reply(event: Event, answer: Answer): String =
+        answer.hold ?: NOTHING
+}
+
+private val HARNESSES = listOf(Stand("poster", false), Stand("caller", true))
+
 @Timeout(60)
 class FrontsTest {
-    private val events = CopyOnWriteArrayList<HookEvent>()
+    private val events = CopyOnWriteArrayList<Event>()
     private val commands = CopyOnWriteArrayList<List<String>>()
     private val checks = CopyOnWriteArrayList<Pair<String, String>>()
     private val fronts =
         Fronts(
+            harnesses = HARNESSES,
             hook = {
                 events += it
-                ANSWER
+                Answer(hold = ANSWER)
             },
             admin = {
                 commands += it
@@ -90,7 +118,7 @@ class FrontsTest {
     }
 
     private fun handled(): List<String> =
-        events.map { "${it.harness} ${it.name} ${it.session}" }
+        events.map { "${it.harness.name} ${it.session}" }
 
     /** What the listener answers to a POST of an event to [path] that carries [headers]. */
     private fun post(path: String, vararg headers: String): String =
@@ -105,7 +133,7 @@ class FrontsTest {
         assertThat(fronts.httpPort).isNull()
         val listened = port
         assertThat(fronts.httpPort).isEqualTo(listened)
-        val second = Fronts({ ANSWER }, { DONE }, { _, _ -> TIMINGS }) { _, failure -> throw failure }
+        val second = Fronts(HARNESSES, { Answer() }, { DONE }, { _, _ -> TIMINGS }) { _, failure -> throw failure }
 
         assertThrows<BindException> { second.listenHttp(port) }
         assertThat(second.httpPort).isNull()
@@ -113,20 +141,20 @@ class FrontsTest {
 
     @Test
     fun `an event a harness posts is handled and answered`() {
-        val reply = post("/hook/claude", "Host: 127.0.0.1:$port", JSON)
+        val reply = post("/hook/poster", "Host: 127.0.0.1:$port", JSON)
 
         assertThat(reply).startsWith("HTTP/1.1 200")
         assertThat(reply).endsWith(ANSWER)
-        assertThat(handled()).containsExactly("claude Stop s")
+        assertThat(handled()).containsExactly("poster s")
     }
 
     @Test
     fun `a request a web page could make is refused`() {
         val refused =
             listOf(
-                post("/hook/claude", "Host: 127.0.0.1:$port", JSON, "Origin: https://example.com"),
-                post("/hook/claude", "Host: 127.0.0.1:$port", "Content-Type: text/plain"),
-                post("/hook/claude", "Host: example.com:$port", JSON),
+                post("/hook/poster", "Host: 127.0.0.1:$port", JSON, "Origin: https://example.com"),
+                post("/hook/poster", "Host: 127.0.0.1:$port", "Content-Type: text/plain"),
+                post("/hook/poster", "Host: example.com:$port", JSON),
             )
 
         refused.forEach { assertThat(it).startsWith("HTTP/1.1 403") }
@@ -134,15 +162,29 @@ class FrontsTest {
     }
 
     @Test
-    fun `a path that names more than a harness is refused`() {
-        assertThat(post("/hook/claude/0123abcd", "Host: 127.0.0.1:$port", JSON)).startsWith("HTTP/1.1 403")
+    fun `a path that names more than a harness, or one the worker does not know, is refused`() {
+        assertThat(post("/hook/poster/0123abcd", "Host: 127.0.0.1:$port", JSON)).startsWith("HTTP/1.1 403")
+        assertThat(post("/hook/nobody", "Host: 127.0.0.1:$port", JSON)).startsWith("HTTP/1.1 403")
         assertThat(events).isEmpty()
     }
 
     @Test
     fun `an event sent on the socket is handled for the harness its line names`() {
-        assertThat(ask(socket, "HOOK codex\n$EVENT")).isEqualTo(ANSWER)
-        assertThat(handled()).containsExactly("codex Stop s")
+        assertThat(ask(socket, "HOOK caller\n$EVENT")).isEqualTo(ANSWER)
+        assertThat(handled()).containsExactly("caller s")
+    }
+
+    @Test
+    fun `an event for a harness the worker does not know, or for none, is answered with nothing`() {
+        assertThat(ask(socket, "HOOK nobody\n$EVENT")).isEqualTo(NOTHING)
+        assertThat(ask(socket, "HOOK\n$EVENT")).isEqualTo(NOTHING)
+        assertThat(events).isEmpty()
+    }
+
+    @Test
+    fun `an event its harness makes nothing of is answered with nothing`() {
+        assertThat(ask(socket, "HOOK poster\n{}")).isEqualTo(NOTHING)
+        assertThat(events).isEmpty()
     }
 
     @Test
@@ -169,33 +211,33 @@ class FrontsTest {
     @Test
     fun `a hook that fails answers that it has nothing to say`() {
         val failures = CopyOnWriteArrayList<String>()
-        val failing = Fronts(hook = { error("broken") }, admin = { "" }, check = { _, _ -> "" }, onError = { what, _ -> failures += what })
+        val failing = Fronts(HARNESSES, { error("broken") }, { "" }, { _, _ -> "" }) { what, _ -> failures += what }
 
-        assertThat(ask(socketPath().also(failing::listenUnix), "HOOK claude\n$EVENT")).isEqualTo("{}")
+        assertThat(ask(socketPath().also(failing::listenUnix), "HOOK poster\n$EVENT")).isEqualTo(NOTHING)
         assertThat(failures).containsExactly("hook")
     }
 
     @Test
-    fun `a Codex connection is offered the one tool, and a call to it is handled as a hook event`() {
-        McpConnection(socket).use { codex ->
-            val initialized = codex.call("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}""")
-            codex.tell("""{"jsonrpc":"2.0","method":"notifications/initialized"}""")
-            val listed = codex.call("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""")
-            val called = codex.call("""{"jsonrpc":"2.0","id":"three","method":"tools/call","params":{"name":"$MCP_TOOL","arguments":$EVENT}}""")
+    fun `an MCP connection is offered the one tool, and a call to it is an event of the harness whose hooks call it`() {
+        McpConnection(socket).use { client ->
+            val initialized = client.call("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}""")
+            client.tell("""{"jsonrpc":"2.0","method":"notifications/initialized"}""")
+            val listed = client.call("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""")
+            val called = client.call("""{"jsonrpc":"2.0","id":"three","method":"tools/call","params":{"name":"$MCP_TOOL","arguments":$EVENT}}""")
 
             assertThat(initialized.obj("result")?.str("protocolVersion")).isEqualTo("2024-11-05")
             assertThat(listed.int("id")).isEqualTo(2)
             assertThat(listed.obj("result")?.list("tools")?.map { (it as JsonObject).str("name") }).containsExactly(MCP_TOOL)
             assertThat(called.str("id")).isEqualTo("three")
             assertThat(called.obj("result")?.list("content")?.map { (it as JsonObject).str("text") }).containsExactly(ANSWER)
-            assertThat(handled()).containsExactly("codex Stop s")
+            assertThat(handled()).containsExactly("caller s")
         }
     }
 
     @Test
     fun `a method the worker does not serve is answered with an error`() {
-        McpConnection(socket).use { codex ->
-            val reply = codex.call("""{"jsonrpc":"2.0","id":7,"method":"resources/list"}""")
+        McpConnection(socket).use { client ->
+            val reply = client.call("""{"jsonrpc":"2.0","id":7,"method":"resources/list"}""")
 
             assertThat(reply.obj("error")?.int("code")).isEqualTo(-32601)
             assertThat(reply.keys).doesNotContain("result")
@@ -203,9 +245,9 @@ class FrontsTest {
     }
 
     @Test
-    fun `a Codex connection is counted for as long as it is open`() {
-        McpConnection(socket).use { codex ->
-            codex.call("""{"jsonrpc":"2.0","id":1,"method":"ping"}""")
+    fun `an MCP connection is counted for as long as it is open`() {
+        McpConnection(socket).use { client ->
+            client.call("""{"jsonrpc":"2.0","id":1,"method":"ping"}""")
 
             assertThat(fronts.mcpConnections.get()).isEqualTo(1)
         }

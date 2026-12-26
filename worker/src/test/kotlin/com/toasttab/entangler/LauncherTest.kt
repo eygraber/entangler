@@ -1,7 +1,10 @@
 package com.toasttab.entangler
 
 import com.google.common.truth.Truth.assertThat
-import com.toasttab.entangler.harness.HookEvent
+import com.toasttab.entangler.harness.Answer
+import com.toasttab.entangler.harness.ClaudeCode
+import com.toasttab.entangler.harness.Codex
+import com.toasttab.entangler.harness.Event
 import com.toasttab.entangler.transport.Fronts
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
@@ -33,7 +36,7 @@ class LauncherTest {
     private val home = Files.createTempDirectory(Path.of("/tmp"), "launcher").toRealPath()
     private val launcher = home.resolve("bin").createDirectories().resolve("entangle")
     private val elsewhere = Files.createTempDirectory("elsewhere").toRealPath()
-    private val events = CopyOnWriteArrayList<HookEvent>()
+    private val events = CopyOnWriteArrayList<Event>()
     private val commands = CopyOnWriteArrayList<List<String>>()
 
     /** What the worker answers a ping with, which a worker answers with its process id. */
@@ -41,9 +44,10 @@ class LauncherTest {
     private var pinged = SAID
     private val worker =
         Fronts(
+            harnesses = listOf(ClaudeCode, Codex),
             hook = {
                 events += it
-                BLOCK
+                Answer(hold = "r")
             },
             admin = {
                 commands += it
@@ -87,7 +91,17 @@ class LauncherTest {
 
         assertThat(ran.output).isEqualTo("$BLOCK\n")
         assertThat(ran.exit).isEqualTo(0)
-        assertThat(events.map { "${it.harness} ${it.name} ${it.session}" }).containsExactly("codex Stop s")
+        assertThat(events.map { "${it.harness.name} ${it.moment} ${it.session}" }).containsExactly("codex STOP s")
+    }
+
+    @Test
+    fun `a hook that names no harness reaches none`() {
+        listen()
+
+        val ran = run(STOP, "hook")
+
+        assertThat(ran.output).isEqualTo("{}\n")
+        assertThat(events).isEmpty()
     }
 
     @Test

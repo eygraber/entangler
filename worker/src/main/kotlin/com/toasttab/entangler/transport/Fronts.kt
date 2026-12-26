@@ -2,8 +2,11 @@ package com.toasttab.entangler.transport
 
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
-import com.toasttab.entangler.harness.HookEvent
-import com.toasttab.entangler.harness.Replies
+import com.toasttab.entangler.harness.Answer
+import com.toasttab.entangler.harness.Event
+import com.toasttab.entangler.harness.Harness
+import com.toasttab.entangler.harness.McpTool
+import com.toasttab.entangler.harness.NOTHING
 import com.toasttab.entangler.obj
 import com.toasttab.entangler.parseObject
 import com.toasttab.entangler.readJsonObject
@@ -31,23 +34,29 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * The worker's three front doors. Claude Code posts hook events over loopback HTTP, Codex calls an MCP tool over a long-lived
- * socket connection, and command hooks, the launcher and benchmarks use a line protocol on the same socket.
+ * The worker's three front doors. A harness's hooks post events over loopback HTTP, or call an MCP tool over a long-lived socket
+ * connection, or run the launcher, which uses a line protocol on the same socket, as benchmarks do.
  *
  * Line protocol requests: `HOOK <harness>` followed by the event's JSON, `CMD <words>`, where words after a tab are separated by
  * tabs, and `CHECK <content bytes> <path>` followed by content to analyze as if it were the file at that path.
  *
+ * @param harnesses the harnesses whose events are taken
  * @param check analyzes content for a path and returns the timings as JSON
  */
 internal class Fronts(
-    private val hook: (HookEvent) -> String,
+    harnesses: List<Harness>,
+    private val hook: (Event) -> Answer,
     private val admin: (List<String>) -> String,
     private val check: (String, String) -> String,
     private val onError: (String, Throwable) -> Unit,
 ) {
     private val handlers = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("front-", 1).factory())
+    private val byName = harnesses.associateBy { it.name }
 
-    /** Open MCP connections. Each one is a live Codex session. */
+    /** The harness whose hooks call the MCP tool. A call does not say which harness it comes from. */
+    private val caller = harnesses.firstOrNull { harness -> harness.setup.hooks.any { it.handler is McpTool } }
+
+    /** Open MCP connections. Each one is a live session of the harness whose hooks call the tool. */
     val mcpConnections = AtomicInteger()
 
     /** The port listened on for HTTP, or null while none is. */
@@ -74,7 +83,7 @@ internal class Fronts(
     }
 
     /**
-     * Listens on loopback for the hook events Claude Code posts.
+     * Listens on loopback for the hook events a harness posts, each to the path that ends in its name.
      *
      * @param port the port to listen on, or 0 for any free one
      * @return the port listened on
@@ -83,14 +92,15 @@ internal class Fronts(
         val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), port), 64)
         val bound = server.address.port
         server.executor = handlers
-        server.createContext(CLAUDE_HOOK) { exchange ->
+        server.createContext(HOOK_PATH) { exchange ->
             try {
-                if (!permitted(exchange, bound)) {
+                val harness = byName[exchange.requestURI.path.removePrefix(HOOK_PATH)]
+                if (harness == null || !permitted(exchange, bound)) {
                     exchange.sendResponseHeaders(403, -1)
                     return@createContext
                 }
                 val payload = parseObject(exchange.requestBody.readAllBytes().toString(Charsets.UTF_8))
-                val reply = (payload?.let { answer("claude", it) } ?: Replies.NONE).toByteArray()
+                val reply = (payload?.let { answer(harness, it) } ?: NOTHING).toByteArray()
                 exchange.responseHeaders.add("Content-Type", "application/json")
                 exchange.sendResponseHeaders(200, reply.size.toLong())
                 exchange.responseBody.use { it.write(reply) }
@@ -109,7 +119,6 @@ internal class Fronts(
      */
     private fun permitted(exchange: HttpExchange, port: Int): Boolean =
         exchange.requestMethod == "POST" &&
-            exchange.requestURI.path == CLAUDE_HOOK &&
             exchange.requestHeaders.getFirst("Origin") == null &&
             exchange.requestHeaders.getFirst("Content-Type")?.startsWith("application/json") == true &&
             exchange.requestHeaders.getFirst("Host") in setOf("127.0.0.1:$port", "localhost:$port")
@@ -131,7 +140,7 @@ internal class Fronts(
         val words = line.split(' ').filter { it.isNotEmpty() }
         val reply =
             when (words.firstOrNull()) {
-                "HOOK" -> readJsonObject(input)?.let(::parseObject)?.let { answer(words.getOrElse(1) { "claude" }, it) } ?: Replies.NONE
+                "HOOK" -> readJsonObject(input)?.let(::parseObject)?.let { answer(byName[words.getOrNull(1)], it) } ?: NOTHING
                 "CMD" -> admin(arguments(line))
                 "CHECK" -> checkContent(line, input)
                 else -> ""
@@ -186,7 +195,7 @@ internal class Fronts(
 
                     "tools/call" -> {
                         val arguments = message.obj("params")?.obj("arguments") ?: JsonObject(emptyMap())
-                        val reply = answer("codex", arguments)
+                        val reply = answer(caller, arguments)
                         buildJsonObject {
                             putJsonArray("content") {
                                 addJsonObject {
@@ -225,13 +234,13 @@ internal class Fronts(
         return check(header.substringAfter(' '), input.readNBytes(length).toString(Charsets.UTF_8))
     }
 
-    /** A hook must never fail the harness, so any error becomes an empty reply. */
-    private fun answer(harness: String, payload: JsonObject): String =
+    /** A hook must never fail the harness, so any error becomes an empty reply, as does an event the harness makes nothing of. */
+    private fun answer(harness: Harness?, payload: JsonObject): String =
         try {
-            hook(HookEvent.parse(harness, payload))
+            harness?.event(payload)?.let { harness.reply(it, hook(it)) } ?: NOTHING
         } catch (failure: Exception) {
             onError("hook", failure)
-            Replies.NONE
+            NOTHING
         }
 
     private fun readLine(input: InputStream): String {
@@ -248,5 +257,5 @@ internal class Fronts(
 
 internal const val MCP_TOOL = "static_analysis"
 
-/** The path Claude Code posts its hook events to. */
-internal const val CLAUDE_HOOK = "/hook/claude"
+/** The path a harness posts its hook events to, followed by its name. */
+internal const val HOOK_PATH = "/hook/"
