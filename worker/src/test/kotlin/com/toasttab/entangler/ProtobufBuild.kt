@@ -44,7 +44,7 @@ internal val bufRepository: Path by lazy {
 /**
  * A build with three projects that run buf, each with one protobuf file that buf has nothing to say about.
  *
- * `service` is set up as a convention plugin sets a project up: it has the protobuf plugin, the buf plugin lints it under a
+ * `service` is set up as a shared convention plugin might set a project up: it has the protobuf plugin, the buf plugin lints it under a
  * configuration that a repository publishes, and Spotless formats it with the executable the buf plugin resolves. `local` has
  * the protobuf plugin too, and the buf plugin lints and formats it under the `buf.yaml` beside it. `schema` has the buf plugin
  * alone, which lints and formats what is under the project's directory under the `buf.yaml` there.

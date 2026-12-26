@@ -13,7 +13,7 @@ private const val VERSIONS = 510
 private const val LIBRARIES = 700
 private const val PLUGINS = 10
 
-/** Reading the versions of a catalog the size of largeapp's, which happens once per change to a worktree's catalog. */
+/** Reading the versions of a catalog of several hundred entries, which happens once per change to a worktree's catalog. */
 @State(Scope.Benchmark)
 class CatalogBenchmark {
     private val catalog =
