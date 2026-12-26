@@ -31,12 +31,14 @@ import java.lang.reflect.Method
  * @param seat where the environment for this run's classpath is kept; the caller holds it for the whole run
  * @param emptyDirectory an existing directory with nothing in it, used as the kept environment's only source root
  * @param file where the content under analysis is on disk, as the lint project lists it
+ * @param checkTestSources whether every check also runs on test sources
  */
 class PooledMain(
     private val seat: Seat,
     private val emptyDirectory: File,
     private val file: File,
     private val content: String,
+    private val checkTestSources: Boolean,
 ) : Main() {
     /** Whether the run used an environment that an earlier run built. */
     var reused = false
@@ -54,8 +56,10 @@ class PooledMain(
     override fun run(args: Array<String>): Int {
         try {
             val state = ArgumentState()
-            val client = PooledClient(FLAGS.get(this) as LintCliFlags, state, CLIENT_ID.call(null, args) as String)
+            val flags = FLAGS.get(this) as LintCliFlags
+            val client = PooledClient(flags, state, CLIENT_ID.call(null, args) as String)
             var exit = PARSE_ARGUMENTS.call(this, args, client, state) as Int
+            flags.isCheckTestSources = checkTestSources
             if (exit != LintCliFlags.ERRNO_INTERNAL_CONTINUE) {
                 return exit
             }
