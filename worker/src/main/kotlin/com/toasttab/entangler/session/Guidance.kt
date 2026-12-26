@@ -220,7 +220,8 @@ internal class Guidance(
         val edited = session.files.values.filter { it.edited && !sessions.editedByAnother(session, it.worktree.root.resolve(it.relPath)) }
         edited.forEach(::refresh)
         fresh += gather(session, monotonic() + settings.stopWait, record)
-        val byState = edited.associateWith(::unresolved)
+        val alone = alone(session)
+        val byState = edited.associateWith { unresolved(it, alone) }
         val unresolved = byState.flatMap { (state, findings) -> findings.map { told(state, it) } }
         record.unresolved = unresolved.size
         record.resolved = byState.entries.sumOf { (state, findings) -> resolved(state, findings) }
@@ -233,11 +234,12 @@ internal class Guidance(
      */
     private fun gather(session: Session, deadline: Duration, record: Record): List<Told> {
         val fresh = mutableListOf<Told>()
+        val alone = alone(session)
         for (state in session.files.values.filter { it.edited }) {
             val current = state.current ?: continue
             val lines by lazy { current.content.lines() }
             for (analyzer in current.analyses.keys - current.folded) {
-                val reading = current.introduced(analyzer, state.baseline, deadline)
+                val reading = current.introduced(analyzer, state.baseline, deadline, alone)
                 if (reading == Reading.Pending) {
                     record.pending++
                     record.late += analyzer
@@ -263,11 +265,15 @@ internal class Guidance(
     }
 
     /** Everything finished analyses say the session introduced into the file as it is now. */
-    private fun unresolved(state: FileState): List<Finding> {
+    private fun unresolved(state: FileState, alone: Boolean): List<Finding> {
         val current = state.current ?: return emptyList()
         val now = monotonic()
-        return current.analyses.keys.flatMap { (current.introduced(it, state.baseline, now) as? Reading.Findings)?.list.orEmpty() }
+        return current.analyses.keys.flatMap { (current.introduced(it, state.baseline, now, alone) as? Reading.Findings)?.list.orEmpty() }
     }
+
+    /** Whether the session has changed at most one file, so that no finding in it can come from a change to another. */
+    private fun alone(session: Session): Boolean =
+        session.files.values.count { it.edited } <= 1
 
     /**
      * How many of the findings the agent was told about in a file are gone, [present] being the ones still there. Those are

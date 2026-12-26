@@ -78,10 +78,14 @@ internal class Snapshot(
      * What [analyzer] says the change from [baseline] to this snapshot introduced, by [deadline]. A file that did not exist has
      * no baseline, and every finding in it is introduced. A baseline the analyzer cannot be believed about leaves it unknown what
      * was there before, so nothing is said.
+     *
+     * An analyzer that resolves types reads the other files as they are now, so once the session has changed another file the
+     * earlier content is no measure: it may not compile against them, or may already show what their change brought about.
+     * Unless the file is [alone] among the session's changes, everything such an analyzer finds is introduced.
      */
-    fun introduced(analyzer: String, baseline: Snapshot?, deadline: Duration): Reading {
+    fun introduced(analyzer: String, baseline: Snapshot?, deadline: Duration, alone: Boolean): Reading {
         val now = reading(analyzer, deadline)
-        if (now !is Reading.Findings) {
+        if (now !is Reading.Findings || (!alone && analyzer in ACROSS_FILES)) {
             return now
         }
         return when (val before = baseline?.reading(analyzer, deadline) ?: Reading.Findings(emptyList())) {
@@ -173,13 +177,13 @@ internal class Sessions(
         editors[file] = session
     }
 
-    /** Whether a session other than [session] edited [file] itself and still sends events. */
+    /** Whether a session other than [session] edited [file] itself and has sent an event within [EDITOR_QUIET]. */
     fun editedByAnother(session: Session, file: Path): Boolean {
         val editor = editors[file] ?: return false
         if (editor === session) {
             return false
         }
-        if (sessions.asMap().values.none { it === editor }) {
+        if (editor.lastEvent < Instant.now() - EDITOR_QUIET) {
             editors.remove(file, editor)
             return false
         }
@@ -234,3 +238,7 @@ internal fun introduced(current: List<Finding>, currentText: String, baseline: L
 
 private const val TYPED = "detekt-tr"
 private const val LINT = "lint"
+
+/** How long after its last event a session still keeps the files it edited from other sessions: an ended session is quiet. */
+private val EDITOR_QUIET = Duration.ofMinutes(5)
+private val ACROSS_FILES = setOf(TYPED, LINT)
