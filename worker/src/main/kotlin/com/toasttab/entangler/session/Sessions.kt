@@ -14,6 +14,7 @@ import java.nio.file.attribute.FileTime
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 
@@ -156,6 +157,7 @@ internal class Sessions(
     idleLimit: Duration
 ) {
     private val sessions = Caffeine.newBuilder().expireAfterAccess(idleLimit).executor(Runnable::run).build<String, Session>()
+    private val editors = ConcurrentHashMap<Path, Session>()
 
     val size: Int
         get() {
@@ -165,6 +167,24 @@ internal class Sessions(
 
     fun get(id: String): Session =
         sessions.get(id) { Session() }.also { it.lastEvent = Instant.now() }
+
+    /** Records that [session] edited [file] itself, which makes the file that session's over any that saw it change in a shell command. */
+    fun edits(session: Session, file: Path) {
+        editors[file] = session
+    }
+
+    /** Whether a session other than [session] edited [file] itself and still sends events. */
+    fun editedByAnother(session: Session, file: Path): Boolean {
+        val editor = editors[file] ?: return false
+        if (editor === session) {
+            return false
+        }
+        if (sessions.asMap().values.none { it === editor }) {
+            editors.remove(file, editor)
+            return false
+        }
+        return true
+    }
 
     /** How many sessions sent an event within the last [span]. */
     fun active(span: Duration): Int {

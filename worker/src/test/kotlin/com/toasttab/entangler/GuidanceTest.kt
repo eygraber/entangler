@@ -147,8 +147,8 @@ class GuidanceTest {
     }
 
     /** What [harness]'s hook prints for the event [name] of the one session, with [more] in its payload. */
-    private fun hook(name: String, more: String = "", harness: Harness = CLAUDE): String {
-        val event = harness.event(parseObject("""{"hook_event_name":"$name","session_id":"s","cwd":"${synced.main}"$more}""")!!)!!
+    private fun hook(name: String, more: String = "", harness: Harness = CLAUDE, session: String = "s"): String {
+        val event = harness.event(parseObject("""{"hook_event_name":"$name","session_id":"$session","cwd":"${synced.main}"$more}""")!!)!!
         return harness.reply(event, guidance.handle(event))
     }
 
@@ -337,6 +337,31 @@ class GuidanceTest {
 
         assertThat(reason).contains("3:1 detekt Marked")
         assertThat(reason).doesNotContain("2:1 detekt Marked")
+    }
+
+    @Test
+    fun `a file another session edited is not told to a session whose shell command ran meanwhile`() {
+        sync()
+        hook("SessionStart")
+        synced.main.resolve(SOURCE).writeText(AFTER)
+        hook("PostToolUse", EDIT, session = "other")
+
+        hook("PostToolUse", SHELL)
+
+        assertThat(hook("Stop")).doesNotContain("detekt Marked")
+        assertThat(parseObject(hook("Stop", session = "other"))!!.str("reason")).contains("3:1 detekt Marked")
+    }
+
+    @Test
+    fun `a file a shell command was seen to change goes to the session that edits it afterwards`() {
+        sync()
+        hook("SessionStart")
+        synced.main.resolve(SOURCE).writeText(AFTER)
+        hook("PostToolUse", SHELL)
+
+        hook("PostToolUse", EDIT, session = "other")
+
+        assertThat(hook("Stop")).doesNotContain("detekt Marked")
     }
 
     @Test
