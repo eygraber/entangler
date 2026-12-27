@@ -69,8 +69,16 @@ data class DetektIssue(
     val suppressed: Boolean,
 )
 
+/**
+ * @property kind the compiler's name for the kind of error, or [SYNTAX] for a file that does not parse
+ */
 data class CompileError(
     val line: Int,
     val column: Int,
     val message: String,
-)
+    val kind: String,
+) {
+    companion object {
+        const val SYNTAX = "SYNTAX"
+    }
+}

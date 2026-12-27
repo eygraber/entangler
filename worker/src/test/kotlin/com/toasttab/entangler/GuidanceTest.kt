@@ -106,7 +106,7 @@ private class Marked(
 
 /**
  * Stands in for detekt with type resolution: reports every line that calls `ignored()`, which it could only tell by resolving
- * the call. It covers no file until it is [on]. While the file named [beside] holds `lenient`, it lets every call be.
+ * the call. Content that calls `mistyped()` does not compile, and it vouches for the error on each such line. It covers no file until it is [on]. While the file named [beside] holds `lenient`, it lets every call be.
  */
 private class Typed(
     private val wirings: Wirings
@@ -125,16 +125,24 @@ private class Typed(
         } else {
             val lenient = beside?.let { runCatching { it.readText() }.getOrNull() }.orEmpty().contains("lenient")
             Plan.Run("typed $lenient", null, null) {
-                Verdict(
-                    Outcome.OK,
+                val errors =
                     target.content.lines().mapIndexedNotNull { index, line ->
-                        if ("ignored()" in line && !lenient) {
-                            Finding("detekt-tr", "Ignored", "ignores what the call returns", index + 1, 1)
-                        } else {
-                            null
-                        }
+                        if ("mistyped()" in line) Finding("kotlin", "NO_VALUE_FOR_PARAMETER", "No value passed", index + 1, 1) else null
                     }
-                )
+                if (errors.isNotEmpty()) {
+                    Verdict(Outcome.DEGRADED, emptyList(), "${errors.size} compiler errors", errors = errors)
+                } else {
+                    Verdict(
+                        Outcome.OK,
+                        target.content.lines().mapIndexedNotNull { index, line ->
+                            if ("ignored()" in line && !lenient) {
+                                Finding("detekt-tr", "Ignored", "ignores what the call returns", index + 1, 1)
+                            } else {
+                                null
+                            }
+                        }
+                    )
+                }
             }
         }
 }
@@ -260,6 +268,29 @@ class GuidanceTest {
         assertThat(reason).contains("3:1 detekt Marked")
         assertThat(reason).contains("4:1 detekt Marked")
         assertThat(reason).doesNotContain("2:1 detekt Marked")
+    }
+
+    @Test
+    fun `compiler errors that type resolution vouches for are told for a file whose earlier content compiled`() {
+        sync()
+        typed.on = true
+        synced.main.resolve(SOURCE).writeText("class A {\n    fun use() {\n        mistyped()\n    }\n}\n")
+        hook("PostToolUse", EDIT)
+
+        assertThat(parseObject(hook("Stop"))!!.str("reason")).contains("3:1 kotlin NO_VALUE_FOR_PARAMETER: No value passed")
+    }
+
+    @Test
+    fun `compiler errors are not told for a file whose earlier content did not compile either`() {
+        sync()
+        typed.on = true
+        synced.main.resolve(SOURCE).writeText("class A {\n    fun use() {\n        mistyped()\n    }\n}\n")
+        synced.git("commit", "--quiet", "-am", "does not compile")
+
+        synced.main.resolve(SOURCE).writeText("class A {\n    fun use() {\n        mistyped()\n        mistyped()\n    }\n}\n")
+        hook("PostToolUse", EDIT)
+
+        assertThat(hook("Stop")).isEqualTo(NOTHING)
     }
 
     @Test

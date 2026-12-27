@@ -148,7 +148,7 @@ internal class Scheduler(
                 attempt { onError("${analyzer.id} on ${target.relPath}", failure) }
                 Verdict(Outcome.FAILED, emptyList(), failure.toString().take(300))
             }
-        return Analysis(verdict.outcome, verdict.findings, verdict.note, monotonic() - started, false, verdict.cold)
+        return Analysis(verdict.outcome, verdict.findings, verdict.note, monotonic() - started, false, verdict.cold, verdict.errors)
     }
 
     /** Runs [block], whatever it throws: a run's thread has to reach its end for the run to count as finished. */

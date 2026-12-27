@@ -27,6 +27,7 @@ internal enum class Outcome {
  *
  * @property took how long the run took once it had a thread, which includes waiting its turn for a kept compiler session
  * @property cold whether the run had to build the compiler session it used
+ * @property errors the compiler errors the analyzer vouches for, when the content did not compile
  */
 internal class Analysis(
     val outcome: Outcome,
@@ -34,10 +35,11 @@ internal class Analysis(
     val note: String?,
     val took: Duration,
     val cached: Boolean,
-    val cold: Boolean = false
+    val cold: Boolean = false,
+    val errors: List<Finding> = emptyList()
 ) {
     fun asCached(): Analysis =
-        Analysis(outcome, findings, note, took, true)
+        Analysis(outcome, findings, note, took, true, errors = errors)
 }
 
 /** A file's content at one moment. Analyzers see [content], never the file on disk. */
@@ -88,10 +90,16 @@ internal interface Analyzer {
         null
 }
 
-/** What one analyzer run concluded. */
+/**
+ * What one analyzer run concluded.
+ *
+ * @property errors the compiler errors that kept an analyzer that resolves types from its rules, as far as it vouches for them:
+ * a build would report them too
+ */
 internal class Verdict(
     val outcome: Outcome,
     val findings: List<Finding>,
     val note: String? = null,
-    val cold: Boolean = false
+    val cold: Boolean = false,
+    val errors: List<Finding> = emptyList()
 )
