@@ -76,7 +76,7 @@ internal class Wirings(
         Caffeine.newBuilder().maximumWeight(MODEL_CHARACTERS_KEPT).weigher<Path, Loaded> { _, it -> it.characters }.executor(Runnable::run)
             .build<Path, Loaded>()
     private val attempts = ConcurrentHashMap<String, Attempt>()
-    private val syncing = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("sync").factory())
+    private val syncing = Executors.newFixedThreadPool(SYNCS_AT_ONCE, Thread.ofVirtual().name("sync-", 1).factory())
 
     /** The worktree's wiring as last looked at. The first call for a worktree does the looking. Starts no sync. */
     fun of(worktree: Worktree): Wiring =
@@ -427,8 +427,14 @@ internal fun syncArguments(script: Path, logic: Path, out: Path, root: Path): Li
 internal const val WRAPPER = "gradlew"
 private const val TASK = "entanglerModel"
 
+/**
+ * How many builds are synced at once. Each session that changes a build file waits for its own checkout's sync, so one at a
+ * time makes the last of several wait for all the others.
+ */
+private const val SYNCS_AT_ONCE = 3
+
 /** How many workers a sync's Gradle may use: a sync runs beside the builds of the sessions it serves, and is not to crowd them out. */
-private val SYNC_WORKERS = (Runtime.getRuntime().availableProcessors() / 4).coerceAtLeast(2)
+private val SYNC_WORKERS = (Runtime.getRuntime().availableProcessors() / SYNCS_AT_ONCE).coerceAtLeast(2)
 private const val CATALOG = "gradle/libs.versions.toml"
 private const val SYNC_LOG = "sync.log"
 private const val STATES = "states"
