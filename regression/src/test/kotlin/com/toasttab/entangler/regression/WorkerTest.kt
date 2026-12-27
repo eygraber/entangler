@@ -1,10 +1,25 @@
 package com.toasttab.entangler.regression
 
+import com.github.ajalt.clikt.core.PrintMessage
 import com.google.common.truth.Truth.assertThat
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import java.io.IOException
+import java.net.StandardProtocolFamily
+import java.net.UnixDomainSocketAddress
+import java.nio.ByteBuffer
+import java.nio.channels.Channels
+import java.nio.channels.ServerSocketChannel
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import kotlin.io.path.createDirectories
+import kotlin.io.path.readLines
+import kotlin.io.path.writeText
 
 private const val LAUNCHER = "/opt/entangler (1)/bin/entangle"
 private val EVENT: JsonObject =
@@ -16,7 +31,137 @@ private val EVENT: JsonObject =
             """
         ).jsonObject
 
+private fun brief(directory: Path): Path =
+    listOf(directory.toAbsolutePath(), Path.of("").toAbsolutePath().relativize(directory.toAbsolutePath())).minBy { it.toString().length }
+
+private fun installation(launcher: String = ""): Installation {
+    val home = brief(Files.createTempDirectory("w"))
+    listOf("bin", "var/run", "var/log").forEach { home.resolve(it).createDirectories() }
+    home.resolve("bin/entangle").also { it.writeText("#!/bin/sh\necho \"$1\" >> \"$0.asked\"\n$launcher\n") }.toFile().setExecutable(true)
+    return Installation(home)
+}
+
+private fun asked(installation: Installation): List<String> =
+    installation.launcher.resolveSibling("entangle.asked").readLines()
+
+private fun answering(socket: Path, reply: String): CompletableFuture<String> {
+    val server = ServerSocketChannel.open(StandardProtocolFamily.UNIX).bind(UnixDomainSocketAddress.of(socket))
+    return CompletableFuture.supplyAsync {
+        server.use {
+            it.accept().use { channel ->
+                val request = Channels.newInputStream(channel).readAllBytes().decodeToString()
+                val bytes = ByteBuffer.wrap(reply.toByteArray())
+                while (bytes.hasRemaining()) {
+                    channel.write(bytes)
+                }
+                request
+            }
+        }
+    }
+}
+
 class WorkerTest {
+    @Test
+    fun `a request is sent whole over the worker's socket and the whole reply comes back`() {
+        val installation = installation()
+        val request = "HOOK claude\n" + "é".repeat(200000)
+        val reply = "{\"reason\": \"" + "ü".repeat(200000) + "\"}"
+        val received = answering(installation.socket, reply)
+
+        assertThat(Worker(installation).ask(request)).isEqualTo(reply)
+        assertThat(received.get(1, TimeUnit.MINUTES)).isEqualTo(request)
+    }
+
+    @Test
+    fun `a worker that answers nothing gives an empty reply`() {
+        val installation = installation()
+        val received = answering(installation.socket, "")
+
+        assertThat(Worker(installation).ask("PING")).isEmpty()
+        assertThat(received.get(1, TimeUnit.MINUTES)).isEqualTo("PING")
+    }
+
+    @Test
+    fun `a request to a worker that is not listening throws`() {
+        assertThrows<IOException> { Worker(installation()).ask("PING") }
+    }
+
+    @Test
+    fun `the launcher is run with the words given and what it prints comes back, whether or not it succeeds`() {
+        val installation = installation("printf '%s|' \"$@\"; echo errors >&2; exit 3")
+
+        assertThat(Worker(installation).launcher("check", "a file.kt", "b.kt")).isEqualTo("check|a file.kt|b.kt|")
+    }
+
+    @Test
+    fun `starting the worker asks the launcher to start it`() {
+        val installation = installation()
+
+        Worker(installation).start()
+
+        assertThat(asked(installation)).containsExactly("start")
+    }
+
+    @Test
+    fun `a worker that does not start throws the launcher and how it ended`() {
+        val installation = installation("exit 7")
+
+        val thrown = assertThrows<IllegalStateException> { Worker(installation).start() }
+
+        assertThat(thrown).hasMessageThat().isEqualTo("${installation.launcher} start ended with 7")
+    }
+
+    @Test
+    fun `a worker whose mode is on tells, once it is started`() {
+        val installation = installation("if [ \"$1\" = mode ]; then echo 'mode: on'; fi")
+
+        Worker(installation).requireTelling()
+
+        assertThat(asked(installation)).containsExactly("start", "mode").inOrder()
+    }
+
+    @Test
+    fun `a worker whose mode is off ends the program with how to turn it on`() {
+        val installation = installation("if [ \"$1\" = mode ]; then echo ' off '; fi")
+
+        val thrown = assertThrows<PrintMessage> { Worker(installation).requireTelling() }
+
+        assertThat(thrown).hasMessageThat().isEqualTo("the worker's mode is 'off': run `bin/entangle mode on` first")
+        assertThat(thrown.statusCode).isEqualTo(1)
+        assertThat(thrown.printError).isTrue()
+    }
+
+    @Test
+    fun `a worker that does not start is not asked its mode`() {
+        val installation = installation("exit 1")
+
+        assertThrows<IllegalStateException> { Worker(installation).requireTelling() }
+        assertThat(asked(installation)).containsExactly("start")
+    }
+
+    @Test
+    fun `a session's events are the logged objects that name it, oldest first`() {
+        val installation = installation()
+        val lines =
+            listOf(
+                """{"session": "one", "event": "SessionStart"}""",
+                """{"session": "two", "event": "SessionStart"}""",
+                """{"session": "one", "event": "PreToolUse", "tool": "Bash"}""",
+                """{"session": "one", "event": "PostToo""",
+                """["one"]""",
+                "",
+                """{"session": "three", "note": "after one"}""",
+            )
+        installation.events.writeText(lines.joinToString("\n", postfix = "\n"))
+
+        val events = Worker(installation).eventsOf("one")
+
+        assertThat(events.map { it.text("session") to (it.text("event") ?: it.text("note")) })
+            .containsExactly("one" to "SessionStart", "one" to "PreToolUse", "three" to "after one")
+            .inOrder()
+        assertThat(Worker(installation).eventsOf("four")).isEmpty()
+    }
+
     @Test
     fun `the launcher commands a text names are in the order it names them`() {
         val text = "To check: $LAUNCHER check <file>\nTo format: $LAUNCHER format <file>, or $LAUNCHER mode off. Not /bin/entangle sync."
