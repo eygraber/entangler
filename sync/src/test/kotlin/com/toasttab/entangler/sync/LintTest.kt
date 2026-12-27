@@ -86,7 +86,8 @@ class LintTest {
                 "config" to "lint.xml",
                 "baseline" to "lint-baseline.xml",
                 "models" to listOf("build/intermediates/lint_model/Release", "build/intermediates/lint_model/Debug"),
-                "libraries" to null
+                "libraries" to null,
+                "unread" to emptyList<String>()
             )
         )
     }
@@ -125,6 +126,19 @@ class LintTest {
         checkout.file("src/screenshotTestDebug/kotlin/Shot.kt")
 
         assertThat(checkout.reported().at("lint")["libraries"]).isEqualTo(mapOf("screenshotTest" to listOf("project::beside")))
+    }
+
+    @Test
+    fun `the kinds of source set a project has that no lint task is for are reported as unread`() {
+        androidLint(project)
+        project.tasks.register("lintAnalyzeDebugAndroidTest", AndroidLintAnalysisTask::class.java) {
+            it.lintModelDirectory.set(project.layout.buildDirectory.dir("intermediates/android_test_lint_model/Debug"))
+        }
+        project.extensions.add("android", Android(LintSettings(null, null)))
+        checkout.file("src/screenshotTestDebug/kotlin/Shot.kt")
+        checkout.file("src/androidTest/kotlin/OnDevice.kt")
+
+        assertThat(checkout.reported().at("lint")["unread"]).isEqualTo(listOf("screenshotTest"))
     }
 
     @Test

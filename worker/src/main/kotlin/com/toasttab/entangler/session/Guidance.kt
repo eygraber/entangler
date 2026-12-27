@@ -237,7 +237,8 @@ internal class Guidance(
 
     /**
      * Folds every analysis that finishes by [deadline], a [monotonic] reading, and returns findings not yet told to the agent, as
-     * many as a reply holds. The rest stay untold and go out with later replies.
+     * many as a reply holds. The rest stay untold and go out with later replies. Nothing is told about a file that no longer
+     * holds what was analyzed: it is taken in as it is now.
      */
     private fun gather(session: Session, deadline: Duration, record: Record): List<Told> {
         val fresh = mutableListOf<Told>()
@@ -261,6 +262,10 @@ internal class Guidance(
                 }
             }
             val room = current.untold.subList(0, minOf(current.untold.size, MAX_TOLD - fresh.size))
+            if (room.isNotEmpty() && readSource(state.worktree.root.resolve(state.relPath)) != current.content) {
+                refresh(state)
+                continue
+            }
             room.forEach { (finding, key) ->
                 state.delivered += key
                 fresh += told(state, finding)

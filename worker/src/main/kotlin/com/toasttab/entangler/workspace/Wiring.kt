@@ -123,6 +123,8 @@ internal class DetektWiring(
  * @property libraries what the project's sources compile against now where a lint model does not say, by kind of source set:
  * `main` and `test` when its build script was written after those models, and `androidTest` and `screenshotTest` when the
  * project has such sources. Each is a jar's path, or `project:<path>` for a project of the build
+ * @property unread the kinds of source set the project has that none of its lint tasks is for, by the start of their directory's
+ * name, such as `screenshotTest`. The build's lint reads nothing in them
  * @property groovy the jars of the Groovy the build's Gradle runs on, with which lint reads a Groovy build script
  */
 internal class LintWiring(
@@ -133,6 +135,7 @@ internal class LintWiring(
     val baseline: String?,
     val models: List<String>,
     val libraries: Map<String, List<String>>,
+    val unread: List<String>,
     val groovy: List<String>
 )
 
@@ -370,6 +373,7 @@ internal class WiringReader {
             baseline = source.str("baseline")?.let(::shared),
             models = source.strings("models"),
             libraries = source.obj("libraries")?.let { reported -> reported.keys.associateWith(reported::strings) }.orEmpty(),
+            unread = shared(source.strings("unread")),
             groovy = shared(source.strings("groovy")),
         )
 

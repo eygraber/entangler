@@ -417,6 +417,19 @@ class GuidanceTest {
     }
 
     @Test
+    fun `nothing is told about a file that no longer holds what was analyzed`() {
+        sync()
+        hook("SessionStart")
+        synced.main.resolve(SOURCE).writeText(AFTER)
+        hook("PostToolUse", SHELL)
+        hook("PostToolUse", SEARCH)
+        synced.main.resolve(SOURCE).writeText(BEFORE)
+        settle()
+
+        assertThat(hook("PostToolUse", SEARCH)).isEqualTo(NOTHING)
+    }
+
+    @Test
     fun `what a file already held is not told when a shell command changes it`() {
         sync()
         hook("SessionStart")
