@@ -30,9 +30,9 @@ internal fun replyOf(reply: JsonObject): Reply {
     }
 }
 
-/** A Claude Code session with the id [session], started in [directory], whose hook events are sent to the [worker]. */
+/** A Claude Code session with the id [session], started in [directory], whose hook events [ask] sends to the worker. */
 internal class HookSession(
-    private val worker: Worker,
+    private val ask: (String) -> String,
     private val session: String,
     private val directory: Path,
 ) {
@@ -53,7 +53,7 @@ internal class HookSession(
                     putJsonObject("tool_input") { put("command", command) }
                 }
             }
-        val reply = replyOf(Json.parseToJsonElement(worker.ask("HOOK claude\n$event").ifEmpty { "{}" }).jsonObject)
+        val reply = replyOf(Json.parseToJsonElement(ask("HOOK claude\n$event").ifEmpty { "{}" }).jsonObject)
         interventions += reply.intervened
         return reply
     }
