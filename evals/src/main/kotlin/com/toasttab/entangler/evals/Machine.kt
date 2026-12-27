@@ -11,6 +11,7 @@ import java.nio.file.Path
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
@@ -75,13 +76,6 @@ internal interface Machine {
     fun every(period: Duration, action: () -> Unit): AutoCloseable
 }
 
-/** What [command] printed, run as [Machine.run] does. Throws when it fails. */
-internal fun Machine.succeed(command: List<String>, directory: Path?): String {
-    val ran = run(command, directory)
-    check(ran.status == 0) { "${command.joinToString(" ")} ended with ${ran.status}:\n${ran.errors}" }
-    return ran.output
-}
-
 /** This machine. */
 internal object Host : Machine {
     override val environment: Map<String, String> = System.getenv()
@@ -110,7 +104,16 @@ internal object Host : Machine {
         }
     }
 
-    override fun session(words: List<String>, directory: Path, environment: Map<String, String>, limit: Duration): Ended {
+    override fun session(words: List<String>, directory: Path, environment: Map<String, String>, limit: Duration): Ended =
+        session(words, directory, environment) { end ->
+            CompletableFuture.runAsync({ end() }, CompletableFuture.delayedExecutor(limit.toMillis(), TimeUnit.MILLISECONDS))
+        }
+
+    /**
+     * Runs a session as [session] does, ending it when [overdue] runs what it is given. What [overdue] returns is cancelled
+     * when the session ends first.
+     */
+    internal fun session(words: List<String>, directory: Path, environment: Map<String, String>, overdue: (() -> Unit) -> Future<*>): Ended {
         val started = Instant.now()
         val process = builder(words, directory, environment).redirectInput(NOTHING).start()
         val errors = CompletableFuture.supplyAsync { process.errorStream.readAllBytes().decodeToString() }
@@ -122,7 +125,7 @@ internal object Host : Machine {
             process.descendants().forEach { it.destroyForcibly() }
             process.destroyForcibly()
         }
-        val overdue = CompletableFuture.runAsync(::end, CompletableFuture.delayedExecutor(limit.toMillis(), TimeUnit.MILLISECONDS))
+        val ending = overdue(::end)
         try {
             process.inputStream.bufferedReader().use { reader ->
                 for (line in reader.lineSequence()) {
@@ -136,7 +139,7 @@ internal object Host : Machine {
                 end()
             }
         } finally {
-            overdue.cancel(false)
+            ending.cancel(false)
         }
         process.waitFor()
         return Ended(events, since(started), if (killed.get()) KILLED else process.exitValue(), errors.get().takeLast(ERRORS_KEPT))
@@ -189,4 +192,3 @@ private val NOTHING = ProcessBuilder.Redirect.from(File("/dev/null"))
 private val GRACE = Duration.ofSeconds(60)
 private const val ERRORS_KEPT = 800
 private const val NANOS = 1e9
-private const val MILLIS = 1e3

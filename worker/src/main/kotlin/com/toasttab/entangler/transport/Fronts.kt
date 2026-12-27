@@ -49,7 +49,7 @@ internal class Fronts(
     private val admin: (List<String>) -> String,
     private val check: (String, String) -> String,
     private val onError: (String, Throwable) -> Unit,
-) {
+) : AutoCloseable {
     private val handlers = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("front-", 1).factory())
     private val byName = harnesses.associateBy { it.name }
 
@@ -64,31 +64,56 @@ internal class Fronts(
     var httpPort: Int? = null
         private set
 
+    @Volatile
+    private var closed = false
+
+    @Volatile
+    private var unix: ServerSocketChannel? = null
+
+    @Volatile
+    private var http: HttpServer? = null
+
     fun listenUnix(socket: Path) {
         Files.deleteIfExists(socket)
         val server = ServerSocketChannel.open(StandardProtocolFamily.UNIX)
         server.bind(UnixDomainSocketAddress.of(socket))
+        unix = server
         Thread.ofVirtual().name("unix-accept").start {
-            while (true) {
-                val channel = server.accept()
-                handlers.execute {
-                    try {
-                        channel.use { serve(BufferedInputStream(Channels.newInputStream(it)), Channels.newOutputStream(it)) }
-                    } catch (failure: Exception) {
-                        onError("unix connection", failure)
+            try {
+                while (true) {
+                    val channel = server.accept()
+                    handlers.execute {
+                        try {
+                            channel.use { serve(BufferedInputStream(Channels.newInputStream(it)), Channels.newOutputStream(it)) }
+                        } catch (failure: Exception) {
+                            if (!closed) {
+                                onError("unix connection", failure)
+                            }
+                        }
                     }
+                }
+            } catch (failure: Exception) {
+                if (!closed) {
+                    throw failure
                 }
             }
         }
+    }
+
+    /** Stops listening and ends the connections being served. Nothing that ends because of it is reported as an error. */
+    override fun close() {
+        closed = true
+        unix?.close()
+        http?.stop(0)
+        handlers.shutdownNow()
     }
 
     /**
      * Listens on loopback for the hook events a harness posts, each to the path that ends in its name.
      *
      * @param port the port to listen on, or 0 for any free one
-     * @return the port listened on
      */
-    fun listenHttp(port: Int): Int {
+    fun listenHttp(port: Int) {
         val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), port), 64)
         val bound = server.address.port
         server.executor = handlers
@@ -109,8 +134,8 @@ internal class Fronts(
             }
         }
         server.start()
+        http = server
         httpPort = bound
-        return bound
     }
 
     /**

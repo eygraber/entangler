@@ -4,6 +4,7 @@ import java.time.Duration
 
 /** Android lint as the worker asks for it. Calls for different environments may overlap. */
 interface LintProtocol {
+    /** Throws when lint did not analyze the content it was given: the report of such a run must not be used. */
     fun analyze(request: LintRequest): LintReply
 
     /** Closes the compiler environments that have gone unused for [idle]. Returns how many it closed. */
@@ -36,10 +37,8 @@ class LintRequest(
 /**
  * @property exit lint's exit code
  * @property reused whether an earlier run built the environment
- * @property served whether lint analyzed the content it was given. The report of a run that did not must not be used.
  */
 class LintReply(
     val exit: Int,
     val reused: Boolean,
-    val served: Boolean,
 )

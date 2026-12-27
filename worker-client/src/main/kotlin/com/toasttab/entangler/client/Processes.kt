@@ -19,7 +19,8 @@ data class Ran(
 /** A command that was ended for outlasting its limit, with the [output] it had written when that is known. */
 class TimedOut(
     message: String,
-    val output: String
+    val output: String,
+    internal val ended: ProcessHandle,
 ) : IllegalStateException(message)
 
 /**
@@ -36,6 +37,18 @@ fun run(
     input: String = "",
     environment: Map<String, String>? = null,
     merged: Boolean = false,
+): Ran =
+    run(command, directory, limit, input, environment, merged) { process, time -> process.waitFor(time.toMillis(), TimeUnit.MILLISECONDS) }
+
+/** Runs [command] as [run] does, with [within] to wait for it to end and say whether it did within its limit. */
+internal fun run(
+    command: List<String>,
+    directory: Path?,
+    limit: Duration?,
+    input: String,
+    environment: Map<String, String>?,
+    merged: Boolean,
+    within: (Process, Duration) -> Boolean,
 ): Ran {
     val file = if (merged) Files.createTempFile("run", ".out") else null
     try {
@@ -48,8 +61,12 @@ fun run(
             builder.redirectErrorStream(true).redirectOutput(file.toFile())
         }
         val process = builder.start()
-        val output = CompletableFuture.supplyAsync { process.inputStream.readAllBytes().decodeToString() }
-        val errors = CompletableFuture.supplyAsync { process.errorStream.readAllBytes().decodeToString() }
+        val apart =
+            if (file == null) {
+                listOf(process.inputStream, process.errorStream).map { CompletableFuture.supplyAsync { it.readAllBytes().decodeToString() } }
+            } else {
+                null
+            }
         try {
             process.outputStream.use { it.write(input.toByteArray()) }
         } catch (_: IOException) {
@@ -57,19 +74,19 @@ fun run(
         }
         if (limit == null) {
             process.waitFor()
-        } else if (!process.waitFor(limit.toMillis(), TimeUnit.MILLISECONDS)) {
+        } else if (!within(process, limit)) {
             process.destroyForcibly()
-            throw TimedOut("${command.first()} did not end within $limit", file?.readText().orEmpty())
+            throw TimedOut("${command.first()} did not end within $limit", file?.readText().orEmpty(), process.toHandle())
         }
-        return Ran(process.exitValue(), file?.readText() ?: output.get(), errors.get())
+        val (output, errors) = apart?.map { it.get() } ?: listOf(file?.readText().orEmpty(), "")
+        return Ran(process.exitValue(), output, errors)
     } finally {
         file?.deleteIfExists()
     }
 }
 
-/** What [command] printed, run as [run] does. Throws when it fails. */
-fun succeed(command: List<String>, directory: Path? = null): String {
-    val ran = run(command, directory)
-    check(ran.status == 0) { "${command.joinToString(" ")} ended with ${ran.status}:\n${ran.errors}" }
-    return ran.output
+/** What the command printed. Throws when it failed, naming the [command] it ran. */
+fun Ran.orFail(command: List<String>): String {
+    check(status == 0) { "${command.joinToString(" ")} ended with $status:\n$errors" }
+    return output
 }

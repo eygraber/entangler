@@ -2,16 +2,7 @@ package com.toasttab.entangler.workspace
 
 import com.toasttab.entangler.FRESH
 import com.toasttab.entangler.Fresh
-import com.toasttab.entangler.bool
-import com.toasttab.entangler.list
-import com.toasttab.entangler.lists
-import com.toasttab.entangler.long
-import com.toasttab.entangler.obj
-import com.toasttab.entangler.str
-import com.toasttab.entangler.strings
-import kotlinx.serialization.json.JsonObject
 import java.time.Instant
-import java.util.Base64
 
 /** Ant-style include and exclude patterns, as Gradle applies them to a path relative to a directory. No includes allows every path. */
 internal class Patterns(
@@ -110,11 +101,14 @@ internal class DetektWiring(
     val typed: List<DetektTask> = tasks.filter { it.typed && (it.checked || untyped.none(it::configuredLike)) }.sortedBy { it.name }
 
     fun task(relPath: String, typed: Boolean): DetektTask? =
-        (if (typed) this.typed else plain).firstOrNull { it.covers(relPath) }
+        tasks(typed).firstOrNull { it.covers(relPath) }
 
     /** Whether the tasks of a kind are all set up alike, so that the one a file is checked as stands for any that covers it. */
     fun alike(typed: Boolean): Boolean =
-        (if (typed) this.typed else plain).let { tasks -> tasks.all { it.configuredLike(tasks.first()) } }
+        tasks(typed).let { tasks -> tasks.all { it.configuredLike(tasks.first()) } }
+
+    private fun tasks(typed: Boolean): List<DetektTask> =
+        if (typed) this.typed else plain
 }
 
 /**
@@ -294,250 +288,6 @@ internal class BuildModel(
         byDir.values.map { it.first() }
 }
 
-/** Reads project models, sharing equal strings and patterns between them. Not for use from two threads at once. */
-internal class WiringReader {
-    private val strings = HashMap<String, String>()
-    private val patterns = HashMap<Pair<List<String>, List<String>>, Patterns>()
-    private val sets = HashMap<List<String>, Set<String>>()
-
-    /** The model of the build at [build], relative to the checkout, as stored in [source]. */
-    fun build(build: String, source: JsonObject): BuildModel {
-        val follows =
-            source.list("follows").filterIsInstance<JsonObject>().mapNotNull { follow ->
-                Follow(
-                    follow.str("tool") ?: return@mapNotNull null,
-                    follow.str("version").orEmpty(),
-                    follow.str("catalog").orEmpty(),
-                    follow.str("key").orEmpty()
-                )
-            }
-        val states =
-            source.obj("states")?.entries?.mapNotNull { (id, state) ->
-                (state as? JsonObject)?.let {
-                    id to
-                        StepState(Base64.getDecoder().decode(it.str("bytes").orEmpty()), it.strings("local"), it.strings("fetched"))
-                }
-            }.orEmpty().toMap()
-        return BuildModel(
-            follows,
-            states,
-            source.list("projects").filterIsInstance<JsonObject>().map {
-                project(build, it)
-            }
-        )
-    }
-
-    fun project(build: String, source: JsonObject): ProjectWiring =
-        ProjectWiring(
-            build = build,
-            path = source.str("path").orEmpty(),
-            dir = shared(source.str("dir").orEmpty()),
-            script = source.str("script"),
-            scriptHash = source.str("scriptHash") ?: NO_SCRIPT,
-            sets = if ("sets" in source) shared(source.strings("sets")) else null,
-            synced = Instant.ofEpochMilli(source.long("synced") ?: 0),
-            included = source.strings("included"),
-            detekt = source.obj("detekt")?.let(::detekt),
-            lint = source.obj("lint")?.let(::lint),
-            spotless = source.obj("spotless")?.let(::spotless),
-            buf = source.obj("buf")?.let(::buf),
-            offers = source.lists("offers"),
-            classes = source.strings("classes"),
-            tasks = source.obj("tasks")?.let { tasks -> tasks.keys.associate { shared(it) to sharedSet(tasks.strings(it)) } }.orEmpty(),
-            umbrellas = sharedSet(source.strings("umbrellas")),
-        )
-
-    private fun detekt(source: JsonObject): DetektWiring =
-        DetektWiring(
-            version = source.str("version"),
-            plugins = shared(source.strings("plugins")),
-            tasks =
-            source.list("tasks").filterIsInstance<JsonObject>().map { task ->
-                DetektTask(
-                    name = shared(task.str("name").orEmpty()),
-                    typed = task.bool("typed"),
-                    checked = task.bool("checked"),
-                    configs = shared(task.strings("configs")),
-                    baseline = task.str("baseline")?.let(::shared),
-                    buildUponDefaultConfig = task.bool("buildUponDefaultConfig"),
-                    jvmTarget = task.str("jvmTarget")?.let(::shared),
-                    sources = trees(task, "sources"),
-                    patterns = patterns(task),
-                )
-            },
-        )
-
-    private fun lint(source: JsonObject): LintWiring =
-        LintWiring(
-            agp = source.str("agp")?.let(::shared),
-            version = source.str("version")?.let(::shared),
-            checks = shared(source.strings("checks")),
-            config = source.str("config")?.let(::shared),
-            baseline = source.str("baseline")?.let(::shared),
-            models = source.strings("models"),
-            libraries = source.obj("libraries")?.let { reported -> reported.keys.associateWith(reported::strings) }.orEmpty(),
-            variants = source.obj("variants")?.let { reported -> reported.keys.associateWith { shared(reported.strings(it)) } }.orEmpty(),
-            groovy = shared(source.strings("groovy")),
-        )
-
-    private fun spotless(source: JsonObject): SpotlessWiring =
-        SpotlessWiring(
-            lib = shared(source.strings("lib")),
-            formats =
-            source.list("formats").filterIsInstance<JsonObject>().map { format ->
-                SpotlessFormat(
-                    name = shared(format.str("name").orEmpty()),
-                    ending = shared(format.str("ending").orEmpty()),
-                    encoding = shared(format.str("encoding").orEmpty()),
-                    targets = trees(format, "targets"),
-                    excluded = trees(format, "excluded"),
-                    steps = format.list("steps").filterIsInstance<JsonObject>().map {
-                        SpotlessStep(shared(it.str("name").orEmpty()), shared(it.str("state").orEmpty()))
-                    },
-                    unable = format.str("unable"),
-                )
-            },
-        )
-
-    private fun buf(source: JsonObject): BufWiring =
-        BufWiring(
-            dir = shared(source.str("dir").orEmpty()),
-            exe = source.str("exe"),
-            config = source.str("config"),
-            configHash = source.str("configHash"),
-            formats = source.bool("format"),
-            workspaceFile = source.bool("workspaceFile"),
-            modules = source.list("modules").filterIsInstance<JsonObject>().map {
-                BufModule(shared(it.str("dir").orEmpty()), shared(it.str("name").orEmpty()), it.bool("linted"))
-            },
-            workspace = source.str("workspace"),
-            unable = source.str("unable"),
-        )
-
-    private fun trees(source: JsonObject, key: String): List<Tree> =
-        source.list(key).filterIsInstance<JsonObject>().map { Tree(shared(it.str("path").orEmpty()), patterns(it)) }
-
-    private fun patterns(source: JsonObject): Patterns =
-        patterns.getOrPut(source.strings("includes") to source.strings("excludes")) {
-            Patterns(source.strings("includes"), source.strings("excludes"))
-        }
-
-    private fun shared(text: String): String =
-        strings.getOrPut(text) { text }
-
-    private fun shared(texts: List<String>): List<String> =
-        texts.map(::shared)
-
-    private fun sharedSet(names: List<String>): Set<String> =
-        sets.getOrPut(names.sorted()) { names.mapTo(mutableSetOf(), ::shared) }
-}
-
-/**
- * The Gradle tasks that do nothing but repeat analyzers, across a worktree's projects. A name that is such a task in one project
- * and an umbrella in another is left out. So is a project's task that an analyzer here cannot stand in for: detekt of a kind
- * whose tasks the project sets up differently from one another, and detekt with type resolution in a project without lint,
- * whose model is where a classpath comes from.
- *
- * @property covered each task's name with the analyzers it runs
- * @param states the Spotless steps the projects name
- */
-internal class TaskTable(
-    projects: Collection<ProjectWiring>,
-    states: Collection<StepState>
-) {
-    val covered: Map<String, Set<String>>
-    private val counts = mutableMapOf<String, Int>()
-    private val reads: Map<String, List<Tree>>
-    private val formatted: Collection<Tree>
-
-    init {
-        val umbrellas = projects.flatMapTo(mutableSetOf()) { it.umbrellas }
-        val analyzers = mutableMapOf<String, MutableSet<String>>()
-        for (project in projects) {
-            val unable =
-                setOfNotNull(
-                    "detekt".takeIf { project.detekt?.alike(typed = false) == false },
-                    "detekt-tr".takeIf { project.detekt?.alike(typed = true) == false || project.lint == null },
-                )
-            for ((name, runs) in project.tasks) {
-                if (name !in umbrellas && runs.none(unable::contains)) {
-                    counts.merge(name, 1, Int::plus)
-                    analyzers.getOrPut(name) { sortedSetOf() } += runs
-                }
-            }
-        }
-        covered = analyzers
-        val everything = Patterns(emptyList(), emptyList())
-        val files = mutableMapOf<String, MutableSet<String>>()
-        val unread = mutableMapOf<Pair<String, Patterns>, Tree>()
-        val read = mutableMapOf<Pair<String, Patterns>, Tree>()
-        val bufSettings = Patterns(BUF_SETTINGS.map { "**/$it" }, emptyList())
-        val settings = mutableListOf<Tree>()
-        for (project in projects) {
-            project.detekt?.let { detekt ->
-                files.getOrPut("detekt") { sortedSetOf() } +=
-                    detekt.plain.flatMap { it.configs + listOfNotNull(it.baseline) } + detekt.plugins.mapNotNull(::sourceOf)
-                files.getOrPut("detekt-tr") { sortedSetOf() } +=
-                    detekt.typed.flatMap { it.configs + listOfNotNull(it.baseline) } + detekt.plugins.mapNotNull(::sourceOf)
-            }
-            project.lint?.let {
-                files.getOrPut("lint") { sortedSetOf() } +=
-                    listOfNotNull(it.config, it.baseline) + it.checks.mapNotNull(::sourceOf)
-            }
-            for (format in project.spotless?.formats.orEmpty()) {
-                format.targets.forEach { (if (format.unable != null) unread else read).putIfAbsent(it.path to it.patterns, it) }
-            }
-            project.buf?.let { buf ->
-                settings += Tree(buf.dir, bufSettings)
-                files.getOrPut(BUF) { sortedSetOf() } += listOfNotNull(buf.config?.takeIf { !it.startsWith('/') })
-            }
-        }
-        files.getOrPut(SPOTLESS) { sortedSetOf() } += states.flatMap { it.local }.map { sourceOf(it) ?: it }
-        reads =
-            files.mapValues { (analyzer, paths) ->
-                paths.map { Tree(it, everything) } +
-                    when (analyzer) {
-                        SPOTLESS -> unread.values
-                        BUF -> settings
-                        else -> emptyList()
-                    }
-            }
-        formatted = read.values
-    }
-
-    /** Up to four of each analyzer's task names, those found in the most projects, for telling an agent which tasks repeat the analyzers. */
-    fun common(): List<String> =
-        ANALYZERS.flatMap { analyzer ->
-            val names = covered.filterValues { analyzer in it }.keys
-            val most = names.maxOfOrNull(counts::getValue) ?: 0
-            names.filter {
-                counts.getValue(it) * 2 >= most
-            }.sortedWith(compareBy({ -counts.getValue(it) }, { it.length }, { it })).take(COMMON_PER_ANALYZER)
-        }.distinct()
-
-    /**
-     * The first of [files] that a task running [analyzers] reads and no analyzer here does: rule configuration, a baseline, the
-     * source of a rule jar, a formatter step's settings file, what a format of the formatter that could not be read covers, a
-     * file of a kind no look takes in that a format covers, buf's settings, and for lint the Java, resource and Gradle files it
-     * also checks. A project's own Gradle scripts are not among them: lint is run here on those of a project that runs lint,
-     * and no lint task reads those of one that does not. Nor are values resource files, which lint is run on here.
-     */
-    fun alsoReads(analyzers: Set<String>, files: List<String>): String? {
-        val trees = analyzers.flatMap { reads[it].orEmpty() }
-        val suffixes = if ("lint" in analyzers) LINT_ALSO_READS else emptyList()
-        val others = if (SPOTLESS in analyzers) formatted else emptyList()
-        return files.firstOrNull { file ->
-            (suffixes.any(file::endsWith) && file.substringAfterLast('/') !in PROJECT_SCRIPTS && !isValues(file)) ||
-                trees.any { it.covers(file) } ||
-                (!isSource(file) && others.any { it.covers(file) })
-        }
-    }
-
-    /** The project directory a jar under a `build` directory is built from, or null for a coordinate. */
-    private fun sourceOf(artifact: String): String? =
-        artifact.takeIf { it.endsWith(".jar") && "/build/" in it }?.substringBefore("/build/")
-}
-
 /**
  * A worktree's static analysis wiring: for each of its builds, the model synced from build logic like the worktree's, or the
  * newest model while there is none. Files are named relative to the worktree.
@@ -556,11 +306,16 @@ internal class Wiring(
 ) {
     private val holders = Fresh<String, List<ProjectWiring>>(FRESH)
 
-    val tasks: TaskTable by lazy { TaskTable(models.flatMap { it.latest() }, models.flatMap { it.states.values }) }
+    private val projects by lazy { models.flatMap { it.latest() } }
 
-    /** The detekt task that analyzes [relPath] with or without type resolution, and its project: the nearest project that has one. */
-    fun detekt(relPath: String, typed: Boolean): Pair<ProjectWiring, DetektTask>? =
-        holding(relPath).firstNotNullOfOrNull { project -> project.detekt?.task(relPath, typed)?.let { project to it } }
+    val tasks: TaskTable by lazy { TaskTable(projects, models.flatMap { it.states.values }) }
+
+    /**
+     * The detekt task that analyzes [relPath] with or without type resolution, and detekt as its project runs it: the nearest
+     * project that has one.
+     */
+    fun detekt(relPath: String, typed: Boolean): Pair<DetektWiring, DetektTask>? =
+        holding(relPath).firstNotNullOfOrNull { project -> project.detekt?.let { detekt -> detekt.task(relPath, typed)?.let { detekt to it } } }
 
     /** Spotless as the nearest project with a format that covers [relPath] runs it, and those formats. */
     fun spotless(relPath: String): Pair<SpotlessWiring, List<SpotlessFormat>>? =
@@ -568,9 +323,9 @@ internal class Wiring(
             project.spotless?.let { spotless -> spotless.formats(relPath).takeIf { it.isNotEmpty() }?.let { spotless to it } }
         }
 
-    /** buf as the nearest project that lints [relPath] with it runs it. */
-    fun buf(relPath: String): BufWiring? =
-        holding(relPath).firstNotNullOfOrNull { project -> project.buf?.takeIf { it.holder(relPath) != null } }
+    /** buf as the nearest project that lints [relPath] with it runs it, and the directory it lints that holds the file. */
+    fun buf(relPath: String): Pair<BufWiring, String>? =
+        holding(relPath).firstNotNullOfOrNull { project -> project.buf?.let { buf -> buf.holder(relPath)?.let { buf to it } } }
 
     /** The Spotless step a format names as [id]. */
     fun state(id: String): StepState? =
@@ -593,22 +348,22 @@ internal class Wiring(
         val reasons = unsynced.filter {
             it.isEmpty() || relPath.startsWith("$it/")
         }.map { it to "its build logic has no synced model" }.toMutableList()
-        val owner = owner(relPath)
-        if (owner != null && owner.scriptHash != hashOf(owner)) {
+        val owner = owner(relPath) ?: return reasons
+        if (owner.scriptHash != hashOf(owner)) {
             reasons += owner.build to "${owner.script ?: owner.dir} changed since it was synced"
         }
-        if (owner?.script != null && owner.lint != null) {
+        if (owner.script != null && owner.lint != null) {
             val script = modified(owner.script)
             if (owner.lint.models.any { modified("$it/$MODEL_MARKER").let { written -> written > owner.synced && script > written } }) {
                 reasons += owner.build to "${owner.script} was written again after a build made its lint model"
             }
         }
-        val set = owner?.let { sourceSet(relPath, it.dir) }
-        if (owner?.sets != null && set != null && set !in owner.sets) {
+        val set = sourceSet(relPath, owner.dir)
+        if (owner.sets != null && set != null && set !in owner.sets) {
             reasons += owner.build to "${owner.dir}/src/$set was added since it was synced"
         }
-        if (owner != null && nearest != null && nearest != owner.dir) {
-            val decide = BUILD_SCRIPTS.map { "$nearest/$it" } + SETTINGS.map { if (owner.build.isEmpty()) it else "${owner.build}/$it" }
+        if (nearest != null && nearest != owner.dir) {
+            val decide = BUILD_SCRIPTS.map { "$nearest/$it" } + SETTINGS.map { inBuild(owner.build, it) }
             if (decide.any { modified(it) > owner.synced }) {
                 reasons += owner.build to "$nearest is not synced"
             }
@@ -628,15 +383,15 @@ internal class Wiring(
             ?: synced
 
     /** The lint version a project runs: the one its build names, else the one of its Android Gradle plugin as the catalog has that now. */
-    fun lintVersion(lint: LintWiring): String? =
+    fun versionOf(lint: LintWiring): String? =
         lint.version ?: lint.agp?.let { lintVersion(version(Tool.ANDROID_LINT, it)) }
 
     /** Every analyzer version the projects run, as the worktree's catalogs have them now. */
     fun tools(): Set<Pair<Tool, String>> =
-        models.flatMap { it.latest() }.flatMapTo(sortedSetOf(compareBy({ it.first }, { it.second }))) { project ->
+        projects.flatMapTo(sortedSetOf(compareBy({ it.first }, { it.second }))) { project ->
             listOfNotNull(
                 project.detekt?.version?.let { Tool.DETEKT to version(Tool.DETEKT, it) },
-                project.lint?.let(::lintVersion)?.let { Tool.ANDROID_LINT to it },
+                project.lint?.let(::versionOf)?.let { Tool.ANDROID_LINT to it },
             ) +
                 project.detekt?.plugins.orEmpty().mapNotNull(::composeDetektVersion).map {
                     Tool.COMPOSE_DETEKT to
@@ -647,7 +402,7 @@ internal class Wiring(
     /** Every rule jar the projects name that is built in the repository. A published one that Gradle fetched is not. */
     fun artifacts(): Set<String> =
         (
-            models.flatMap { it.latest() }.flatMap { it.detekt?.plugins.orEmpty() + it.lint?.checks.orEmpty() } +
+            projects.flatMap { it.detekt?.plugins.orEmpty() + it.lint?.checks.orEmpty() } +
                 models.flatMap { it.states.values }.flatMap { it.local }
             )
             .filterTo(sortedSetOf()) { it.endsWith(".jar") && !it.startsWith('/') }
@@ -678,20 +433,27 @@ internal val SETTINGS = listOf("settings.gradle", "settings.gradle.kts")
 /** The Gradle scripts in a project's directory that are the project's own, which lint reads when the project runs it. */
 internal val PROJECT_SCRIPTS = BUILD_SCRIPTS + SETTINGS
 internal const val SPOTLESS = "spotless"
+internal const val DETEKT = "detekt"
+
+/** detekt with type resolution. */
+internal const val DETEKT_TYPED = "detekt-tr"
+internal const val LINT = "lint"
 internal const val BUF = "buf"
-private val ANALYZERS = listOf(SPOTLESS, "detekt", "detekt-tr", "lint", BUF)
+
+/** The analyzers that compile a file against its module's classpath, and so read other files than the one they are given. */
+internal val COMPILING = setOf(DETEKT_TYPED, LINT)
 private const val PROTO = ".proto"
 
 /** The files buf reads its settings from, in a module or above the modules of a workspace. */
 internal val BUF_SETTINGS = listOf("buf.yaml", "buf.work.yaml", "buf.lock")
-private const val COMMON_PER_ANALYZER = 4
-
-/** What Android lint checks besides Kotlin sources, which the lint analyzer here does not. */
-private val LINT_ALSO_READS = listOf(".java", ".xml", ".toml", ".gradle", ".gradle.kts")
 
 /** The source set of the project at [dir] that holds the file at [relPath]: the directory under the project's `src`, or null. */
-internal fun sourceSet(relPath: String, dir: String): String? =
+private fun sourceSet(relPath: String, dir: String): String? =
     relPath.removePrefix(if (dir.isEmpty()) "" else "$dir/").split('/').takeIf { it.size > 2 && it.first() == "src" }?.get(1)
 
 /** The file every lint model has, whose time is when a build wrote the model. */
 internal const val MODEL_MARKER = "module.xml"
+
+/** [path] of the build at [build], relative to the checkout as [build] is. */
+internal fun inBuild(build: String, path: String): String =
+    if (build.isEmpty()) path else "$build/$path"

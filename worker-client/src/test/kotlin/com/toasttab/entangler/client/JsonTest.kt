@@ -1,0 +1,76 @@
+package com.toasttab.entangler.client
+
+import com.google.common.truth.Truth.assertThat
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+
+private val EVENT: JsonObject =
+    Json
+        .parseToJsonElement(
+            """
+            {"event": "PreToolUse", "tool": "Bash", "blocked": false, "took": 0, "note": null, "empty": "", "none": [], "bare": {},
+             "tasks": {"asked": ["detekt", 1, "lint"], "verdict": "problems found"}, "told": [{"rule": "NewApi"}, {"rule": "MaxLineLength"}],
+             "count": 2, "cost": 0.5, "digits": "7"}
+            """
+        ).jsonObject
+
+class JsonTest {
+    @Test
+    fun `the objects among lines are those that hold one`() {
+        val lines = sequenceOf("Reading prompt", "[1, 2]", "", """{"type":"result"}""", """{"type":"err""", """{"type":"error"}""")
+
+        assertThat(objects(lines).map { it.text("type") }).containsExactly("result", "error").inOrder()
+    }
+
+    @Test
+    fun `text is a string value and nothing else`() {
+        assertThat(EVENT.text("event")).isEqualTo("PreToolUse")
+        assertThat(EVENT.text("empty")).isEmpty()
+        assertThat(EVENT.text("count")).isNull()
+        assertThat(EVENT.text("note")).isNull()
+        assertThat(EVENT.text("tasks")).isNull()
+        assertThat(EVENT.text("absent")).isNull()
+    }
+
+    @Test
+    fun `a string that is needed and missing is an error that names the key`() {
+        assertThat(EVENT.need("tool")).isEqualTo("Bash")
+        assertThat(assertThrows<IllegalStateException> { EVENT.need("absent") }).hasMessageThat().contains("\"absent\"")
+    }
+
+    @Test
+    fun `a number is a numeric value and nothing else`() {
+        assertThat(EVENT.number("count")).isEqualTo(2.0)
+        assertThat(EVENT.number("cost")).isEqualTo(0.5)
+        assertThat(listOf("digits", "blocked", "note", "told", "absent").mapNotNull { EVENT.number(it) }).isEmpty()
+    }
+
+    @Test
+    fun `child is an object value, and empty where there is none`() {
+        assertThat(EVENT.child("tasks").text("verdict")).isEqualTo("problems found")
+        assertThat(EVENT.child("told")).isEmpty()
+        assertThat(EVENT.child("absent")).isEmpty()
+    }
+
+    @Test
+    fun `items are an array's elements, and none where there is no array`() {
+        assertThat(EVENT.items("told")).hasSize(2)
+        assertThat(EVENT.items("tasks")).isEmpty()
+        assertThat(EVENT.items("absent")).isEmpty()
+    }
+
+    @Test
+    fun `texts are the strings of an array`() {
+        assertThat(EVENT.child("tasks").texts("asked")).containsExactly("detekt", "lint").inOrder()
+        assertThat(EVENT.texts("absent")).isEmpty()
+    }
+
+    @Test
+    fun `a key is had when its value is not null, false, zero or empty`() {
+        assertThat(listOf("event", "tasks", "told", "count").filterNot { EVENT.has(it) }).isEmpty()
+        assertThat(listOf("blocked", "took", "note", "empty", "none", "bare", "absent").filter { EVENT.has(it) }).isEmpty()
+    }
+}

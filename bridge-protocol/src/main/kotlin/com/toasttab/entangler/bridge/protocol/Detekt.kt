@@ -51,6 +51,7 @@ class DetektSource(
 )
 
 /**
+ * @property issues what the rules report as errors and nothing suppresses
  * @property errors the file's syntax error or each of its compiler errors, with which a request with type resolution has no issues
  * @property reused whether an earlier request built the setup
  */
@@ -65,8 +66,6 @@ data class DetektIssue(
     val message: String,
     val line: Int,
     val column: Int,
-    val severity: String,
-    val suppressed: Boolean,
 )
 
 /**

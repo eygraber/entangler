@@ -70,7 +70,7 @@ private val FILES = listOf("Foo.kt", "Bar.kt")
 
 class BaselinesTest {
     private val directory = Files.createTempDirectory("baselines")
-    private val baselines = Baselines(directory.resolve("scratch"), Disk(Duration.ZERO, UNUSED))
+    private val baselines = Baselines(directory.resolve("scratch"), Disk(Duration.ZERO, UNUSED, ::monotonic))
 
     @Test
     fun `a detekt slice keeps only ids that name the file, byte for byte`() {
@@ -140,7 +140,7 @@ class BaselinesTest {
     @Test
     fun `threads asking for the same slices at once all read the same contents`() {
         val baseline = directory.resolve("detekt.xml").also { it.writeText(DETEKT) }
-        val alone = Baselines(directory.resolve("alone"), Disk(Duration.ZERO, UNUSED))
+        val alone = Baselines(directory.resolve("alone"), Disk(Duration.ZERO, UNUSED, ::monotonic))
         val expected = List(64) { alone.detekt(baseline, FILES[it % 2]).readText() }
         val threads = Executors.newFixedThreadPool(16)
 

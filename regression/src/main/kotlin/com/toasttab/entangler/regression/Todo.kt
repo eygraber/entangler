@@ -1,23 +1,18 @@
 package com.toasttab.entangler.regression
 
-import com.github.ajalt.clikt.core.PrintMessage
+import com.toasttab.entangler.client.GRADLE
 import com.toasttab.entangler.client.Installation
-import com.toasttab.entangler.client.androidSdk
-import com.toasttab.entangler.client.copyTree
+import com.toasttab.entangler.client.Worker
 import com.toasttab.entangler.client.deleteTree
+import com.toasttab.entangler.client.orFail
+import com.toasttab.entangler.client.refusal
+import com.toasttab.entangler.client.remade
 import com.toasttab.entangler.client.run
-import com.toasttab.entangler.client.succeed
-import java.nio.file.Files
-import java.nio.file.LinkOption
+import com.toasttab.entangler.client.todoRepository
+import com.toasttab.entangler.client.todoSdk
 import java.nio.file.Path
-import java.security.MessageDigest
-import java.util.HexFormat
+import kotlin.io.path.deleteIfExists
 import kotlin.io.path.exists
-import kotlin.io.path.isDirectory
-import kotlin.io.path.listDirectoryEntries
-import kotlin.io.path.name
-import kotlin.io.path.readBytes
-import kotlin.io.path.readText
 import kotlin.io.path.writeText
 
 /** The to-do app the commands run against: the repository made from it under the [installation] and that repository's second worktree. */
@@ -34,43 +29,26 @@ internal class Todo(
      * Returns the worktree's real path. Ends the program when there is no Android SDK or the app does not build.
      */
     fun prepare(): Path {
-        val sdk = Path.of(androidSdk(System.getenv(), System.getProperty("user.home")))
-        if (!sdk.isDirectory()) {
-            throw refusal("the to-do app is an Android app: set ANDROID_HOME to an Android SDK")
-        }
-        val stamp = checkouts.resolve("fixture.sha256")
-        val wanted = hash(fixture)
-        if (!stamp.exists() || stamp.readText() != wanted) {
-            create()
-            stamp.writeText(wanted)
+        val sdk = todoSdk(System.getenv(), System.getProperty("user.home"))
+        remade(fixture, checkouts.resolve("fixture.sha256"), main.resolve(".git")) {
+            deleteTree(checkouts)
+            todoRepository(fixture, main, sdk) { git(main, it) }
+            git(main, listOf("worktree", "add", "--quiet", "-b", "regression", worktree.toString()))
         }
         listOf(main, worktree).forEach { it.resolve("local.properties").writeText("sdk.dir=$sdk\n") }
-        val built = run(listOf("./gradlew", "--console=plain", "-q") + BUILT, worktree)
+        val built = run(GRADLE + BUILT, worktree)
         if (built.status != 0) {
             throw refusal("the to-do app did not build:\n" + (built.output + built.errors).takeLast(BUILD_OUTPUT_KEPT))
         }
-        succeed(listOf(installation.launcher.toString(), "sync", worktree.toString()))
+        val sync = listOf(installation.launcher.toString(), "sync", worktree.toString())
+        run(sync).orFail(sync)
         return worktree.toRealPath()
     }
 
-    private fun create() {
-        deleteTree(checkouts)
-        copyTree(fixture, main, UNCOPIED)
-        git(main, "init", "--quiet", "--initial-branch", "main")
-        git(main, "add", "--all")
-        git(main, "commit", "--quiet", "--message", "The to-do app")
-        git(main, "update-ref", "refs/remotes/origin/main", "HEAD")
-        git(main, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-        git(main, "worktree", "add", "--quiet", "-b", "regression", worktree.toString())
-    }
-
-    /** The main checkout of the repository [worktree] belongs to. */
-    fun mainCheckout(worktree: Path): Path =
-        Path.of(succeed(listOf("git", "-C", worktree.toString(), "rev-parse", "--path-format=absolute", "--git-common-dir")).trim()).parent
-
     /** Ends the program unless [worktree] has no changes and no scratch file, so that the scratch file is all its branch changes. */
     fun refuseChanged(worktree: Path) {
-        val changed = succeed(listOf("git", "-C", worktree.toString(), "status", "--porcelain")).trim()
+        val status = listOf("git", "-C", worktree.toString(), "status", "--porcelain")
+        val changed = run(status).orFail(status).trim()
         if (changed.isNotEmpty()) {
             throw refusal("$worktree has changes of its own. Use a worktree with none:\n" + changed.take(CHANGES_SHOWN))
         }
@@ -80,27 +58,46 @@ internal class Todo(
     }
 }
 
-/** The SHA-256 of every file under [directory], by its path from there and its content, in hexadecimal. */
-internal fun hash(directory: Path): String {
-    val digest = MessageDigest.getInstance("SHA-256")
-    val directories =
-        Files.walk(directory).use { paths -> paths.filter { it.isDirectory(LinkOption.NOFOLLOW_LINKS) }.toList() }
-    for (parent in directories.sortedBy { it.toString() }) {
-        for (file in parent.listDirectoryEntries().filterNot { it.isDirectory() }.sortedBy { it.name }) {
-            digest.update(directory.relativize(file).toString().toByteArray())
-            digest.update(file.readBytes())
-        }
+/** What a command works with: the [worker], the to-do app's repository and its prepared [worktree], and where it says what held. */
+internal class Prepared(
+    val installation: Installation,
+    val worker: Worker,
+    val todo: Todo,
+    val worktree: Path,
+    val checks: Checks,
+)
+
+/**
+ * Prepares the to-do app's worktree and does [work] in it, then deletes the [scratch] files, which are named from the worktree,
+ * whether or not the work ended well. The worker is started first, and when [telling] the program ends unless it tells agents
+ * what it finds. Ends the program, deleting nothing, when the worktree has changes or a scratch file of its own. Returns the
+ * exit status for what held.
+ */
+internal fun withTodo(telling: Boolean, scratch: List<String>, work: (Prepared) -> Unit): Int {
+    val installation = Installation.current()
+    val worker = Worker(installation)
+    val todo = Todo(installation)
+    val worktree = todo.prepare()
+    if (telling) {
+        worker.requireTelling()
+    } else {
+        worker.start()
     }
-    return HexFormat.of().formatHex(digest.digest())
+    todo.refuseChanged(worktree)
+    val checks = Checks(::println)
+    try {
+        work(Prepared(installation, worker, todo, worktree, checks))
+    } finally {
+        scratch.forEach { worktree.resolve(it).deleteIfExists() }
+    }
+    return checks.finish()
 }
 
-private fun git(directory: Path, vararg words: String): String =
-    succeed(listOf("git", "-C", directory.toString(), "-c", "user.name=entangler", "-c", "user.email=entangler@example.com", *words))
-
-private fun refusal(message: String): PrintMessage =
-    PrintMessage(message, statusCode = 1, printError = true)
+private fun git(directory: Path, words: List<String>) {
+    val command = listOf("git", "-C", directory.toString(), "-c", "user.name=entangler", "-c", "user.email=entangler@example.com") + words
+    run(command).orFail(command)
+}
 
 private val BUILT = listOf(":app:compileDebugKotlin", ":app:lintDebug")
-private val UNCOPIED = setOf("build", ".gradle", ".kotlin", "local.properties")
 private const val BUILD_OUTPUT_KEPT = 2000
 private const val CHANGES_SHOWN = 400

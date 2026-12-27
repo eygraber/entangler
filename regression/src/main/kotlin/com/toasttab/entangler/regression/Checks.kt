@@ -2,7 +2,7 @@ package com.toasttab.entangler.regression
 
 /** Counts what held and what did not, and says so line by line through [print]. */
 internal class Checks(
-    private val print: (String) -> Unit
+    val print: (String) -> Unit
 ) {
     private var failed = 0
 

@@ -1,13 +1,11 @@
 package com.toasttab.entangler.regression
 
 import com.toasttab.entangler.client.child
+import com.toasttab.entangler.client.hookEvent
 import com.toasttab.entangler.client.text
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
 import java.nio.file.Path
 
 /** What a hook's reply does to the agent. */
@@ -45,16 +43,7 @@ internal class HookSession(
 
     /** Sends the hook event [name], for the shell [command] when one is given, and returns the worker's reply. */
     fun hook(name: String, command: String? = null): Reply {
-        val event =
-            buildJsonObject {
-                put("session_id", session)
-                put("cwd", directory.toString())
-                put("hook_event_name", name)
-                if (command != null) {
-                    put("tool_name", "Bash")
-                    putJsonObject("tool_input") { put("command", command) }
-                }
-            }
+        val event = hookEvent(session, directory.toString(), name, command)
         val reply = replyOf(Json.parseToJsonElement(ask("HOOK claude\n$event").ifEmpty { "{}" }).jsonObject)
         interventions += reply.intervened
         return reply

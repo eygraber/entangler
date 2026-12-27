@@ -4,6 +4,9 @@ import com.github.ajalt.clikt.testing.test
 import com.google.common.truth.Truth.assertThat
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicInteger
 
 private fun FakeWorker.consistency(vararg more: String) =
@@ -12,6 +15,12 @@ private fun FakeWorker.consistency(vararg more: String) =
     ).test(listOf(files("A.kt", "b/B.kt").toString(), "--files", home.resolve("files.txt").toString(), "--seconds", "0.2") + more)
 
 class ConsistencyTest {
+    @TempDir
+    lateinit var temporary: Path
+
+    private fun fake(): FakeWorker =
+        FakeWorker(Files.createTempDirectory(temporary.toRealPath(), "bench"))
+
     @Test
     fun `the reference counts files, findings and analyses that are not OK`() {
         val reference =
@@ -26,7 +35,7 @@ class ConsistencyTest {
 
     @Test
     fun `analyses that agree with those alone end with 0`() {
-        val fake = FakeWorker()
+        val fake = fake()
 
         val result = fake.consistency("--threads", "2")
 
@@ -43,7 +52,7 @@ class ConsistencyTest {
 
     @Test
     fun `an analysis that differs under load is shown and ends with 1`() {
-        val fake = FakeWorker()
+        val fake = fake()
         val calls = AtomicInteger()
         fake.answer = { _, _ -> reply(analysis("detekt", found = if (calls.incrementAndGet() > 4) """[{"rule": "Late"}]""" else "[]")) }
 
@@ -59,7 +68,7 @@ class ConsistencyTest {
 
     @Test
     fun `a file whose two checks alone differ is left out and ends with 1`() {
-        val fake = FakeWorker()
+        val fake = fake()
         val calls = AtomicInteger()
         fake.answer = { path, _ -> reply(analysis("detekt", found = if (path.endsWith("A.kt")) "[${calls.incrementAndGet()}]" else "[]")) }
 
@@ -73,7 +82,7 @@ class ConsistencyTest {
 
     @Test
     fun `an analysis that is not OK is listed with its note`() {
-        val fake = FakeWorker()
+        val fake = fake()
         fake.answer = { _, _ -> reply(analysis("lint", "SKIPPED", note = "no lint model"), analysis("detekt")) }
 
         val result = fake.consistency()

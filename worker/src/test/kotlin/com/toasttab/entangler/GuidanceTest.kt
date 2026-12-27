@@ -60,6 +60,11 @@ private const val SPACED = "app/src/Two Words.kt"
 private val TWENTY = "class A {\n" + "    val a = name!!\n".repeat(20) + "}\n"
 private val CLAUDE = ClaudeCode()
 private val CODEX = Codex()
+private val SYNC_LIMIT = Duration.ofMinutes(2)
+private const val MISTYPED = "class A {\n    fun use() {\n        mistyped()\n    }\n}\n"
+private const val TYPED_PROJECT =
+    """{"path": ":app", "dir": "app", "script": "app/build.gradle", "lint": {"agp": "9.5.1", "models": []}, "tasks": {"detektMain": ["detekt-tr"]}}"""
+private const val TYPED_GRADLE = ""","tool_name":"Bash","tool_input":{"command":"./gradlew detektMain"}"""
 private const val LINTED = """"lint": {"agp": "9.5.1", "models": []}, "tasks": {"lint": ["lint"], """
 
 /** The lines of the findings [said] lists, in its order. */
@@ -90,7 +95,7 @@ private class Marked(
             Plan.Skip("classpath", "nothing is built yet")
         } else {
             val strict = strict
-            Plan.Run("marked $strict", null, null) {
+            Plan.Run("marked $strict", null) {
                 Verdict(
                     if ("broken" in target.content) Outcome.DEGRADED else Outcome.OK,
                     target.content.lines().mapIndexedNotNull { index, line ->
@@ -125,7 +130,7 @@ private class Typed(
             Plan.NotApplicable
         } else {
             val lenient = beside?.let { runCatching { it.readText() }.getOrNull() }.orEmpty().contains("lenient")
-            Plan.Run("typed $lenient", null, null) {
+            Plan.Run("typed $lenient", null) {
                 val errors =
                     target.content.lines().mapIndexedNotNull { index, line ->
                         if ("mistyped()" in line) Finding("kotlin", "NO_VALUE_FOR_PARAMETER", "No value passed", index + 1, 1) else null
@@ -153,7 +158,7 @@ class GuidanceTest {
     private val home = synced.home
     private val go = synced.base.resolve("go")
     private val wirings = synced.wirings()
-    private val settings = Settings(home, mapOf("ENTANGLER_EDIT_WAIT_MS" to "0", "ENTANGLER_STOP_WAIT_MS" to "10000"))
+    private val settings = Settings(home, mapOf("ENTANGLER_EDIT_WAIT_MS" to "0", "ENTANGLER_STOP_WAIT_MS" to "120000"))
     private val stats = Stats(Journal(home.logs, "stats"), InstantSource.system()) { _, _ -> }
     private val marked = Marked(wirings)
     private val typed = Typed(wirings)
@@ -164,6 +169,7 @@ class GuidanceTest {
             warmUpRuns = 0,
             stats = stats,
             history = SessionHistory(Duration.ofMinutes(1), InstantSource.system()),
+            now = ::monotonic,
             onError = { _, _ -> },
         )
     private val events = Journal(home.logs, "events")
@@ -172,11 +178,12 @@ class GuidanceTest {
             Worktrees(),
             wirings,
             scheduler,
-            Sessions(Duration.ofHours(1)),
+            Sessions(Duration.ofHours(1), ::monotonic),
             events,
             settings,
             stats,
             home.launcher,
+            Duration.ofHours(1),
         )
 
     init {
@@ -205,10 +212,11 @@ class GuidanceTest {
         return harness.reply(event, guidance.handle(event))
     }
 
-    /** Lets the sync that is waiting finish, and waits for the checkout to be known as synced. */
+    /** Lets the sync that is waiting finish, and waits for it to. */
     private fun letSync() {
         go.writeText("")
-        await { wirings.of(synced.worktree).models.isNotEmpty() }
+        wirings.settle(synced.worktree, SOURCE, SYNC_LIMIT)
+        assertThat(wirings.of(synced.worktree).models).isNotEmpty()
     }
 
     private fun sync() {
@@ -218,8 +226,18 @@ class GuidanceTest {
 
     /** Waits for every analysis that was started to finish. */
     private fun settle() {
-        await { scheduler.underWay() == 0 }
+        scheduler.settle()
     }
+
+    /** Waits for the look a shell command of the session set off, and for the analyses of what it found. */
+    private fun looked() {
+        guidance.settle("s")
+        settle()
+    }
+
+    /** What the session's turn is refused the end with. */
+    private fun held(session: String = "s", harness: Harness = CLAUDE): String =
+        parseObject(hook("Stop", harness = harness, session = session))!!.str("reason")!!
 
     private fun said(reply: String): String =
         parseObject(reply)!!.obj("hookSpecificOutput")!!.str("additionalContext")!!
@@ -264,7 +282,7 @@ class GuidanceTest {
         marked.able = true
         synced.main.resolve(SOURCE).writeText(LONGER)
         hook("PostToolUse", EDIT)
-        val reason = parseObject(hook("Stop"))!!.str("reason")
+        val reason = held()
 
         assertThat(reason).contains("3:1 detekt Marked")
         assertThat(reason).contains("4:1 detekt Marked")
@@ -275,10 +293,41 @@ class GuidanceTest {
     fun `compiler errors that type resolution vouches for are told for a file whose earlier content compiled`() {
         sync()
         typed.on = true
-        synced.main.resolve(SOURCE).writeText("class A {\n    fun use() {\n        mistyped()\n    }\n}\n")
+        synced.main.resolve(SOURCE).writeText(MISTYPED)
         hook("PostToolUse", EDIT)
 
-        assertThat(parseObject(hook("Stop"))!!.str("reason")).contains("3:1 kotlin NO_VALUE_FOR_PARAMETER: No value passed")
+        assertThat(held()).contains("3:1 kotlin NO_VALUE_FOR_PARAMETER: No value passed")
+    }
+
+    @Test
+    fun `a compiler error that was fixed counts as fixed, and is told again when it comes back`() {
+        sync()
+        typed.on = true
+        synced.main.resolve(SOURCE).writeText(MISTYPED)
+        hook("PostToolUse", EDIT)
+        assertThat(held()).contains("3:1 kotlin NO_VALUE_FOR_PARAMETER")
+        synced.main.resolve(SOURCE).writeText(BEFORE)
+        hook("PostToolUse", EDIT)
+        assertThat(hook("Stop")).isEqualTo(NOTHING)
+
+        synced.main.resolve(SOURCE).writeText(MISTYPED)
+
+        assertThat(said(hook("PostToolUse", EDIT))).contains("3:1 kotlin NO_VALUE_FOR_PARAMETER")
+        assertThat(Report.render(events.file)).contains("turn ends 2, blocked 1, findings fixed before the turn ended 1, still present 1")
+    }
+
+    @Test
+    fun `a gradle task that resolves types is answered with the compiler errors that would fail it`() {
+        synced.report(synced.main, ROOT_PROJECT, TYPED_PROJECT, emptyMap())
+        sync()
+        typed.on = true
+        branchFromHere()
+        synced.main.resolve(SOURCE).writeText(MISTYPED)
+
+        val advised = said(hook("PreToolUse", TYPED_GRADLE))
+
+        assertThat(advised).contains("the analyzers behind detektMain report these problems")
+        assertThat(advised).contains("$SOURCE\n  3:1 kotlin NO_VALUE_FOR_PARAMETER")
     }
 
     @Test
@@ -315,7 +364,7 @@ class GuidanceTest {
 
         hook("PostToolUse", SHELL)
         hook("Stop")
-        val reason = parseObject(hook("Stop"))!!.str("reason")
+        val reason = held()
 
         assertThat(reason).contains("and 30 more\n")
     }
@@ -330,7 +379,7 @@ class GuidanceTest {
 
         hook("PostToolUse", SHELL)
         hook("Stop")
-        val reason = parseObject(hook("Stop"))!!.str("reason")
+        val reason = held()
 
         assertThat(reason).contains("and 30 more\n")
     }
@@ -346,9 +395,9 @@ class GuidanceTest {
         synced.main.resolve(SOURCE).writeText(LONGER)
 
         hook("PostToolUse", SHELL)
-        val reason = parseObject(hook("Stop"))!!.str("reason")!!
+        val reason = held()
 
-        assertThat(reason.lines().filter { "detekt Marked" in it }.map { it.trim().substringBefore(' ') }).containsExactly("3:1", "4:1")
+        assertThat(lines(reason)).containsExactly(3, 4)
     }
 
     @Test
@@ -371,7 +420,7 @@ class GuidanceTest {
         hook("PreToolUse", EDIT)
         synced.main.resolve(SOURCE).writeText(AFTER)
         hook("PostToolUse", EDIT)
-        val reason = parseObject(hook("Stop"))!!.str("reason")
+        val reason = held()
 
         assertThat(reason).contains("3:1 detekt Marked")
         assertThat(reason).doesNotContain("2:1 detekt Marked")
@@ -395,7 +444,7 @@ class GuidanceTest {
         synced.main.resolve(OTHER).writeText(MARKED)
 
         hook("PostToolUse", SHELL)
-        val reason = parseObject(hook("Stop"))!!.str("reason")
+        val reason = held()
         settle()
 
         assertThat(reason).contains("$OTHER\n  2:1 detekt Marked")
@@ -408,7 +457,7 @@ class GuidanceTest {
         hook("SessionStart")
         synced.main.resolve(SOURCE).writeText(AFTER)
         hook("PostToolUse", SHELL)
-        settle()
+        looked()
         synced.main.resolve(SOURCE).writeText(BEFORE)
 
         hook("PostToolUse", SHELL)
@@ -422,9 +471,8 @@ class GuidanceTest {
         hook("SessionStart")
         synced.main.resolve(SOURCE).writeText(AFTER)
         hook("PostToolUse", SHELL)
-        hook("PostToolUse", SEARCH)
+        looked()
         synced.main.resolve(SOURCE).writeText(BEFORE)
-        settle()
 
         assertThat(hook("PostToolUse", SEARCH)).isEqualTo(NOTHING)
     }
@@ -436,7 +484,7 @@ class GuidanceTest {
         synced.main.resolve(SOURCE).writeText(AFTER)
 
         hook("PostToolUse", SHELL)
-        val reason = parseObject(hook("Stop"))!!.str("reason")
+        val reason = held()
 
         assertThat(reason).contains("3:1 detekt Marked")
         assertThat(reason).doesNotContain("2:1 detekt Marked")
@@ -452,7 +500,7 @@ class GuidanceTest {
         hook("PostToolUse", SHELL)
 
         assertThat(hook("Stop")).doesNotContain("detekt Marked")
-        assertThat(parseObject(hook("Stop", session = "other"))!!.str("reason")).contains("3:1 detekt Marked")
+        assertThat(held("other")).contains("3:1 detekt Marked")
     }
 
     @Test
@@ -464,7 +512,7 @@ class GuidanceTest {
         synced.main.resolve(SOURCE).writeText(AFTER)
 
         hook("PostToolUse", EDIT)
-        await { wirings.failure(synced.worktree, SOURCE) != null }
+        wirings.settle(synced.worktree, SOURCE, SYNC_LIMIT)
         val told = hook("PostToolUse", SEARCH)
 
         assertThat(told).contains("Gradle cannot configure this build as the checkout is now")
@@ -478,10 +526,12 @@ class GuidanceTest {
         hook("SessionStart")
         synced.main.resolve(SOURCE).writeText(AFTER)
         hook("PostToolUse", SHELL)
+        looked()
 
         hook("PostToolUse", EDIT, session = "other")
 
-        assertThat(hook("Stop")).doesNotContain("detekt Marked")
+        assertThat(hook("Stop")).isEqualTo(NOTHING)
+        assertThat(held("other")).contains("3:1 detekt Marked")
     }
 
     @Test
@@ -511,7 +561,7 @@ class GuidanceTest {
         synced.main.resolve(OTHER).writeText("$CALLER\n")
         hook("PostToolUse", CALLER_EDIT)
 
-        assertThat(parseObject(hook("Stop"))!!.str("reason")).contains("$OTHER\n  3:1 detekt-tr Ignored")
+        assertThat(held()).contains("$OTHER\n  3:1 detekt-tr Ignored")
     }
 
     @Test
@@ -555,7 +605,7 @@ class GuidanceTest {
         settle()
         hook("UserPromptSubmit")
 
-        val reason = parseObject(hook("Stop"))!!.str("reason")!!
+        val reason = held()
 
         assertThat(lines(reason)).containsExactlyElementsIn((17..21) + (2..11)).inOrder()
         assertThat(reason).contains("and 5 more\n")
@@ -591,18 +641,15 @@ class GuidanceTest {
         hook("SessionStart")
         synced.main.resolve(OTHER).writeText(MARKED)
         hook("PostToolUse", SHELL)
-        var told = false
-        await {
-            told = told || OTHER in hook("PreToolUse", SHELL)
-            told
-        }
+        looked()
+        assertThat(hook("PreToolUse", SHELL)).contains(OTHER)
         synced.main.resolve(LATER).writeText(MARKED)
         synced.main.resolve(SOURCE).writeText(AFTER)
         hook("PostToolUse", EDIT)
 
-        val afterAnEdit = parseObject(hook("Stop"))!!.str("reason")
+        val afterAnEdit = held()
         hook("PostToolUse", SEARCH)
-        val afterASearch = parseObject(hook("Stop"))!!.str("reason")
+        val afterASearch = held()
 
         assertThat(afterAnEdit).contains(OTHER)
         assertThat(afterAnEdit).contains("3:1 detekt Marked")
@@ -616,14 +663,11 @@ class GuidanceTest {
         hook("SessionStart", harness = CODEX)
         synced.main.resolve(OTHER).writeText(MARKED)
         hook("PostToolUse", SHELL, CODEX)
-        var told = false
-        await {
-            told = told || OTHER in hook("PreToolUse", SHELL, CODEX)
-            told
-        }
+        looked()
+        assertThat(hook("PreToolUse", SHELL, CODEX)).contains(OTHER)
         synced.main.resolve(LATER).writeText(MARKED)
 
-        assertThat(parseObject(hook("Stop", harness = CODEX))!!.str("reason")).contains(LATER)
+        assertThat(held(harness = CODEX)).contains(LATER)
     }
 
     @Test
@@ -637,7 +681,7 @@ class GuidanceTest {
         assertThat(hook("Stop")).isEqualTo(NOTHING)
         Files.delete(merging)
 
-        assertThat(parseObject(hook("Stop"))!!.str("reason")).contains(OTHER)
+        assertThat(held()).contains(OTHER)
     }
 
     @Test
@@ -758,7 +802,7 @@ class GuidanceTest {
         assertThat(advised).containsMatch("That took \\d+ s the last time and has run for \\d+ s\\.")
         assertThat(advised).contains("find in the source files this branch changes: ${home.launcher} check ${synced.main}\n")
         letSync()
-        await { wirings.syncing(synced.worktree, "app/src/C.kt") == null }
+        assertThat(wirings.syncing(synced.worktree, "app/src/C.kt")).isNull()
         assertThat(hook("PreToolUse", GRADLE)).contains("found no problems")
     }
 
@@ -800,10 +844,9 @@ class GuidanceTest {
 
     @Test
     fun `a session that starts in a synced checkout is told which tasks the analyzers repeat, once`() {
-        go.writeText("")
-        wirings.sync(synced.worktree)
+        sync()
 
-        val started = parseObject(hook("SessionStart"))!!.obj("hookSpecificOutput")!!.str("additionalContext")
+        val started = said(hook("SessionStart"))
 
         assertThat(started).contains("The analyzers behind the Gradle tasks detekt check each source file you change")
         assertThat(started).doesNotContain("lint")
@@ -828,7 +871,7 @@ class GuidanceTest {
         assertThat(hook("UserPromptSubmit")).isEqualTo(NOTHING)
         hook("PostToolUse", EDIT)
         letSync()
-        val prompted = parseObject(hook("UserPromptSubmit"))!!.obj("hookSpecificOutput")!!.str("additionalContext")
+        val prompted = said(hook("UserPromptSubmit"))
 
         assertThat(prompted).contains("The analyzers behind the Gradle tasks detekt check each source file you change")
     }
@@ -865,20 +908,18 @@ class GuidanceTest {
 
     @Test
     fun `the command that formats a file names it as one word when its path holds a space`() {
-        go.writeText("")
-        wirings.sync(synced.worktree)
+        sync()
         synced.main.resolve(SPACED).writeText("class TwoWords \n")
 
         hook("PostToolUse", SPACED_EDIT)
-        val reason = parseObject(hook("Stop"))!!.str("reason")
+        val reason = held()
 
         assertThat(reason).contains("To format: ${home.launcher} format '${synced.main.resolve(SPACED)}'\n")
     }
 
     @Test
     fun `nothing is said or recorded while the mode is off`() {
-        go.writeText("")
-        wirings.sync(synced.worktree)
+        sync()
         synced.main.resolve(SOURCE).writeText(AFTER)
         settings.mode("off")
 

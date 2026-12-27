@@ -34,24 +34,28 @@ internal class Fresh<K : Any, V>(
  * answer from before it. The first request for a key does the reading itself.
  *
  * @param unused how long an answer is kept once nothing asks for its key
+ * @param now the clock both are measured by, a reading like [monotonic]'s
  * @param read the value for a key, given the value last read for it, or null the first time
  */
 internal class Refreshed<K : Any, V : Any>(
     interval: Duration,
     unused: Duration,
     refresher: Executor,
+    now: () -> Duration,
     read: (K, V?) -> V
 ) {
     private val answers =
-        Caffeine.newBuilder().refreshAfterWrite(interval.coerceAtLeast(Duration.ofNanos(1))).expireAfterAccess(unused).executor(refresher).build(
-            object : CacheLoader<K, V> {
-                override fun load(key: K): V =
-                    read(key, null)
+        Caffeine.newBuilder().refreshAfterWrite(interval.coerceAtLeast(Duration.ofNanos(1))).expireAfterAccess(unused).executor(refresher)
+            .ticker { now().toNanos() }
+            .build(
+                object : CacheLoader<K, V> {
+                    override fun load(key: K): V =
+                        read(key, null)
 
-                override fun reload(key: K, oldValue: V): V =
-                    read(key, oldValue)
-            }
-        )
+                    override fun reload(key: K, oldValue: V): V =
+                        read(key, oldValue)
+                }
+            )
 
     fun get(key: K): V =
         answers.get(key)

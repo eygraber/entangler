@@ -1,0 +1,82 @@
+package com.toasttab.entangler.client
+
+import com.google.common.truth.Truth.assertThat
+import org.junit.jupiter.api.Test
+
+private val CLAUDE = Headless("claude", null, null, tools = "Bash", budget = "1.00")
+private val CODEX = Headless("codex", null, null, tools = "Bash", budget = "1.00")
+private const val ROOTS = "[\"/home/dev/.gradle\", \"/home/dev/.android\", \"/home/dev/.kotlin\"]"
+
+class AgentsTest {
+    @Test
+    fun `Claude Code is run headless on haiku with its tools and budget, printing its events`() {
+        assertThat(CLAUDE.words("Do it."))
+            .containsExactly(
+                "claude", "-p", "Do it.", "--strict-mcp-config", "--model", "haiku", "--allowedTools", "Bash", "--output-format", "stream-json",
+                "--verbose", "--no-session-persistence", "--max-budget-usd", "1.00",
+            ).inOrder()
+    }
+
+    @Test
+    fun `Claude Code is run with the executable and on the model that are named, the model first when asked`() {
+        val named = CLAUDE.copy(command = "claude-alt", model = "sonnet", tools = "Bash,Read", budget = "15", modelFirst = true)
+
+        assertThat(named.words("Do it."))
+            .containsExactly(
+                "claude-alt", "-p", "Do it.", "--model", "sonnet", "--strict-mcp-config", "--allowedTools", "Bash,Read", "--output-format",
+                "stream-json", "--verbose", "--no-session-persistence", "--max-budget-usd", "15",
+            ).inOrder()
+    }
+
+    @Test
+    fun `Claude Code is given nothing of a sandbox, a directory or what is writable`() {
+        val elsewhere = CLAUDE.copy(sandbox = "danger-full-access", directory = "/work/repo", writable = "/home/dev")
+
+        assertThat(elsewhere.words("Do it.")).isEqualTo(CLAUDE.words("Do it."))
+    }
+
+    @Test
+    fun `Codex is run headless on its own choice of model, writing only in its workspace, with the prompt last`() {
+        assertThat(CODEX.words("Do it.")).containsExactly("codex", "exec", "--json", "--ephemeral", "-s", "workspace-write", "Do it.").inOrder()
+    }
+
+    @Test
+    fun `Codex is run with the executable and on the model that are named`() {
+        assertThat(CODEX.copy(command = "codex-alt", model = "gpt-5").words("Do it."))
+            .containsExactly("codex-alt", "exec", "--json", "--ephemeral", "-s", "workspace-write", "-m", "gpt-5", "Do it.")
+            .inOrder()
+    }
+
+    @Test
+    fun `Codex in a directory need not be in a repository, and is given the network and the build caches that are writable`() {
+        val session = CODEX.copy(model = "m-1", directory = "/work/repo", writable = "/home/dev")
+
+        assertThat(session.words("Do it."))
+            .containsExactly(
+                "codex", "exec", "--json", "--ephemeral", "--skip-git-repo-check", "-s", "workspace-write", "-m", "m-1", "-c",
+                "sandbox_workspace_write.network_access=true", "-c", "sandbox_workspace_write.writable_roots=$ROOTS", "-C", "/work/repo",
+                "Do it.",
+            ).inOrder()
+    }
+
+    @Test
+    fun `Codex with the whole machine is given its sandbox and nothing more`() {
+        val session = CODEX.copy(model = "m-1", sandbox = "danger-full-access", directory = "/work/repo")
+
+        assertThat(session.words("Do it."))
+            .containsExactly(
+                "codex", "exec", "--json", "--ephemeral", "--skip-git-repo-check", "-s", "danger-full-access", "-m", "m-1", "-C", "/work/repo",
+                "Do it.",
+            ).inOrder()
+    }
+
+    @Test
+    fun `a hook event names its session, its directory and itself, and the shell command when it is for one`() {
+        assertThat(hookEvent("session-1", "/repositories/todo", "SessionStart").toString())
+            .isEqualTo("""{"session_id":"session-1","cwd":"/repositories/todo","hook_event_name":"SessionStart"}""")
+        assertThat(hookEvent("s", "/w", "PreToolUse", "git status").toString())
+            .isEqualTo(
+                """{"session_id":"s","cwd":"/w","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git status"}}"""
+            )
+    }
+}

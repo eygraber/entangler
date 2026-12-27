@@ -4,6 +4,9 @@ import com.github.benmanes.caffeine.cache.Caffeine
 import com.toasttab.entangler.Fresh
 import com.toasttab.entangler.Refreshed
 import com.toasttab.entangler.UNUSED
+import com.toasttab.entangler.children
+import com.toasttab.entangler.descendants
+import com.toasttab.entangler.monotonic
 import com.toasttab.entangler.parseXml
 import com.toasttab.entangler.sha256
 import org.w3c.dom.Element
@@ -154,7 +157,7 @@ internal class ModuleModels(
         val worktree: Worktree,
         val module: String,
         val directory: String,
-        val variants: List<String>
+        val variant: String?
     )
 
     private class Resolved(
@@ -162,7 +165,7 @@ internal class ModuleModels(
         val classpath: ModuleClasspath?
     )
 
-    private val resolved = Refreshed<Sources, Resolved>(fresh, UNUSED, refresher, ::look)
+    private val resolved = Refreshed<Sources, Resolved>(fresh, UNUSED, refresher, ::monotonic, ::look)
     private val coverages = Caffeine.newBuilder().expireAfterAccess(UNUSED).build<Path, Coverage>()
     private val offers = Fresh<String, Offered>(fresh)
     private val declared = Caffeine.newBuilder().expireAfterWrite(layout).build<String, List<Path>>()
@@ -176,59 +179,62 @@ internal class ModuleModels(
      * @param sources a source set's directory relative to the module, such as `src/testFixtures`
      */
     fun find(worktree: Worktree, module: String, sources: String): ModuleClasspath? =
-        find(worktree, module, sources, emptyList())
+        find(worktree, module, sources, null)
 
-    private fun find(worktree: Worktree, module: String, sources: String, variants: List<String>): ModuleClasspath? =
-        Sources(worktree, module, sources, variants).let { key -> resolved.get(key).classpath ?: resolved.again(key).classpath }
+    private fun find(worktree: Worktree, module: String, sources: String, variant: String?): ModuleClasspath? =
+        Sources(worktree, module, sources, variant).let { key -> resolved.get(key).classpath ?: resolved.again(key).classpath }
 
     /**
      * The classpaths [sources] compile against for the variants the worktree's commands have asked lint for, one for each. A
      * variant whose model is not written stands on the model [find] uses. None when no command has asked for a variant.
      */
     fun asked(worktree: Worktree, module: String, sources: String): List<ModuleClasspath> =
-        preferred(worktree).mapNotNull { find(worktree, module, sources, listOf(it)) }.distinctBy { it.origin }
+        preferred(worktree).mapNotNull { find(worktree, module, sources, it) }.distinctBy { it.origin }
 
     /** The model that covers [sources] now and its classpath with what has been rebuilt since [known] was read. */
     private fun look(sources: Sources, known: Resolved?): Resolved {
-        val covering = locate(sources, sources.directory)
-        val beyond = if (covering == null) beyond(sources) else null
-        val place = covering ?: beyond?.let { locate(sources, MAIN) }
+        val project = wiring(sources.worktree).at(sources.module)
+        val covering = locate(sources, project, sources.directory)
+        val beyond = if (covering == null) beyond(sources, project) else null
+        val place = covering ?: beyond?.let { locate(sources, project, MAIN_SOURCES) }
         val model = place?.let { known?.model?.takeIf { last -> last.place.stamp == it.stamp } ?: parse(it, sources.module) }
-        return Resolved(model, model?.let { assemble(sources.worktree, sources.module, it, known?.classpath, beyond) })
+        return Resolved(model, model?.let { assemble(sources.worktree, project, sources.module, it, known?.classpath, beyond) })
     }
 
     /** What a sync found that [sources] compile against, when they are a source set no lint model is written for. */
-    private fun beyond(sources: Sources): Beyond? {
+    private fun beyond(sources: Sources, project: ProjectWiring?): Beyond? {
         val name = sources.directory.removePrefix("src/")
-        val libraries = wiring(sources.worktree).at(sources.module)?.lint?.libraries.orEmpty()
+        val libraries = project?.lint?.libraries.orEmpty()
         return libraries.entries.firstOrNull { (kind, _) ->
             kind !in MODELED && name.startsWith(kind)
         }?.let { Beyond(sources.directory, it.value) }
     }
 
     /**
-     * The model that covers [directory] of the module of [sources] in its worktree, else the one most recently written in another
-     * checkout. A model of the variant the sources are wanted for comes first, then one of the usual variant.
+     * The model that covers [directory] of the module of [sources], which is [project], in its worktree, else the one most
+     * recently written in another checkout. A model of the variant the sources are wanted for comes first, then one of the usual
+     * variant.
      */
-    private fun locate(sources: Sources, directory: String): Located? {
+    private fun locate(sources: Sources, project: ProjectWiring?, directory: String): Located? {
         val worktree = sources.worktree
-        val written = wiring(worktree).at(sources.module)?.lint?.models ?: return null
-        val asked = written.filter { location -> sources.variants.any { location.contains(it, ignoreCase = true) } }
+        val written = project?.lint?.models ?: return null
+        val asked = written.filter { location -> sources.variant?.let { location.contains(it, ignoreCase = true) } == true }
+        val others = written - asked.toSet()
 
         fun under(root: Path, locations: List<String>): List<Located> =
             locations.mapNotNull { location ->
                 val place = root.resolve(location)
                 coverage(place)?.let { covered -> covered.test(directory)?.let { Located(root, place, covered, it) } }
             }
-        val elsewhere = worktree.repo.checkouts().filter { it != worktree.root }
+        val elsewhere = worktree.buildRoots().drop(1)
         return under(worktree.root, asked).firstOrNull()
             ?: elsewhere.flatMap { under(it, asked) }.maxByOrNull { it.coverage.stamp }
-            ?: under(worktree.root, written - asked.toSet()).firstOrNull()
-            ?: elsewhere.flatMap { under(it, written - asked.toSet()) }.maxByOrNull { it.coverage.stamp }
+            ?: under(worktree.root, others).firstOrNull()
+            ?: elsewhere.flatMap { under(it, others) }.maxByOrNull { it.coverage.stamp }
     }
 
     private fun coverage(directory: Path): Coverage? {
-        val stamp = directory.resolve("module.xml").toFile().lastModified()
+        val stamp = directory.resolve(MODEL_MARKER).toFile().lastModified()
         if (stamp == 0L) {
             return null
         }
@@ -258,7 +264,7 @@ internal class ModuleModels(
     private fun parse(place: Located, module: String): Model {
         val directory = place.directory
         val variant = place.coverage.variant
-        val moduleElement = parseXml(directory.resolve("module.xml"))
+        val moduleElement = parseXml(directory.resolve(MODEL_MARKER))
         val compileNames = mutableSetOf<String>()
         parseXml(directory.resolve("$variant-artifact-dependencies.xml")).children("compile").forEach { compile ->
             compileNames += compile.getAttribute("roots").split(',').filter { it.isNotEmpty() }
@@ -317,12 +323,20 @@ internal class ModuleModels(
     }
 
     /** The classpath of [model] as the build outputs are now, or [last] when nothing on it was rebuilt. */
-    private fun assemble(worktree: Worktree, module: String, model: Model, last: ModuleClasspath?, beyond: Beyond?): ModuleClasspath {
+    private fun assemble(
+        worktree: Worktree,
+        project: ProjectWiring?,
+        module: String,
+        model: Model,
+        last: ModuleClasspath?,
+        beyond: Beyond?,
+    ): ModuleClasspath {
         val place = model.place
         val offered = model.libraries.map { library -> (library as? Dependency)?.let { offer(worktree, place.root, it.module) } }
-        val ownRoot = if (classOutputs(worktree, worktree.root, module).isNotEmpty()) worktree.root else place.root
+        val here = classOutputs(worktree, worktree.root, module)
+        val ownRoot = if (here.isNotEmpty()) worktree.root else place.root
         val outputs = place.coverage.outputs.map(ownRoot.resolve(module)::resolve)
-        val mainClasses = classOutputs(worktree, ownRoot, module)
+        val mainClasses = here.ifEmpty { classOutputs(worktree, ownRoot, module) }
         val testClasses = if (place.test && beyond == null) testOutputs(mainClasses, place.coverage.variant) else emptyList()
         val own = (mainClasses + outputs.filter { it.exists() } + testClasses).distinct()
         val builds =
@@ -333,7 +347,7 @@ internal class ModuleModels(
             )
         val compiled = if (testClasses.isEmpty()) builds.max() else builds.filter { it > 0 }.minOrNull() ?: 0
         val written = offered.fold(compiled) { sum, offer -> 31 * sum + (offer?.written ?: 0) }
-        val libraries = wiring(worktree).at(module)?.lint?.libraries.orEmpty()
+        val libraries = project?.lint?.libraries.orEmpty()
         val synced = beyond?.libraries.orEmpty() + libraries["main"].orEmpty() + if (place.test) libraries["test"].orEmpty() else emptyList()
         val (projects, files) = synced.partition { it.startsWith(PROJECT) }
         val (shipped, jars) = files.partition { it.startsWith(LINT_CHECKS) }
@@ -342,10 +356,7 @@ internal class ModuleModels(
         val added = projects.map { it.removePrefix(PROJECT).trim(':').replace(':', '/') }.filter { it !in known && it != module }.distinct()
         val newer = added.flatMap { offer(worktree, worktree.root, it).entries } + jars.map(Path::of).filter { it.exists() }
         val stamp = "${place.stamp}|$written|${newer.hashCode()}|${beyond?.directory}|${checks.hashCode()}"
-        val main =
-            wiring(worktree).at(module)?.lint?.models.orEmpty().firstNotNullOfOrNull { location ->
-                coverage(place.root.resolve(location))?.main?.takeIf { it.isNotEmpty() }
-            }
+        val main = mainCoverage(place.root, project)?.main
         val tests = if (place.test) place.coverage.test + place.coverage.fixtures else emptyList()
         val visible = (main.orEmpty() + place.coverage.main + tests + listOfNotNull(beyond?.directory)).distinct()
         if (last?.stamp == stamp) {
@@ -450,26 +461,22 @@ internal class ModuleModels(
         declared.getIfPresent(key)?.let { return it }
         val project = wiring(worktree).at(module)
         val main =
-            project?.lint?.models.orEmpty().firstNotNullOfOrNull { location ->
-                coverage(root.resolve(location))?.takeIf { it.main.isNotEmpty() }
-            }
+            mainCoverage(root, project)
                 ?: return (project?.classes?.ifEmpty { project.offers.firstOrNull().orEmpty() }).orEmpty().map(root::resolve)
         val base = root.resolve(module)
         return main.outputs.map { base.resolve(it) }.also { declared.put(key, it) }
     }
 
-    private fun Element.children(name: String): List<Element> =
-        generateSequence(firstChild) { it.nextSibling }.filterIsInstance<Element>().filter { it.tagName == name }.toList()
-
-    private fun Element.descendants(name: String): List<Element> {
-        val nodes = getElementsByTagName(name)
-        return (0 until nodes.length).map { nodes.item(it) as Element }
-    }
+    /** The first lint model of [project] under [root] that covers main sources. */
+    private fun mainCoverage(root: Path, project: ProjectWiring?): Coverage? =
+        project?.lint?.models.orEmpty().firstNotNullOfOrNull { location -> coverage(root.resolve(location))?.takeIf { it.main.isNotEmpty() } }
 }
 
 private const val PROJECT = "project:"
 private const val LINT_CHECKS = "lint:"
-private const val MAIN = "src/main"
+
+/** A project's main source set, relative to the project. */
+internal const val MAIN_SOURCES = "src/main"
 private const val UNIT_TEST = "UnitTest"
 private const val JVM_MAIN = "main"
 private const val JVM_TEST = "test"

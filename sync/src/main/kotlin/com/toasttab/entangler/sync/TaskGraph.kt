@@ -67,7 +67,7 @@ private fun ProjectReader.local(reference: String): String? {
  * @property checked the tasks `check` depends on, directly or through other tasks
  */
 internal class TaskGraph(
-    private val reader: ProjectReader
+    reader: ProjectReader
 ) {
     private val analysis = reader.analysis
     private val edges = linkedMapOf<String, Needs>()
@@ -88,11 +88,11 @@ internal class TaskGraph(
             } catch (_: Exception) {
             }
         }
-        checked = mutableSetOf<String>().also { check("check", it) }
+        checked = reachable("check")
         val only = analysis.mapValuesTo(linkedMapOf()) { (_, analyzer) -> listOf(analyzer) }
         val among = mutableListOf<String>()
         for (name in edges.keys) {
-            val reached = reach(name, mutableSetOf())
+            val reached = leaves(name).map(analysis::getValue).distinct()
             if (reached.isNotEmpty() && only(name, mutableSetOf())) {
                 only[name] = reached.sorted()
             } else if (reached.isNotEmpty()) {
@@ -103,26 +103,17 @@ internal class TaskGraph(
         umbrellas = among
     }
 
-    private fun reach(name: String, seen: MutableSet<String>): Set<String> {
-        analysis[name]?.let { return setOf(it) }
-        val edge = edges[name]
-        if (!seen.add(name) || edge == null) {
-            return emptySet()
+    /** The tasks [name] leads to, itself first and the rest in the order they are reached. */
+    private fun reachable(name: String, seen: MutableSet<String> = linkedSetOf()): Set<String> {
+        if (seen.add(name)) {
+            edges[name]?.names?.forEach { reachable(it, seen) }
         }
-        return edge.names.flatMapTo(linkedSetOf()) { reach(it, seen) }
+        return seen
     }
 
     /** The tasks that run an analyzer themselves which [name] leads to, itself among them when it is one. */
     fun leaves(name: String): Set<String> =
-        linkedSetOf<String>().also { leaves(name, mutableSetOf(), it) }
-
-    private fun leaves(name: String, seen: MutableSet<String>, found: MutableSet<String>) {
-        if (name in analysis) {
-            found += name
-        } else if (seen.add(name)) {
-            edges[name]?.names?.forEach { leaves(it, seen, found) }
-        }
-    }
+        reachable(name).filterTo(linkedSetOf()) { it in analysis }
 
     /** Whether [name] runs analyzers and nothing else. [following] holds the tasks that led here, which a cycle leads back to. */
     private fun only(name: String, following: MutableSet<String>): Boolean {
@@ -134,12 +125,6 @@ internal class TaskGraph(
             return false
         }
         return edge.names.all { only(it, following) }.also { following.remove(name) }
-    }
-
-    private fun check(name: String, seen: MutableSet<String>) {
-        if (seen.add(name)) {
-            edges[name]?.names?.forEach { check(it, seen) }
-        }
     }
 }
 

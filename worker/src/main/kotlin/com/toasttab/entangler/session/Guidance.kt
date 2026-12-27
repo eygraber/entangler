@@ -4,6 +4,7 @@ import com.toasttab.entangler.Journal
 import com.toasttab.entangler.Mode
 import com.toasttab.entangler.Settings
 import com.toasttab.entangler.Stats
+import com.toasttab.entangler.engine.COMPILER
 import com.toasttab.entangler.engine.Finding
 import com.toasttab.entangler.engine.Scheduler
 import com.toasttab.entangler.engine.Target
@@ -11,6 +12,7 @@ import com.toasttab.entangler.harness.Answer
 import com.toasttab.entangler.harness.Event
 import com.toasttab.entangler.harness.Moment
 import com.toasttab.entangler.monotonic
+import com.toasttab.entangler.workspace.LINT
 import com.toasttab.entangler.workspace.Survey
 import com.toasttab.entangler.workspace.Wirings
 import com.toasttab.entangler.workspace.Worktree
@@ -39,6 +41,7 @@ import kotlin.io.path.notExists
  * that differed from its checkout's commit before the session first had to do with that checkout is not the session's doing.
  *
  * @param launcher the command that checks and formats files, which the advice names
+ * @param heardWithin how long after an event arrives its reply is still read
  */
 internal class Guidance(
     private val worktrees: Worktrees,
@@ -49,6 +52,7 @@ internal class Guidance(
     private val settings: Settings,
     private val stats: Stats,
     launcher: Path,
+    private val heardWithin: Duration,
 ) {
     private val wording = Wording(launcher)
     private val gradle = GradleAdvice(worktrees, wirings, scheduler, settings, stats, wording)
@@ -67,7 +71,7 @@ internal class Guidance(
         val arrived = monotonic()
         session.turn.withLock {
             val started = monotonic()
-            val heard = started - arrived < HEARD_WITHIN
+            val heard = started - arrived < heardWithin
             val record = Record()
             val fresh = mutableListOf<Told>()
             var blocked: String? = null
@@ -125,8 +129,11 @@ internal class Guidance(
             log.append(record.entry(event, started, fresh, blocked != null))
             val byAnalyzer = fresh.groupingBy { it.finding.analyzer }.eachCount()
             byAnalyzer.forEach { (analyzer, count) -> stats.record("findings told|$analyzer", count.toLong()) }
+            if (blocked != null) {
+                return Answer(hold = blocked)
+            }
             val notes = listOfNotNull(advice, unconfigured(session), wording.introduced(fresh, record.later).takeIf { fresh.isNotEmpty() })
-            return Answer(advice = notes.joinToString("\n").takeIf { notes.isNotEmpty() }, hold = blocked)
+            return Answer(advice = notes.joinToString("\n").takeIf { notes.isNotEmpty() })
         }
     }
 
@@ -142,7 +149,7 @@ internal class Guidance(
      */
     private fun greet(session: Session, concerned: List<Checkout>): String? =
         concerned.firstOrNull()?.let { wirings.of(it.worktree).tasks }
-            ?.let { tasks -> wording.standing(tasks.common(), tasks.covered.values.any { "lint" in it }) }
+            ?.let { tasks -> wording.standing(tasks.common(), tasks.covered.values.any { LINT in it }) }
             ?.also { session.greeted = true }
 
     /**
@@ -224,12 +231,12 @@ internal class Guidance(
             adopt(session, checkout, look.join())
         }
         stats.record("tree state at stop µs", monotonic() - asked)
-        val edited = session.files.values.filter { it.edited && !sessions.editedByAnother(session, it.worktree.root.resolve(it.relPath)) }
+        val edited = mine(session)
         edited.forEach(::refresh)
         fresh += gather(session, monotonic() + settings.stopWait, record)
         val alone = alone(session)
         val byState = edited.associateWith { unresolved(it, alone) }
-        val unresolved = byState.flatMap { (state, findings) -> findings.map { told(state, it) } }
+        val unresolved = byState.flatMap { (state, findings) -> findings.values.flatten().map { told(state, it) } }
         record.unresolved = unresolved.size
         record.resolved = byState.entries.sumOf { (state, findings) -> resolved(state, findings) }
         return if (unresolved.isEmpty()) null else wording.remaining(fresh + (unresolved - fresh.toSet()))
@@ -238,30 +245,32 @@ internal class Guidance(
     /**
      * Folds every analysis that finishes by [deadline], a [monotonic] reading, and returns findings not yet told to the agent, as
      * many as a reply holds. The rest stay untold and go out with later replies. Nothing is told about a file that no longer
-     * holds what was analyzed: it is taken in as it is now. A compiler error waits while a look at a checkout is under way: a
-     * shell command may have changed the file it is about another file's use of.
+     * holds what was analyzed: it is taken in as it is now. Nor about one another session has edited itself since. A compiler
+     * error waits while a look at a checkout is under way: a shell command may have changed the file it is about another file's
+     * use of.
      */
     private fun gather(session: Session, deadline: Duration, record: Record): List<Told> {
         val fresh = mutableListOf<Told>()
         val alone = alone(session)
         val unsettled = session.checkouts.values.any { it.survey != null }
-        for (state in session.files.values.filter { it.edited }) {
+        for (state in mine(session)) {
             val current = state.current ?: continue
             val lines by lazy { current.content.lines() }
             for (analyzer in current.analyses.keys - current.folded) {
-                val reading = current.introduced(analyzer, state.baseline, deadline, alone)
-                if (reading == Reading.Pending) {
-                    record.pending++
-                    record.late += analyzer
-                    continue
+                when (val reading = current.introduced(analyzer, state.baseline, deadline, alone)) {
+                    Reading.Pending -> {
+                        record.pending++
+                        record.late += analyzer
+                        continue
+                    }
+
+                    is Reading.Findings ->
+                        current.untold += reading.list.zip(keys(analyzer, reading.list, lines)).filter { it.second !in state.delivered }
+
+                    is Reading.Unreliable -> record.withheld += reading.withheld
                 }
                 current.folded += analyzer
                 record.note(state.relPath, analyzer, current.analyses.getValue(analyzer).join())
-                when (reading) {
-                    is Reading.Findings -> current.untold += reading.list.zip(keys(reading.list, lines)).filter { it.second !in state.delivered }
-                    is Reading.Unreliable -> record.withheld += reading.withheld
-                    Reading.Pending -> Unit
-                }
             }
             val room = current.untold.filter { !unsettled || it.first.analyzer != COMPILER }.take(MAX_TOLD - fresh.size)
             if (room.isNotEmpty() && readSource(state.worktree.root.resolve(state.relPath)) != current.content) {
@@ -278,11 +287,31 @@ internal class Guidance(
         return fresh
     }
 
-    /** Everything finished analyses say the session introduced into the file as it is now. */
-    private fun unresolved(state: FileState, alone: Boolean): List<Finding> {
-        val current = state.current ?: return emptyList()
+    /** The files the session has changed, but for those another session has edited itself since, which are that session's. */
+    private fun mine(session: Session): List<FileState> =
+        session.files.values.filter { it.edited && !sessions.editedByAnother(session, it.worktree.root.resolve(it.relPath)) }
+
+    /**
+     * Waits for the looks under way at the checkouts of the session [id] and takes in what they found, so that a test need not
+     * guess when a look's own thread has done so.
+     */
+    fun settle(id: String) {
+        val session = sessions.get(id)
+        session.turn.withLock {
+            for (checkout in session.checkouts.values) {
+                checkout.survey?.let { look ->
+                    look.join()
+                    fold(session, checkout, look)
+                }
+            }
+        }
+    }
+
+    /** Everything finished analyses say the session introduced into the file as it is now, by the analyzer whose analysis says so. */
+    private fun unresolved(state: FileState, alone: Boolean): Map<String, List<Finding>> {
+        val current = state.current ?: return emptyMap()
         val now = monotonic()
-        return current.analyses.keys.flatMap { (current.introduced(it, state.baseline, now, alone) as? Reading.Findings)?.list.orEmpty() }
+        return current.analyses.keys.associateWith { (current.introduced(it, state.baseline, now, alone) as? Reading.Findings)?.list.orEmpty() }
     }
 
     /** Whether the session has changed at most one file, so that no finding in it can come from a change to another. */
@@ -293,11 +322,12 @@ internal class Guidance(
      * How many of the findings the agent was told about in a file are gone, [present] being the ones still there. Those are
      * forgotten, so one that comes back is told again. A finding of an analyzer that cannot say now is neither.
      */
-    private fun resolved(state: FileState, present: List<Finding>): Int {
+    private fun resolved(state: FileState, present: Map<String, List<Finding>>): Int {
         val current = state.current
         val now = monotonic()
         val saying = current?.analyses?.keys.orEmpty().filter { current?.reading(it, now) is Reading.Findings }
-        val there = keys(present, current?.content?.lines().orEmpty()).toSet()
+        val lines = current?.content?.lines().orEmpty()
+        val there = present.flatMapTo(mutableSetOf()) { (analyzer, findings) -> keys(analyzer, findings, lines) }
         val gone = state.delivered.filter { key -> key !in there && (current == null || saying.any { key.startsWith("$it|") }) }
         state.delivered -= gone.toSet()
         return gone.size
@@ -445,9 +475,3 @@ internal class Guidance(
     private fun told(state: FileState, finding: Finding): Told =
         Told(state.relPath, state.worktree.root.resolve(state.relPath), finding)
 }
-
-/** How long after an event arrives its reply is still read. The shortest hook timeout a harness is given is five seconds. */
-private val HEARD_WITHIN = Duration.ofSeconds(4)
-
-/** The analyzer name compiler errors are told under. */
-private const val COMPILER = "kotlin"

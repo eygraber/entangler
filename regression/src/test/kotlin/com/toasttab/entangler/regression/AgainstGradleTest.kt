@@ -2,6 +2,7 @@ package com.toasttab.entangler.regression
 
 import com.google.common.truth.Truth.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
@@ -69,14 +70,14 @@ private fun lintXml(files: Map<String, Set<Finding>>): String =
         }
     }
 
-private fun wrapper(script: String): Path {
-    val worktree = Files.createTempDirectory("gradle")
+private fun wrapper(worktree: Path, script: String): Path {
     worktree.resolve("gradlew").also { it.writeText("#!/bin/sh\n$script\n") }.toFile().setExecutable(true)
     return worktree
 }
 
-private class Module {
-    val worktree: Path = Files.createTempDirectory("against").toRealPath()
+private class Module(
+    val worktree: Path
+) {
     val scratch: Path = worktree.resolve(SCRATCH)
     val printed = mutableListOf<String>()
     val launched = mutableListOf<List<String>>()
@@ -133,9 +134,15 @@ private class Module {
 }
 
 class AgainstGradleTest {
+    @TempDir
+    lateinit var temporary: Path
+
+    private fun module(): Module =
+        Module(Files.createTempDirectory(temporary.toRealPath(), "against"))
+
     @Test
     fun `a worker that reports what Gradle's tasks do in every file holds`() {
-        val module = Module()
+        val module = module()
 
         module.comparison.analyzers()
 
@@ -144,7 +151,7 @@ class AgainstGradleTest {
 
     @Test
     fun `Gradle is asked once for the three tasks and the worker once for the main sources, the test scratch file and the build script`() {
-        val module = Module()
+        val module = module()
 
         module.comparison.analyzers()
 
@@ -155,7 +162,7 @@ class AgainstGradleTest {
 
     @Test
     fun `a report left from an earlier run does not stand for one a task did not write`() {
-        val module = Module()
+        val module = module()
         module.report("detekt-tr").also { it.parent.createDirectories() }.writeText(detektXml(module.worktree, FOUND.getValue("detekt-tr")))
         module.unwritten = setOf("detekt-tr")
 
@@ -181,7 +188,7 @@ class AgainstGradleTest {
 
     @Test
     fun `a finding only the worker reports fails its analyzer, with both sides of each file that differs`() {
-        val module = Module()
+        val module = module()
         module.workerFound = FOUND.with("detekt", NEIGHBOR, MAGIC).with("detekt", SCRATCH, UNDOCUMENTED, MAGIC)
 
         module.comparison.analyzers()
@@ -196,7 +203,7 @@ class AgainstGradleTest {
 
     @Test
     fun `a finding only Gradle reports, or one at another place, fails its analyzer`() {
-        val module = Module()
+        val module = module()
         module.gradleFound = FOUND.with("detekt-tr", NEIGHBOR, MAGIC).with("lint", SCRATCH, NEW_API.copy(column = 39))
 
         module.comparison.analyzers()
@@ -212,7 +219,7 @@ class AgainstGradleTest {
 
     @Test
     fun `an analyzer of the worker that did not end well fails though its findings are Gradle's`() {
-        val module = Module()
+        val module = module()
         module.outcomes = mapOf("detekt" to "STALE")
 
         module.comparison.analyzers()
@@ -224,7 +231,7 @@ class AgainstGradleTest {
 
     @Test
     fun `a file the worker says nothing of fails every analyzer as missing`() {
-        val module = Module()
+        val module = module()
         module.unsaid = setOf(NEIGHBOR)
 
         module.comparison.analyzers()
@@ -240,7 +247,7 @@ class AgainstGradleTest {
 
     @Test
     fun `lint that differs in the build script fails for the build script alone`() {
-        val differing = listOf(Module().also { it.workerFound = FOUND.with("lint", SCRIPT) }, Module().also { it.unsaid = setOf(SCRIPT) })
+        val differing = listOf(module().also { it.workerFound = FOUND.with("lint", SCRIPT) }, module().also { it.unsaid = setOf(SCRIPT) })
 
         differing.forEach { it.comparison.analyzers() }
 
@@ -251,7 +258,7 @@ class AgainstGradleTest {
 
     @Test
     fun `a build script lint was not written a report for is compared with no findings`() {
-        val module = Module()
+        val module = module()
         module.unwritten = setOf("lint")
 
         module.comparison.analyzers()
@@ -263,7 +270,7 @@ class AgainstGradleTest {
 
     @Test
     fun `a planted problem that neither reports fails though the two agree`() {
-        val module = Module()
+        val module = module()
         module.gradleFound = FOUND.with("detekt", SCRATCH).with("lint", TEST_SCRATCH)
         module.workerFound = module.gradleFound
 
@@ -279,7 +286,7 @@ class AgainstGradleTest {
 
     @Test
     fun `a planted problem only Gradle reports fails with Gradle's side first`() {
-        val module = Module()
+        val module = module()
         module.workerFound = FOUND.with("lint", SCRATCH)
 
         module.comparison.analyzers()
@@ -291,7 +298,7 @@ class AgainstGradleTest {
 
     @Test
     fun `a format command that leaves the unformatted file as Gradle's task leaves it holds`() {
-        val module = Module()
+        val module = module()
 
         module.comparison.format()
 
@@ -303,7 +310,7 @@ class AgainstGradleTest {
 
     @Test
     fun `a format command that leaves the file otherwise than Gradle's task fails with what Gradle printed`() {
-        val module = Module()
+        val module = module()
         module.workerFormats = Scratch.CLEAN + "\n"
 
         module.comparison.format()
@@ -315,7 +322,7 @@ class AgainstGradleTest {
 
     @Test
     fun `a file neither the format command nor Gradle's task rewrote fails though the two agree`() {
-        val module = Module()
+        val module = module()
         module.workerFormats = Scratch.UNFORMATTED
         module.gradleFormats = Scratch.UNFORMATTED
 
@@ -326,7 +333,7 @@ class AgainstGradleTest {
 
     @Test
     fun `Gradle runs the module's tasks quietly, going on past one that fails, and what it printed comes back`() {
-        val worktree = wrapper("pwd -P\necho \"$@\"\necho errors >&2\nexit 1")
+        val worktree = wrapper(temporary, "pwd -P\necho \"$@\"\necho errors >&2\nexit 1")
 
         val printed = gradle(worktree, listOf("detekt", "lintDebug"))
 
@@ -335,7 +342,7 @@ class AgainstGradleTest {
 
     @Test
     fun `only the end of what Gradle printed is kept`() {
-        val worktree = wrapper("head -c 5000 /dev/zero | tr '\\0' x\necho end")
+        val worktree = wrapper(temporary, "head -c 5000 /dev/zero | tr '\\0' x\necho end")
 
         assertThat(gradle(worktree, emptyList())).isEqualTo("x".repeat(3996) + "end\n")
     }

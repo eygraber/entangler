@@ -7,8 +7,18 @@ import com.toasttab.entangler.client.text
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.Duration
 
 class IdleTest {
+    @TempDir
+    lateinit var temporary: Path
+
+    private fun fake(): FakeWorker =
+        FakeWorker(Files.createTempDirectory(temporary.toRealPath(), "bench"))
+
     @Test
     fun `collections are spread evenly over a gap and shell events come every so many seconds`() {
         assertThat(moments(10.0, 1, 4.0)).containsExactly(4.0 to Action.SHELL, 5.0 to Action.COLLECT, 8.0 to Action.SHELL).inOrder()
@@ -39,7 +49,7 @@ class IdleTest {
 
     @Test
     fun `each gap is waited with its collections and shell events, then every file is checked`() {
-        val fake = FakeWorker()
+        val fake = fake()
         val file = fake.files("A.kt").resolve("A.kt")
         val arguments = listOf("--gaps", "0,0.05", "--rounds", "1", "--warm", "2", "--settle", "1", "--collections", "1", "--hooks", "0.02")
 
@@ -49,8 +59,8 @@ class IdleTest {
             .containsExactly(
                 "| Idle before the checks | Wall ms (p50 / p90) | spotless | detekt | Compiled code |",
                 "|---|---|---|---|---|",
-                "| 0 s | 0 / 0 | 2 / 2 | 2 / 2 | 113 MB |",
-                "| 0.05 s | 0 / 0 | 2 / 2 | 2 / 2 | 113 MB |",
+                "| 0 s | 10 / 10 | 2 / 2 | 2 / 2 | 113 MB |",
+                "| 0.05 s | 10 / 10 | 2 / 2 | 2 / 2 | 113 MB |",
                 "",
                 "Analyzers: ms inside the analyzer, p50 / p90. Heap 23 MB used of 2048 MB committed, resident 2 MB.",
                 "",
@@ -67,18 +77,17 @@ class IdleTest {
         assertThat(events.first().text("hook_event_name")).isEqualTo("PostToolUse")
         assertThat(events.first().child("tool_input").text("command")).isEqualTo("ls")
         assertThat(events.first().text("session_id")).startsWith("bench-idle-")
+        assertThat(fake.time.pauses.reduce(Duration::plus)).isEqualTo(seconds(0.05))
     }
 
     @Test
-    fun `a gap is waited out`() {
-        val fake = FakeWorker()
+    fun `a gap is waited out before each of its rounds`() {
+        val fake = fake()
         val file = fake.files("A.kt").resolve("A.kt")
 
-        val (millis, result) = timed {
-            Idle(fake.client).test(listOf(file.toString(), "--gaps", "0.1", "--rounds", "2", "--warm", "0", "--settle", "0"))
-        }
+        val result = Idle(fake.client).test(listOf(file.toString(), "--gaps", "0.1", "--rounds", "2", "--warm", "0", "--settle", "0"))
 
-        assertThat(millis).isAtLeast(200.0)
+        assertThat(fake.time.pauses).containsExactly(seconds(0.1), seconds(0.1))
         assertThat(result.stdout).contains("| 0.1 s | ")
         assertThat(fake.posted).isEmpty()
     }

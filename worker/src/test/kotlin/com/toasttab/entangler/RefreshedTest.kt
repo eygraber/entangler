@@ -10,9 +10,10 @@ private val INTERVAL = Duration.ofMillis(20)
 class RefreshedTest {
     private val later = mutableListOf<Runnable>()
     private val reads = mutableListOf<Pair<String, Int?>>()
+    private var now = Duration.ZERO
 
     private fun counting(refresher: Executor): Refreshed<String, Int> =
-        Refreshed(INTERVAL, UNUSED, refresher) { key, last ->
+        Refreshed(INTERVAL, UNUSED, refresher, { now }) { key, last ->
             reads += key to last
             (last ?: 0) + 1
         }
@@ -32,7 +33,7 @@ class RefreshedTest {
     fun `a request after the interval is answered with what was read before, and what is read then answers the next`() {
         val refreshed = counting(later::add)
         refreshed.get("a")
-        Thread.sleep(INTERVAL.multipliedBy(2))
+        now += INTERVAL.multipliedBy(2)
 
         val stale = refreshed.get("a")
         val again = refreshed.get("a")
@@ -48,7 +49,7 @@ class RefreshedTest {
     fun `with nothing to hand the reading to, a request after the interval is answered with what it reads`() {
         val refreshed = counting(Runnable::run)
         refreshed.get("a")
-        Thread.sleep(INTERVAL.multipliedBy(2))
+        now += INTERVAL.multipliedBy(2)
 
         assertThat(refreshed.get("a")).isEqualTo(2)
     }
@@ -56,12 +57,12 @@ class RefreshedTest {
     @Test
     fun `an answer nothing asks for is forgotten, and the next request reads from nothing`() {
         val refreshed =
-            Refreshed<String, Int>(Duration.ofMinutes(1), INTERVAL, Runnable::run) { key, last ->
+            Refreshed<String, Int>(Duration.ofMinutes(1), INTERVAL, Runnable::run, { now }) { key, last ->
                 reads += key to last
                 (last ?: 0) + 1
             }
         refreshed.get("a")
-        Thread.sleep(INTERVAL.multipliedBy(3))
+        now += INTERVAL.multipliedBy(3)
 
         assertThat(refreshed.get("a")).isEqualTo(1)
         assertThat(reads).containsExactly("a" to null, "a" to null).inOrder()
@@ -71,17 +72,17 @@ class RefreshedTest {
     fun `a reading that fails leaves the last answer in place`() {
         var failing = false
         val refreshed =
-            Refreshed<String, Int>(INTERVAL, UNUSED, Runnable::run) { _, last ->
+            Refreshed<String, Int>(INTERVAL, UNUSED, Runnable::run, { now }) { _, last ->
                 check(!failing) { "cannot be read" }
                 (last ?: 0) + 1
             }
         refreshed.get("a")
-        Thread.sleep(INTERVAL.multipliedBy(2))
+        now += INTERVAL.multipliedBy(2)
         failing = true
 
         assertThat(refreshed.get("a")).isEqualTo(1)
         failing = false
-        Thread.sleep(INTERVAL.multipliedBy(2))
+        now += INTERVAL.multipliedBy(2)
         assertThat(refreshed.get("a")).isEqualTo(2)
     }
 

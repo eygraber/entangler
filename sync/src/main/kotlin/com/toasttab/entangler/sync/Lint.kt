@@ -103,7 +103,7 @@ private class LintModel(
 
 /** The variants whose configurations say what the project's sources compile against, the usual ones first. A JVM project has the one, unnamed. */
 private fun ProjectReader.variants(usual: List<String>): List<String> =
-    if (project.extensions.findByName("android") != null) usual.map { it.replaceFirstChar(Char::lowercase) } + "debug" else listOf("")
+    if (android() != null) usual.map { it.replaceFirstChar(Char::lowercase) } + "debug" else listOf("")
 
 /**
  * The kinds of source set the project has besides its main and unit test sources: each name a variant has a compile classpath
@@ -132,33 +132,25 @@ private fun ProjectReader.libraries(variants: List<String>, kinds: List<String>,
     if (!stale && kinds.isEmpty()) {
         return null
     }
-    val android = project.extensions.findByName("android") != null
-    val type = if (android) "android-classes-jar" else "jar"
+    val android = android() != null
 
     fun jars(suffix: String): List<String> =
         variants.firstNotNullOfOrNull { project.configurations.findByName((it + suffix).replaceFirstChar(Char::lowercase)) }
             ?.let { configuration ->
                 try {
-                    val projects =
-                        configuration.incoming.resolutionResult.allComponents.mapNotNull { it.id as? ProjectComponentIdentifier }
-                            .filter { it.build.buildPath == ":" && it.projectPath != project.path }
-                            .map { "project:${it.projectPath}" }
-                    val jars =
+                    fun artifacts(type: String): Set<File> =
                         configuration.incoming.artifactView { view ->
                             view.isLenient = true
                             view.componentFilter { it is ModuleComponentIdentifier }
                             view.attributes { it.attribute(ARTIFACT_TYPE, type) }
-                        }.files.files.map { it.path }
-                    val checks =
-                        if (android) {
-                            configuration.incoming.artifactView { view ->
-                                view.isLenient = true
-                                view.componentFilter { it is ModuleComponentIdentifier }
-                                view.attributes { it.attribute(ARTIFACT_TYPE, "android-lint") }
-                            }.files.files.map { "lint:${it.path}" }
-                        } else {
-                            emptyList()
-                        }
+                        }.files.files
+
+                    val projects =
+                        configuration.incoming.resolutionResult.allComponents.mapNotNull { it.id as? ProjectComponentIdentifier }
+                            .filter { it.build.buildPath == ":" && it.projectPath != project.path }
+                            .map { "project:${it.projectPath}" }
+                    val jars = artifacts(if (android) "android-classes-jar" else "jar").map { it.path }
+                    val checks = if (android) artifacts("android-lint").map { "lint:${it.path}" } else emptyList()
                     projects + jars + checks
                 } catch (_: Exception) {
                     null
@@ -203,7 +195,11 @@ private fun ProjectReader.agp(task: String): String? =
 
 /** The build's lint settings: those of the `android` extension, or the `lint` extension of a project that is not an Android one. */
 private fun ProjectReader.dsl(): Any? =
-    project.extensions.findByName("android")?.readOrNull<Any>("lint") ?: project.extensions.findByName("lint")
+    android()?.readOrNull<Any>("lint") ?: project.extensions.findByName("lint")
+
+/** The project's `android` extension, or null when it is not an Android project. */
+private fun ProjectReader.android(): Any? =
+    project.extensions.findByName("android")
 
 private fun ProjectReader.setting(dsl: Any?, name: String): String? =
     try {

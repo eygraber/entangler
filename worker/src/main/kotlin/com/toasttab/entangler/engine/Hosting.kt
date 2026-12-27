@@ -2,6 +2,7 @@ package com.toasttab.entangler.engine
 
 import com.github.benmanes.caffeine.cache.Caffeine
 import com.toasttab.entangler.Disk
+import com.toasttab.entangler.monotonic
 import com.toasttab.entangler.sha256
 import java.net.URLClassLoader
 import java.nio.file.Files
@@ -76,7 +77,7 @@ internal class Loaders<B : Any>(
      * The loader of [classpath] under [name], which names the jars as they are now and anything the objects in the loader go on to
      * load themselves. A changed jar has a new name and so a new loader. The caller is using the loader until it calls [release].
      */
-    fun borrow(name: String, classpath: List<Path>): Hosted<B> {
+    private fun borrow(name: String, classpath: List<Path>): Hosted<B> {
         val request = requests.incrementAndGet()
         return loaders.compute(name) { _, kept ->
             (kept ?: Hosted(URLClassLoader(classpath.map { it.toUri().toURL() }.toTypedArray(), ProtocolParent), protocol, className))
@@ -88,7 +89,7 @@ internal class Loaders<B : Any>(
     }
 
     /** Ends one use of [hosted], then closes the least recently used loaders beyond the limit that nobody is using. */
-    fun release(hosted: Hosted<B>) {
+    private fun release(hosted: Hosted<B>) {
         hosted.users.decrementAndGet()
         val excess = loaders.size - LOADER_LIMIT
         if (excess <= 0) {
@@ -204,15 +205,17 @@ internal class Shadow(
  * Trees that hold content under analysis for analyzers that read files.
  *
  * @param idle how long a kept tree goes unused before it is deleted
+ * @param now the clock [idle] is measured by, a reading like [monotonic]'s
  */
 internal class Shadows(
     private val base: Path,
     private val disk: Disk,
-    idle: Duration
+    idle: Duration,
+    now: () -> Duration
 ) {
     private val counter = AtomicLong()
     private val kept =
-        Caffeine.newBuilder().expireAfterAccess(idle).executor(Runnable::run)
+        Caffeine.newBuilder().expireAfterAccess(idle).ticker { now().toNanos() }.executor(Runnable::run)
             .removalListener<String, Shadow> { _, shadow, _ -> shadow?.discard() }.build<String, Shadow>()
 
     /** What [block] makes of a file that holds [content] at [relPath] in a tree of its own, which is deleted afterwards. */

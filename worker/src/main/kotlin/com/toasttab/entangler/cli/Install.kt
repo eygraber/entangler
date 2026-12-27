@@ -91,7 +91,7 @@ internal class Install(
         val written =
             directories.flatMap { directory ->
                 val hooks =
-                    rewrite(directory.resolve(setup.file)) { kept ->
+                    rewrite(directory.resolve(setup.file), "wrote") { kept ->
                         kept +
                             setup.hooks.associate { it.moment.label to group(it.matcher, handler(harness, it.handler)) }
                                 .mapValues { (event, ours) -> JsonArray(kept[event].orEmpty() + ours) }
@@ -145,11 +145,11 @@ internal class Install(
      * @param discard whether to remove the file when that leaves nothing in it, which is right for a file this tool made
      */
     private fun clean(file: Path, discard: Boolean): String {
-        val result = rewrite(file) { hooks -> hooks }
+        val result = rewrite(file, "cleaned") { hooks -> hooks }
         if (discard && content(file)?.let(::parseObject)?.isEmpty() == true) {
             file.deleteIfExists()
         }
-        return result.replaceFirst("wrote", "cleaned")
+        return result
     }
 
     /** Puts [entry] into [file] between this tool's marks, in place of one that is there. */
@@ -170,8 +170,8 @@ internal class Install(
         return "cleaned $file"
     }
 
-    /** Drops this tool's handlers from [file], applies [add] to what is left, and writes the result. */
-    private fun rewrite(file: Path, add: (Map<String, JsonArray>) -> Map<String, JsonArray>): String {
+    /** Drops this tool's handlers from [file], applies [add] to what is left, and writes the result. Says that it [did] so. */
+    private fun rewrite(file: Path, did: String, add: (Map<String, JsonArray>) -> Map<String, JsonArray>): String {
         val settings = if (file.exists()) {
             parseObject(
                 file.readText()
@@ -192,7 +192,7 @@ internal class Install(
         val result = if (hooks.isEmpty()) settings - "hooks" else settings + ("hooks" to JsonObject(hooks))
         file.parent.createDirectories()
         file.writeText(pretty.encodeToString(JsonObject.serializer(), JsonObject(result)) + "\n")
-        return "wrote $file"
+        return "$did $file"
     }
 
     private fun ours(handler: JsonElement): Boolean {

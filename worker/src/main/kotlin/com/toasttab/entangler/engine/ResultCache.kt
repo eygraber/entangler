@@ -24,7 +24,7 @@ internal class ResultCache(
 
     /** Ends the computation for [key]. Its result is kept unless it failed. */
     fun finish(key: String, analysis: Analysis) {
-        if (analysis.outcome == Outcome.FAILED) {
+        if (analysis.verdict.outcome == Outcome.FAILED) {
             memory.synchronous().invalidate(key)
         } else {
             memory.put(key, CompletableFuture.completedFuture(analysis.asCached()))

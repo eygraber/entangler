@@ -15,9 +15,10 @@ import kotlin.io.path.writeText
 
 class ShadowsTest {
     private val base = Files.createTempDirectory("shadows")
+    private var now = Duration.ZERO
 
     private fun shadows(idle: Duration): Shadows =
-        Shadows(base, Disk(Duration.ZERO, UNUSED), idle)
+        Shadows(base, Disk(Duration.ZERO, UNUSED, ::monotonic), idle) { now }
 
     @Test
     fun `callers take turns at a kept tree, and each finds its own content there`() {
@@ -73,7 +74,7 @@ class ShadowsTest {
     fun `a kept tree that goes unused is deleted, and one that is asked for again is made anew`() {
         val shadows = shadows(Duration.ofMillis(1))
         val settings = shadows.kept("classpath", "app/src/A.kt", "class A\n") { it.write("settings.xml", "<lint/>") }
-        Thread.sleep(Duration.ofMillis(20))
+        now += Duration.ofMillis(20)
 
         shadows.trim()
 

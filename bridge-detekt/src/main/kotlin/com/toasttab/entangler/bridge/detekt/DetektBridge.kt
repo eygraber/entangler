@@ -106,7 +106,7 @@ class DetektBridge :
                 }
             }
             val kept = request.baseline?.let { BaselineResultMapping().filterByBaseline(Path.of(it), issues) } ?: issues
-            return DetektReply(kept.map(::describe), errors, reused)
+            return DetektReply(kept.filter { it.severity.name == ERROR && it.suppressReasons.isEmpty() }.map(::describe), errors, reused)
         } catch (failure: Throwable) {
             if (turn == null) {
                 slots.drop(slot)
@@ -202,14 +202,7 @@ class DetektBridge :
     }
 
     private fun describe(issue: Issue): DetektIssue =
-        DetektIssue(
-            issue.ruleInstance.id,
-            issue.message,
-            issue.location.source.line,
-            issue.location.source.column,
-            issue.severity.name,
-            issue.suppressReasons.isNotEmpty(),
-        )
+        DetektIssue(issue.ruleInstance.id, issue.message, issue.location.source.line, issue.location.source.column)
 }
 
 /** Rule jars loaded once and shared by every setup that names the same contents. [users] changes only inside the map's `compute` for [name]. */
@@ -320,3 +313,6 @@ private val ENVIRONMENT =
 
 /** Compiler errors caused by seeing one file beside its module's compiled classes, which say nothing about the file. */
 private val ONE_FILE_ERRORS = setOf("SEALED_INHERITOR_IN_DIFFERENT_MODULE")
+
+/** How detekt names the severity of an issue that fails a build. */
+private const val ERROR = "Error"

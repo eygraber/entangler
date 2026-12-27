@@ -1,18 +1,19 @@
 package com.toasttab.entangler.bench
 
-import com.github.ajalt.clikt.core.PrintMessage
+import com.github.ajalt.clikt.core.CliktCommand
+import com.github.ajalt.clikt.parameters.options.option
+import com.github.ajalt.clikt.parameters.types.path
 import com.toasttab.entangler.client.Installation
 import com.toasttab.entangler.client.Ran
 import com.toasttab.entangler.client.Worker
 import com.toasttab.entangler.client.has
 import com.toasttab.entangler.client.items
+import com.toasttab.entangler.client.number
 import com.toasttab.entangler.client.run
 import com.toasttab.entangler.client.text
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import java.net.URI
 import java.nio.file.Path
@@ -51,42 +52,29 @@ internal interface Exchange : AutoCloseable {
 }
 
 /**
- * The running worker of the checkout at [home] as the benchmarks use it. Checks send content over its socket, so no file is
- * written. Everything outside this process is reached through the functions it is given: [ask] sends a request over the
- * worker's socket, [launch] starts the worker, [runner] runs a command in a directory with its input, [http] posts a body
- * to a URL and [connect] starts a process to exchange lines with.
+ * The running worker of an [installation] as the benchmarks use it. Checks send content over its socket, so no file is
+ * written. Everything outside this process is reached through what it is given: [time] is read and waited for, [ask] sends
+ * a request over the worker's socket, [start] starts the worker when it is not running, [requireTelling] does that and ends
+ * the program unless the worker tells agents what it finds, [eventsOf] gives the events the worker logged for a session,
+ * [runner] runs a command in a directory with its input, [http] posts a body to a URL and [connect] starts a process to
+ * exchange lines with.
  */
 internal class Client(
-    val home: Path,
+    val installation: Installation,
+    val time: Time,
     private val ask: (String) -> String,
-    private val launch: () -> Unit,
+    val start: () -> Unit,
+    val requireTelling: () -> Unit,
+    val eventsOf: (String) -> List<JsonObject>,
     private val runner: (List<String>, Path?, String) -> Ran,
     private val http: (URI, String) -> Unit,
     val connect: (List<String>) -> Exchange,
 ) {
-    val launcher: Path = home.resolve("bin/entangle")
-    val events: Path = home.resolve("var/log/events.jsonl")
-
     /** The to-do app's Kotlin files, one a line. A run on another project names its own list. */
-    val files: Path = home.resolve("bench/todo-files.txt")
+    val files: Path = installation.home.resolve("bench/todo-files.txt")
 
     /** Where the worker takes Claude Code's HTTP hooks. */
-    val hookUrl: URI by lazy { URI("http://127.0.0.1:${home.resolve("var/port").readText().trim()}/hook/claude") }
-
-    /** Starts the worker when it is not running. */
-    fun start() =
-        launch()
-
-    /** Ends the program unless the worker tells agents what it finds. */
-    fun requireTelling() {
-        if ("mode ON" !in status()) {
-            throw PrintMessage(
-                "the worker's mode is off, so it would answer nothing: run `bin/entangle mode on` first",
-                statusCode = 1,
-                printError = true,
-            )
-        }
-    }
+    val hookUrl: URI by lazy { URI("http://127.0.0.1:${installation.port.readText().trim()}/hook/claude") }
 
     /** What the worker says of itself. */
     fun status(): String =
@@ -96,12 +84,9 @@ internal class Client(
     fun run(command: List<String>, directory: Path? = null, input: String = ""): Ran =
         runner(command, directory, input)
 
-    /** What [command] printed, run as [run] does. Throws when it fails. */
-    fun succeed(command: List<String>, directory: Path? = null, input: String = ""): String {
-        val ran = run(command, directory, input)
-        check(ran.status == 0) { "${command.joinToString(" ")} ended with ${ran.status}:\n${ran.errors}" }
-        return ran.output
-    }
+    /** The files that the list [named] holds, by default the to-do app's, one a line relative to the [worktree], as paths. */
+    fun sources(named: Path?, worktree: Path): List<Path> =
+        listed(named ?: files, worktree)
 
     /** Analyzes [content] as the file at [path] and returns what each analyzer said. */
     fun check(path: Path, content: String): List<Analysis> =
@@ -116,7 +101,7 @@ internal class Client(
     /** Waits until the worker has no job under way, which is when its own warm-up is over. */
     fun settle() {
         while (IDLE !in status()) {
-            pause(SETTLE_POLL)
+            time.pause(SETTLE_POLL)
         }
     }
 
@@ -128,29 +113,20 @@ internal class Client(
     fun jdkTools(): Path =
         Path.of(run(listOf("ps", "-o", "comm=", "-p", pid())).output.trim()).parent
 
-    /** The worker's heap and metaspace, from its status. */
-    fun memory(): Memory =
-        memoryOf(status())
-
     /** The worker's resident memory in MB. */
     fun resident(): Int =
         (run(listOf("ps", "-o", "rss=", "-p", pid())).output.trim().toIntOrNull() ?: 0) / KB_PER_MB
 
-    /** Total garbage collection time so far in ms, from the worker's status. */
-    fun collectionMillis(): Long =
-        collectionMillisOf(status())
-
     /** Sends [event] to the worker as Claude Code's HTTP hooks do and returns the milliseconds the reply took. */
     fun post(event: JsonObject): Double =
-        timed { http(hookUrl, event.toString()) }.first
+        time.timed { http(hookUrl, event.toString()) }.first
 }
 
 /** The client of the worker of an [installation]. */
 internal fun clientOf(installation: Installation): Client {
     val worker = Worker(installation)
-    return Client(installation.home, worker::ask, worker::start, { command, directory, input ->
-        run(command, directory, input = input)
-    }, ::post, ::Served)
+    val runner = { command: List<String>, directory: Path?, input: String -> run(command, directory, input = input) }
+    return Client(installation, SystemTime, worker::ask, worker::start, worker::requireTelling, worker::eventsOf, runner, ::post, ::Served)
 }
 
 /** What each analyzer said in the worker's [reply] to a check. */
@@ -160,8 +136,8 @@ internal fun analysesOf(reply: String): List<Analysis> =
             analyzer = analysis.text("analyzer").orEmpty(),
             outcome = analysis.text("outcome").orEmpty(),
             cached = analysis.has("cached"),
-            total = analysis.number("totalMicros") / MICROS_PER_MILLI,
-            inside = analysis.number("runMicros") / MICROS_PER_MILLI,
+            total = (analysis.number("totalMicros") ?: 0.0) / MICROS_PER_MILLI,
+            inside = (analysis.number("runMicros") ?: 0.0) / MICROS_PER_MILLI,
             found = analysis.items("found"),
             note = analysis.text("note"),
         )
@@ -171,9 +147,9 @@ internal fun analysesOf(reply: String): List<Analysis> =
 internal fun List<Analysis>.verdicts(): Map<String, Verdict> =
     associate { it.analyzer to Verdict(it.outcome, it.found) }
 
-/** The number at [key], or 0 when there is none. */
-internal fun JsonObject.number(key: String): Double =
-    (this[key] as? JsonPrimitive)?.doubleOrNull ?: 0.0
+/** The option that names a list of files to check in place of the to-do app's. */
+internal fun CliktCommand.filesOption() =
+    option("--files", help = "A list of files, one a line relative to the worktree, by default the to-do app's").path()
 
 /** The files a [listing] names, one a line relative to the [worktree], as paths. */
 internal fun listed(listing: Path, worktree: Path): List<Path> =
@@ -200,4 +176,3 @@ private val MEMORY = Regex("heap (\\d+) MB used of (\\d+) MB committed, metaspac
 private val COLLECTIONS = Regex("collections (\\d+) ms")
 private val SETTLE_POLL = Duration.ofMillis(500)
 private const val IDLE = " 0 jobs under way"
-private const val KB_PER_MB = 1024

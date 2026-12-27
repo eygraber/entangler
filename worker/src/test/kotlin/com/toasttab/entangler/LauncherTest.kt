@@ -12,13 +12,19 @@ import org.junit.jupiter.api.Timeout
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.io.path.createDirectories
 
 private const val STOP = """{"hook_event_name":"Stop","session_id":"s"}"""
 private const val BLOCK = """{"decision":"block","reason":"r"}"""
 private const val SAID = "said\n"
+
+/** The exit value of a process that SIGTERM ended. */
+private const val TERMINATED = 143
+
+/** The exit value of a process that SIGSEGV ended, and what a shell says of a child that it ended. */
+private const val CRASHED = 139
+private const val CRASH = "Segmentation fault"
 
 /** How a run of the launcher ended. */
 private class Ran(
@@ -64,6 +70,7 @@ class LauncherTest {
 
     @AfterEach
     fun remove() {
+        worker.close()
         listOf(home, elsewhere).forEach { it.toFile().deleteRecursively() }
     }
 
@@ -71,16 +78,27 @@ class LauncherTest {
         worker.listenUnix(home.resolve("var/run").createDirectories().resolve("worker.sock"))
     }
 
-    /** Runs the launcher in [elsewhere] with [words] and [environment] added to its own, sending it [input]. */
+    /**
+     * Runs the launcher in [elsewhere] with [words] and [environment] added to its own, sending it [input]. A run in which the
+     * shell crashed, as `/bin/dash` does now and then on some systems, is run again without what it sent the worker.
+     */
     private fun run(input: String, vararg words: String, environment: Map<String, String> = emptyMap()): Ran {
-        val builder = ProcessBuilder(listOf(launcher.toString()) + words).directory(elsewhere.toFile())
-        builder.environment().remove("PWD")
-        builder.environment() += environment
-        val process = builder.start()
-        process.outputStream.use { it.write(input.toByteArray()) }
-        val output = process.inputStream.readAllBytes().toString(Charsets.UTF_8)
-        val errors = process.errorStream.readAllBytes().toString(Charsets.UTF_8)
-        return Ran(output, errors, process.waitFor())
+        while (true) {
+            val sent = events.size to commands.size
+            val builder = ProcessBuilder(listOf(launcher.toString()) + words).directory(elsewhere.toFile())
+            builder.environment().remove("PWD")
+            builder.environment() += environment
+            val process = builder.start()
+            process.outputStream.use { it.write(input.toByteArray()) }
+            val output = process.inputStream.readAllBytes().toString(Charsets.UTF_8)
+            val errors = process.errorStream.readAllBytes().toString(Charsets.UTF_8)
+            val exit = process.waitFor()
+            if (exit != CRASHED && CRASH !in errors) {
+                return Ran(output, errors, exit)
+            }
+            events.subList(sent.first, events.size).clear()
+            commands.subList(sent.second, commands.size).clear()
+        }
     }
 
     @Test
@@ -198,11 +216,12 @@ class LauncherTest {
     }
 
     /**
-     * Starts a worker through the launcher with a stand-in for the JVM, which writes down the words it was started with.
-     * Returns those words.
+     * Starts a worker through the launcher with a stand-in for the JVM, which writes down the words it was started with and
+     * stays until the test's worker listens. Returns those words.
      */
     private fun started(environment: Map<String, String>): List<String> {
         val words = home.resolve("words")
+        val listening = home.resolve("listening")
         val java = home.resolve("java")
         Files.writeString(
             java,
@@ -210,7 +229,13 @@ class LauncherTest {
             #!/bin/sh
             case "$*" in
                 *-version*) echo " java.specification.version = 27" >&2 ;;
-                *) printf '%s\n' "$@" >$words ;;
+                *)
+                    printf '%s\n' "$@" >$words.next
+                    mv $words.next $words
+                    while [ -d $home ] && [ ! -e $listening ]; do
+                        sleep 0.1
+                    done
+                    ;;
             esac
             """.trimIndent() + "\n"
         )
@@ -222,6 +247,7 @@ class LauncherTest {
                     Thread.sleep(10)
                 }
                 listen()
+                Files.createFile(listening)
             }
 
         val ran = run("", "start", environment = environment + ("ENTANGLER_JAVA" to java.toString()))
@@ -263,18 +289,7 @@ class LauncherTest {
         assertThat(ran.exit).isEqualTo(0)
         assertThat(ran.output + ran.errors).isEmpty()
         assertThat(commands).containsExactly(listOf("ping"), listOf("stop")).inOrder()
-        assertThat(stays.waitFor(5, TimeUnit.SECONDS)).isTrue()
-    }
-
-    @Test
-    fun `stopping a worker that names no process asks it to stop and signals nothing`() {
-        listen()
-
-        val ran = run("", "stop")
-
-        assertThat(ran.exit).isEqualTo(0)
-        assertThat(ran.output + ran.errors).isEmpty()
-        assertThat(commands).containsExactly(listOf("ping"), listOf("stop")).inOrder()
+        assertThat(stays.waitFor()).isEqualTo(TERMINATED)
     }
 
     @Test

@@ -7,6 +7,7 @@ import com.github.ajalt.clikt.parameters.arguments.multiple
 import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.types.int
+import com.toasttab.entangler.client.fixed
 
 /** Says which code owns the time under one frame of a JFR profile, read from the lines of [input]. */
 internal class JfrOwners(
@@ -60,7 +61,7 @@ internal fun attribute(samples: Sequence<List<String>>, root: Regex, patterns: L
 
 /** The share of each owner in [counts], the largest [rows] of them, under a line that says how many samples [root] had. */
 internal fun ownersReport(root: String, counts: Map<String, Int>, rows: Int): List<String> {
-    val total = counts.values.sum().coerceAtLeast(1)
+    val total = counts.values.sum()
     return listOf("samples under $root: $total") +
         counts.mostCommon(rows).map { (name, count) -> "${(PERCENT * count / total).fixed(1).padStart(SHARE_WIDTH)}%  $name" }
 }

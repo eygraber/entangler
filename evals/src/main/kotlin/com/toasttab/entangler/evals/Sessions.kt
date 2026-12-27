@@ -1,18 +1,25 @@
 package com.toasttab.entangler.evals
 
+import com.toasttab.entangler.client.Headless
+import com.toasttab.entangler.client.Worker
 import com.toasttab.entangler.client.child
+import com.toasttab.entangler.client.fixed
 import com.toasttab.entangler.client.has
 import com.toasttab.entangler.client.items
+import com.toasttab.entangler.client.number
+import com.toasttab.entangler.client.refusal
+import com.toasttab.entangler.client.sessionOf
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
 import java.time.Instant
 import kotlin.io.path.createDirectories
 import kotlin.io.path.listDirectoryEntries
@@ -102,18 +109,83 @@ internal fun harnessHome(directory: Path, harness: String, source: String, arm: 
     return "CODEX_HOME" to directory.toString()
 }
 
-/** The command line that starts a headless session of [harness] on [model] with [prompt] in [repo], for the user whose home is [home]. */
-internal fun words(harness: Harness, model: String, prompt: String, repo: String, home: String): List<String> {
-    if (harness.name == "claude") {
-        val goal = harness.goal && prompt.codePointCount(0, prompt.length) <= GOAL_LIMIT
-        return listOf(harness.command ?: "claude", "-p", if (goal) "/goal $prompt" else prompt, "--model", model, "--strict-mcp-config") +
-            listOf("--allowedTools", "Bash,Read,Edit,Write,MultiEdit,Glob,Grep", "--output-format", "stream-json", "--verbose") +
-            listOf("--no-session-persistence", "--max-budget-usd", harness.sessionCap)
+/**
+ * The command line that starts a headless session of [harness] on [model] with [prompt] in [repo], for the user whose home is
+ * [home]. Claude Code is allowed [tools]. Codex runs in [sandbox], and one that may write only its workspace is also given
+ * the network and the build tools' directories under the home.
+ */
+internal fun words(
+    harness: Harness,
+    model: String,
+    prompt: String,
+    repo: String,
+    home: String,
+    tools: String = TOOLS,
+    sandbox: String = WORKSPACE,
+): List<String> {
+    val goal = harness.name == "claude" && harness.goal && prompt.codePointCount(0, prompt.length) <= GOAL_LIMIT
+    val session =
+        Headless(
+            harness = harness.name,
+            command = harness.command,
+            model = model,
+            tools = tools,
+            budget = harness.sessionCap,
+            modelFirst = true,
+            sandbox = sandbox,
+            directory = repo,
+            writable = home.takeIf { sandbox == WORKSPACE },
+        )
+    return session.words(if (goal) "/goal $prompt" else prompt)
+}
+
+/** A session that ended, with what it used and what that cost. */
+internal class Finished(
+    val ended: Ended,
+    val usage: Usage,
+    val cost: Double?,
+) {
+    /** How long the session ran and what it cost, as the line printed for it has them. */
+    val took = "${ended.seconds.fixed(0).padStart(SECONDS_WIDTH)} s  ${dollars(cost).padStart(COST_WIDTH)}"
+
+    /** How often the session ran Gradle and for how long, as the line printed for it has them. */
+    val gradle = "gradle ${usage.gradle.size} runs ${rounded(usage.gradle.sumOf { it.seconds }, 1).fixed(0)} s"
+}
+
+/** Ends the program when the sessions recorded in [results] have cost [cap] dollars or more. */
+internal fun refuseSpent(results: Path, cap: Double) {
+    val spent = spent(records(results))
+    if (spent >= cap) {
+        throw refusal("stopped: ${dollars(spent)} is already spent, and the cap is ${dollars(cap)}")
     }
-    val roots = listOf(".gradle", ".android", ".kotlin").joinToString(", ", "[", "]") { JsonPrimitive("$home/$it").toString() }
-    return listOf(harness.command ?: "codex", "exec", "--json", "--ephemeral", "--skip-git-repo-check", "-s", "workspace-write", "-m", model) +
-        listOf("-c", "sandbox_workspace_write.network_access=true", "-c", "sandbox_workspace_write.writable_roots=$roots") +
-        listOf("-C", repo, prompt)
+}
+
+/**
+ * Runs the session of [harness] on [model] that [words] start in [repo] with [environment], for at most [limit], and saves its
+ * transcript in [directory], which holds the home the harness was given. Prices it by the [rates] file. Ends the program with
+ * [advice] when the harness left that home untouched.
+ */
+internal fun attend(
+    machine: Machine,
+    rates: Path,
+    harness: String,
+    model: String,
+    directory: Path,
+    words: List<String>,
+    repo: Path,
+    environment: Map<String, String>,
+    limit: Duration,
+    advice: String,
+): Finished {
+    val home = directory.resolve("home")
+    val given = home.listDirectoryEntries().map { it.name }.toSet()
+    val ended = machine.session(words, repo, environment, limit)
+    if (home.listDirectoryEntries().map { it.name }.toSet() == given) {
+        throw refusal(UNTOUCHED + advice)
+    }
+    writeTranscript(directory.resolve("transcript.jsonl"), ended.events)
+    val usage = usage(harness, ended.events)
+    return Finished(ended, usage, priced(model, usage.tokens, usage.cost, parsed(rates).jsonObject))
 }
 
 /** Writes [events] to [file], one to a line with the second it came at. */
@@ -150,6 +222,15 @@ internal fun JsonObjectBuilder.ending(ended: Ended, turns: Int) {
     put("ran", turns > 0)
 }
 
+/** What entangler's event log, in the installation of [places], holds for the session that printed [events]. */
+internal fun hookEvents(places: Places, events: List<Timed>): List<JsonObject> =
+    sessionOf(events.map { it.event })?.let { Worker(places.installed).eventsOf(it) }.orEmpty()
+
+/** Puts what entangler did in a session in [arm] that printed [events] into the row being built: nothing in the `off` arm. */
+internal fun JsonObjectBuilder.entangler(places: Places, arm: String, events: List<Timed>) {
+    put("entangler", if (arm == "on") inHooks(hookEvents(places, events)) else JsonNull)
+}
+
 /** What entangler's event log holds for a session, in [events]: its time in hooks, its analyses and how many it had in memory. */
 internal fun inHooks(events: List<JsonObject>): JsonObject {
     val analyses = events.flatMap { it.items("analyses") }.filterIsInstance<JsonObject>()
@@ -164,6 +245,19 @@ internal fun inHooks(events: List<JsonObject>): JsonObject {
     }
 }
 
+/** The tools a Claude Code session on the to-do app is allowed. */
+internal const val TOOLS = "Bash,Read,Edit,Write,MultiEdit,Glob,Grep"
+
+/** The Codex sandbox that may write only its workspace. */
+internal const val WORKSPACE = "workspace-write"
+
+/** What every refusal to go on after a harness ran in another home begins with. */
+internal const val UNTOUCHED = "the harness left the home it was given untouched, so it ran in another: "
+
+/** The dollars recorded in a results file after which no session starts, unless another cap is given. */
+internal const val DEFAULT_CAP = 1000.0
+private const val SECONDS_WIDTH = 6
+private const val COST_WIDTH = 8
 private val SIGN_IN = listOf("env", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport")
 private val PREAMBLE = listOf("model_provider =", "model_catalog_json =", "service_tier =")
 private const val GOAL_LIMIT = 8000

@@ -1,6 +1,5 @@
 package com.toasttab.entangler
 
-import com.google.common.truth.Truth.assertThat
 import com.toasttab.entangler.workspace.Repo
 import com.toasttab.entangler.workspace.Toolchain
 import com.toasttab.entangler.workspace.Wirings
@@ -149,7 +148,7 @@ internal class SyncedRepository {
 
     /** A worker's view, which believes nothing an earlier one read. */
     fun wirings(): Wirings =
-        Wirings(home, Disk(Duration.ZERO, UNUSED), Toolchain(home) {}, Runnable::run) {}
+        Wirings(home, Disk(Duration.ZERO, UNUSED, ::monotonic), Toolchain(home, Duration.ZERO) {}, Runnable::run) {}
 
     fun runs(root: Path): Int =
         root.resolve("runs").takeIf { it.exists() }?.readLines()?.size ?: 0
@@ -161,10 +160,4 @@ internal class SyncedRepository {
 
     fun agp(wirings: Wirings, worktree: Worktree = this.worktree): String? =
         wirings.of(worktree).at("app")?.lint?.agp
-
-    /** Waits for a sync in the background to have stored [count] models. */
-    fun await(count: Int) {
-        await { models().size >= count }
-        assertThat(models().size).isEqualTo(count)
-    }
 }

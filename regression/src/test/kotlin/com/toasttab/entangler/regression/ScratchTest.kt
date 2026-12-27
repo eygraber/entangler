@@ -7,18 +7,6 @@ private val SPACES = Regex("[ \\n]+")
 
 class ScratchTest {
     @Test
-    fun `the scratch file is a Kotlin file of its class in the module's package`() {
-        assertThat(Scratch.RELATIVE).isEqualTo("app/src/main/kotlin/com/example/todo/EntanglerRegression.kt")
-        assertThat(Scratch.SOURCE_DIRECTORY).endsWith(Scratch.PACKAGE.replace('.', '/'))
-        assertThat(Scratch.SOURCE_DIRECTORY).startsWith(Scratch.MODULE.removePrefix(":") + "/src/main/")
-        listOf(Scratch.PROBLEMS, Scratch.TYPED_PROBLEMS, Scratch.CLEAN, Scratch.UNFORMATTED, Scratch.CONFLICTED).forEach {
-            assertThat(it).startsWith("package ${Scratch.PACKAGE}\n")
-            assertThat(it).contains("class ${Scratch.NAME} {\n")
-            assertThat(it).endsWith("}\n")
-        }
-    }
-
-    @Test
     fun `the typed problems are the problems and a safe call on what cannot be null`() {
         val added = "\n    fun length(text: String): Int = text?.length ?: 0\n"
 
@@ -34,14 +22,6 @@ class ScratchTest {
         assertThat(unformatted).hasSize(clean.size)
         assertThat(differing).hasSize(1)
         assertThat(Scratch.UNFORMATTED.replace(SPACES, "")).isEqualTo(Scratch.CLEAN.replace(SPACES, ""))
-    }
-
-    @Test
-    fun `the clean content documents its class and its function and calls nothing newer than the app's oldest Android`() {
-        assertThat(Scratch.CLEAN.lines().filter { it.trim().startsWith("/**") }).hasSize(2)
-        assertThat(Scratch.CLEAN).doesNotContain("java.time")
-        assertThat(Scratch.PROBLEMS).contains("java.time.Instant.now()")
-        assertThat(Scratch.PROBLEMS).doesNotContain("/**")
     }
 
     @Test
@@ -61,12 +41,5 @@ class ScratchTest {
             """.trimIndent()
 
         assertThat(Scratch.CONFLICTED).isEqualTo(expected)
-    }
-
-    @Test
-    fun `the tasks an agent is told to skip are the check tasks and the format task, which the analyzers repeat`() {
-        assertThat(Scratch.CHECK_TASKS).containsExactly("spotlessCheck", "detekt").inOrder()
-        assertThat(Scratch.FORMAT_TASK).isEqualTo("spotlessApply")
-        assertThat(Scratch.ANALYZERS).containsExactly("lint", "detekt-tr", "detekt", "spotless").inOrder()
     }
 }

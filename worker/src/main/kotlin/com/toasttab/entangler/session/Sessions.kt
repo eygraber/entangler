@@ -5,6 +5,9 @@ import com.toasttab.entangler.engine.Analysis
 import com.toasttab.entangler.engine.Finding
 import com.toasttab.entangler.engine.Outcome
 import com.toasttab.entangler.monotonic
+import com.toasttab.entangler.workspace.COMPILING
+import com.toasttab.entangler.workspace.DETEKT_TYPED
+import com.toasttab.entangler.workspace.LINT
 import com.toasttab.entangler.workspace.SPOTLESS
 import com.toasttab.entangler.workspace.Survey
 import com.toasttab.entangler.workspace.Wiring
@@ -54,9 +57,10 @@ internal class Snapshot(
         analyses.keys == other.analyses.keys &&
             analyses.all { (analyzer, mine) ->
                 val theirs = other.analyses.getValue(analyzer)
-                val now = mine.getNow(null)
-                val then = theirs.getNow(null)
-                mine === theirs || (now != null && then != null && now.outcome == then.outcome && now.findings == then.findings)
+                val now = mine.getNow(null)?.verdict
+                val then = theirs.getNow(null)?.verdict
+                mine === theirs ||
+                    (now != null && then != null && now.outcome == then.outcome && now.findings == then.findings && now.errors == then.errors)
             }
 
     /**
@@ -66,12 +70,11 @@ internal class Snapshot(
      * when type resolution on the same content succeeded.
      */
     fun reading(analyzer: String, deadline: Duration): Reading {
-        val analysis = await(analyses[analyzer] ?: return Reading.Unreliable(0), deadline) ?: return Reading.Pending
-        val formatted = analyses[SPOTLESS]?.let { await(it, deadline) ?: return Reading.Pending }
-        val compiled = analyses[TYPED]?.takeIf { analyzer == LINT }?.let { await(it, deadline) ?: return Reading.Pending }
-        val believed =
-            analysis.outcome == Outcome.OK && formatted?.outcome != Outcome.FAILED && (compiled == null || compiled.outcome == Outcome.OK)
-        return if (believed) Reading.Findings(analysis.findings) else Reading.Unreliable(analysis.findings.size)
+        val said = (await(analyses[analyzer] ?: return Reading.Unreliable(0), deadline) ?: return Reading.Pending).verdict
+        val formatted = analyses[SPOTLESS]?.let { await(it, deadline) ?: return Reading.Pending }?.verdict
+        val compiled = analyses[DETEKT_TYPED]?.takeIf { analyzer == LINT }?.let { await(it, deadline) ?: return Reading.Pending }?.verdict
+        val believed = said.outcome == Outcome.OK && formatted?.outcome != Outcome.FAILED && (compiled == null || compiled.outcome == Outcome.OK)
+        return if (believed) Reading.Findings(said.findings) else Reading.Unreliable(said.findings.size)
     }
 
     /**
@@ -85,10 +88,10 @@ internal class Snapshot(
      */
     fun introduced(analyzer: String, baseline: Snapshot?, deadline: Duration, alone: Boolean): Reading {
         val now = reading(analyzer, deadline)
-        if (analyzer == TYPED && now is Reading.Unreliable) {
+        if (analyzer == DETEKT_TYPED && now is Reading.Unreliable) {
             return uncompiled(baseline, deadline) ?: now
         }
-        if (now !is Reading.Findings || (!alone && analyzer in ACROSS_FILES)) {
+        if (now !is Reading.Findings || (!alone && analyzer in COMPILING)) {
             return now
         }
         return when (val before = baseline?.reading(analyzer, deadline) ?: Reading.Findings(emptyList())) {
@@ -105,16 +108,16 @@ internal class Snapshot(
  * Null when there are none to believe, as in content the formatter could not work on, which is not source yet.
  */
 private fun Snapshot.uncompiled(baseline: Snapshot?, deadline: Duration): Reading? {
-    val errors = analyses[TYPED]?.getNow(null)?.errors.orEmpty()
+    val errors = analyses[DETEKT_TYPED]?.getNow(null)?.verdict?.errors.orEmpty()
     if (errors.isEmpty()) {
         return null
     }
     val formatted = analyses[SPOTLESS]?.let { await(it, deadline) ?: return Reading.Pending }
-    if (formatted?.outcome == Outcome.FAILED) {
+    if (formatted?.verdict?.outcome == Outcome.FAILED) {
         return null
     }
-    val before = baseline?.let { await(it.analyses[TYPED] ?: return null, deadline) ?: return Reading.Pending }
-    return if (baseline == null || before?.outcome == Outcome.OK) Reading.Findings(errors) else null
+    val before = baseline?.let { await(it.analyses[DETEKT_TYPED] ?: return null, deadline) ?: return Reading.Pending }
+    return if (baseline == null || before?.verdict?.outcome == Outcome.OK) Reading.Findings(errors) else null
 }
 
 /** What a session knows about one file it has changed. */
@@ -180,12 +183,20 @@ internal class Session {
     val unconfigured = mutableSetOf<String>()
 }
 
-/** The sessions that sent an event within the idle limit. */
+/**
+ * The sessions that sent an event within the idle limit. One that has not is forgotten, with the files it edited.
+ *
+ * @param now the clock the idle limit is measured by, a reading like [monotonic]'s
+ */
 internal class Sessions(
-    idleLimit: Duration
+    idleLimit: Duration,
+    now: () -> Duration
 ) {
-    private val sessions = Caffeine.newBuilder().expireAfterAccess(idleLimit).executor(Runnable::run).build<String, Session>()
     private val editors = ConcurrentHashMap<Path, Session>()
+    private val sessions =
+        Caffeine.newBuilder().expireAfterAccess(idleLimit).ticker { now().toNanos() }.executor(Runnable::run)
+            .removalListener<String, Session> { _, session, _ -> editors.values.removeIf { it === session } }
+            .build<String, Session>()
 
     val size: Int
         get() {
@@ -233,11 +244,14 @@ internal fun <T : Any> await(future: CompletableFuture<out T?>, deadline: Durati
 internal fun signature(finding: Finding, lines: List<String>): String =
     "${finding.analyzer}|${finding.rule}|${finding.message}|${lines.getOrNull(finding.line - 1)?.trim().orEmpty()}"
 
-/** One key per finding, numbering repeats of the same signature so each is tracked on its own. */
-internal fun keys(findings: List<Finding>, lines: List<String>): List<String> {
+/**
+ * One key per finding, numbering repeats of the same signature so each is tracked on its own. A key begins with [by], the
+ * analyzer whose analysis the findings come from, which for a compiler error is not the one the finding is told under.
+ */
+internal fun keys(by: String, findings: List<Finding>, lines: List<String>): List<String> {
     val seen = mutableMapOf<String, Int>()
     return findings.map { finding ->
-        val base = signature(finding, lines)
+        val base = "$by|${signature(finding, lines)}"
         "$base#${seen.merge(base, 1, Int::plus)}"
     }
 }
@@ -260,9 +274,5 @@ internal fun introduced(current: List<Finding>, currentText: String, baseline: L
     }
 }
 
-private const val TYPED = "detekt-tr"
-private const val LINT = "lint"
-
 /** How long after its last event a session still keeps the files it edited from other sessions: an ended session is quiet. */
 private val EDITOR_QUIET = Duration.ofMinutes(5)
-private val ACROSS_FILES = setOf(TYPED, LINT)

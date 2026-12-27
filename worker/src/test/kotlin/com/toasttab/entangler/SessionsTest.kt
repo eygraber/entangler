@@ -4,6 +4,7 @@ import com.google.common.truth.Truth.assertThat
 import com.toasttab.entangler.engine.Analysis
 import com.toasttab.entangler.engine.Finding
 import com.toasttab.entangler.engine.Outcome
+import com.toasttab.entangler.engine.Verdict
 import com.toasttab.entangler.session.Reading
 import com.toasttab.entangler.session.Sessions
 import com.toasttab.entangler.session.Snapshot
@@ -35,12 +36,12 @@ private fun uncompiled(formatter: Outcome) =
     )
 
 private fun finished(outcome: Outcome, errors: List<Finding>) =
-    CompletableFuture.completedFuture(Analysis(outcome, emptyList(), null, Duration.ZERO, false, errors = errors))
+    CompletableFuture.completedFuture(Analysis(Verdict(outcome, emptyList(), errors = errors), Duration.ZERO, false))
 
 class SessionsTest {
     @Test
     fun `a file stays with the session that edited it while that session sends events`() {
-        val sessions = Sessions(Duration.ofHours(1))
+        val sessions = Sessions(Duration.ofHours(1), ::monotonic)
         val editor = sessions.get("editor")
         val other = sessions.get("other")
 
@@ -52,7 +53,7 @@ class SessionsTest {
 
     @Test
     fun `a file is free again once the session that edited it has gone quiet`() {
-        val sessions = Sessions(Duration.ofHours(1))
+        val sessions = Sessions(Duration.ofHours(1), ::monotonic)
         val editor = sessions.get("editor")
         val other = sessions.get("other")
         sessions.edits(editor, edited)
@@ -60,6 +61,29 @@ class SessionsTest {
         editor.lastEvent = Instant.now() - Duration.ofMinutes(6)
 
         assertThat(sessions.editedByAnother(other, edited)).isFalse()
+    }
+
+    @Test
+    fun `a file is free again once the session that edited it has expired, though no session has asked about the file since`() {
+        var now = Duration.ZERO
+        val sessions = Sessions(Duration.ofHours(1)) { now }
+        sessions.edits(sessions.get("editor"), edited)
+
+        now += Duration.ofHours(2)
+
+        assertThat(sessions.size).isEqualTo(0)
+        assertThat(sessions.editedByAnother(sessions.get("other"), edited)).isFalse()
+    }
+
+    @Test
+    fun `analyses agree only when they vouch for the same compiler errors`() {
+        val one = uncompiled(Outcome.OK)
+        val same = uncompiled(Outcome.OK)
+        val elsewhere = finished(Outcome.DEGRADED, listOf(missing.copy(line = 3)))
+        val other = Snapshot(BEFORE, unwired, mapOf("detekt-tr" to elsewhere, "spotless" to finished(Outcome.OK, emptyList())))
+
+        assertThat(one.agrees(same)).isTrue()
+        assertThat(one.agrees(other)).isFalse()
     }
 
     @Test
@@ -108,13 +132,13 @@ class SessionsTest {
         val first = Finding("detekt", "UndocumentedPublicProperty", "The property A is missing documentation.", 1, 19)
         val second = first.copy(message = "The property B is missing documentation.", column = 22)
 
-        assertThat(keys(listOf(first, second), listOf("enum class Mode { A, B }")).toSet().size).isEqualTo(2)
+        assertThat(keys("detekt", listOf(first, second), listOf("enum class Mode { A, B }")).toSet().size).isEqualTo(2)
     }
 
     @Test
     fun `identical findings on identical lines get separate keys`() {
         val lines = listOf("val x = 5", "val x = 5")
 
-        assertThat(keys(listOf(magic.copy(line = 1), magic.copy(line = 2)), lines).toSet().size).isEqualTo(2)
+        assertThat(keys("detekt", listOf(magic.copy(line = 1), magic.copy(line = 2)), lines).toSet().size).isEqualTo(2)
     }
 }

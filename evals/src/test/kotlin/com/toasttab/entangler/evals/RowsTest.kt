@@ -1,32 +1,19 @@
 package com.toasttab.entangler.evals
 
 import com.google.common.truth.Truth.assertThat
+import com.toasttab.entangler.client.need
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.io.path.readText
 
-private val ROW = json("""{"count": 2, "cost": 0.5, "name": "n", "digits": "7", "flag": true, "none": null, "list": ["a", 1, "b"]}""")
-
 class RowsTest {
-    @Test
-    fun `a number is a numeric value and nothing else`() {
-        assertThat(ROW.number("count")).isEqualTo(2.0)
-        assertThat(ROW.number("cost")).isEqualTo(0.5)
-        assertThat(listOf("digits", "flag", "none", "list", "absent").mapNotNull { ROW.number(it) }).isEmpty()
-    }
+    @TempDir
+    lateinit var given: Path
 
-    @Test
-    fun `texts are the strings of an array`() {
-        assertThat(ROW.texts("list")).containsExactly("a", "b").inOrder()
-        assertThat(ROW.texts("absent")).isEmpty()
-    }
-
-    @Test
-    fun `a string that is needed and missing is an error that names the key`() {
-        assertThat(ROW.need("name")).isEqualTo("n")
-        assertThat(assertThrows<IllegalStateException> { ROW.need("absent") }).hasMessageThat().contains("\"absent\"")
-    }
+    private fun temporary(): Path =
+        Files.createTempDirectory(given.toRealPath(), "evals")
 
     @Test
     fun `rows are recorded one to a line and read back, passing over lines that are not objects`() {
@@ -72,14 +59,5 @@ class RowsTest {
 
         assertThat(real(link.resolve("not/there/../yet"))).isEqualTo(directory.resolve("real/not/yet"))
         assertThat(real(link)).isEqualTo(directory.resolve("real"))
-    }
-
-    @Test
-    fun `a refusal ends the program with status 1 on the error stream`() {
-        val refusal = refusal("no")
-
-        assertThat(refusal.message).isEqualTo("no")
-        assertThat(refusal.statusCode).isEqualTo(1)
-        assertThat(refusal.printError).isTrue()
     }
 }

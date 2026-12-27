@@ -3,11 +3,20 @@ package com.toasttab.entangler.bench
 import com.github.ajalt.clikt.testing.test
 import com.google.common.truth.Truth.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
 
 class MainTest {
+    @TempDir
+    lateinit var temporary: Path
+
+    private fun fake(): FakeWorker =
+        FakeWorker(Files.createTempDirectory(temporary.toRealPath(), "bench"))
+
     @Test
     fun `the program has a command for each benchmark`() {
-        val result = bench(FakeWorker().client) { emptySequence() }.test("--help")
+        val result = bench(fake().client) { emptySequence() }.test("--help")
 
         assertThat(result.statusCode).isEqualTo(0)
         assertThat(
@@ -28,7 +37,6 @@ class MainTest {
                 "jfr-tree",
                 "load",
                 "locks",
-                "pulse",
                 "rules",
                 "threads",
             ).inOrder()
@@ -36,13 +44,8 @@ class MainTest {
 
     @Test
     fun `a command reads the lines the program is given`() {
-        val result = bench(FakeWorker().client) { LISTING.lineSequence() }.test(listOf("jfr-owners", "main", "Main", "example"))
+        val result = bench(fake().client) { LISTING.lineSequence() }.test(listOf("jfr-owners", "main", "Main", "example"))
 
         assertThat(result.stdout).isEqualTo("samples under Main: 1\n100.0%  (none)\n")
-    }
-
-    @Test
-    fun `a command that is not there is refused`() {
-        assertThat(bench(FakeWorker().client) { emptySequence() }.test("nothing").statusCode).isEqualTo(1)
     }
 }

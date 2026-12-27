@@ -26,20 +26,18 @@ internal enum class Outcome {
  * What one analyzer run concluded, and what it cost.
  *
  * @property took how long the run took once it had a thread, which includes waiting its turn for a kept compiler session
- * @property cold whether the run had to build the compiler session it used
- * @property errors the compiler errors the analyzer vouches for, when the content did not compile
+ * @property cached whether this is the result as kept from the run, for a request that came after it
  */
 internal class Analysis(
-    val outcome: Outcome,
-    val findings: List<Finding>,
-    val note: String?,
+    val verdict: Verdict,
     val took: Duration,
-    val cached: Boolean,
-    val cold: Boolean = false,
-    val errors: List<Finding> = emptyList()
+    val cached: Boolean
 ) {
+    /** Whether the run had to build the compiler session it used, which a request answered from what was kept did not. */
+    val cold = verdict.cold && !cached
+
     fun asCached(): Analysis =
-        Analysis(outcome, findings, note, took, true, errors = errors)
+        Analysis(verdict, took, true)
 }
 
 /** A file's content at one moment. Analyzers see [content], never the file on disk. */
@@ -48,7 +46,16 @@ internal class Target(
     val relPath: String,
     val content: String
 ) {
-    val hash: String = sha256(content)
+    val hash: String
+
+    /** How many bytes [content] is as UTF-8. */
+    val bytes: Int
+
+    init {
+        val encoded = content.toByteArray()
+        hash = sha256(encoded)
+        bytes = encoded.size
+    }
 }
 
 internal sealed interface Plan {
@@ -62,15 +69,22 @@ internal sealed interface Plan {
     ) : Plan
 
     /**
+     * A compiler session a run keeps alive for later runs.
+     *
+     * @property purpose what the session is for, the same for a session and the one that replaces it when its inputs change
+     */
+    class Session(
+        val name: String,
+        val purpose: String
+    )
+
+    /**
      * @property fingerprint names everything besides the content that determines the result
-     * @property session names the compiler session the run keeps alive for later runs, or null when it keeps none
-     * @property purpose what [session] is for, the same for a session and the one that replaces it when its inputs change, or
-     * null when the run keeps no session
+     * @property session the compiler session the run keeps alive for later runs, or null when it keeps none
      */
     class Run(
         val fingerprint: String,
-        val session: String?,
-        val purpose: String?,
+        val session: Session?,
         val body: () -> Verdict
     ) : Plan
 }
@@ -103,3 +117,6 @@ internal class Verdict(
     val cold: Boolean = false,
     val errors: List<Finding> = emptyList()
 )
+
+/** How much of what went wrong in a run is kept as its note. */
+internal const val NOTE_LENGTH = 300

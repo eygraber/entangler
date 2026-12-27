@@ -1,17 +1,23 @@
 package com.toasttab.entangler.bench
 
-import com.github.ajalt.clikt.core.PrintMessage
 import com.google.common.truth.Truth.assertThat
 import com.toasttab.entangler.client.Ran
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.io.TempDir
 import java.net.URI
+import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
 
 class ClientTest {
+    @TempDir
+    lateinit var temporary: Path
+
+    private fun fake(): FakeWorker =
+        FakeWorker(Files.createTempDirectory(temporary.toRealPath(), "bench"))
+
     @Test
     fun `a reply's analyses carry their outcome, findings and times in ms`() {
         val analyses =
@@ -46,18 +52,8 @@ class ClientTest {
     }
 
     @Test
-    fun `a number is a numeric value, and 0 where there is none`() {
-        val row = Json.parseToJsonElement("""{"micros": 1500, "name": "x", "none": null}""").jsonObject
-
-        assertThat(row.number("micros")).isEqualTo(1500.0)
-        assertThat(row.number("name")).isEqualTo(0.0)
-        assertThat(row.number("none")).isEqualTo(0.0)
-        assertThat(row.number("absent")).isEqualTo(0.0)
-    }
-
-    @Test
     fun `a listing names files relative to the worktree, without its blank lines`() {
-        val fake = FakeWorker()
+        val fake = fake()
         val worktree = fake.files("a/A.kt", "B.kt")
         fake.home.resolve("files.txt").toFile().appendText("\n  \n")
 
@@ -79,7 +75,7 @@ class ClientTest {
 
     @Test
     fun `a check sends the content with its length in bytes`() {
-        val fake = FakeWorker()
+        val fake = fake()
 
         val analyses = fake.client.check(Path.of("/w/A.kt"), "é\n")
 
@@ -89,27 +85,25 @@ class ClientTest {
 
     @Test
     fun `a file's analyzers are in the order tables list them`() {
-        val fake = FakeWorker()
+        val fake = fake()
         fake.answer = { _, _ -> reply(analysis("lint"), analysis("detekt"), analysis("spotless"), analysis("other")) }
 
         assertThat(fake.client.analyzers(Path.of("/w/A.kt"), "")).containsExactly("spotless", "detekt", "lint").inOrder()
     }
 
     @Test
-    fun `the worker's process, tools and memory come from its status and from ps`() {
-        val fake = FakeWorker()
+    fun `the worker's process, tools and resident memory come from its status and from ps`() {
+        val fake = fake()
 
         assertThat(fake.client.pid()).isEqualTo("4242")
         assertThat(fake.client.jdkTools()).isEqualTo(Path.of("/jdk/bin"))
         assertThat(fake.client.resident()).isEqualTo(2)
-        assertThat(fake.client.memory()).isEqualTo(Memory(23, 2048, 7))
-        assertThat(fake.client.collectionMillis()).isEqualTo(42)
         assertThat(fake.ran).containsExactly(listOf("ps", "-o", "comm=", "-p", "4242"), listOf("ps", "-o", "rss=", "-p", "4242")).inOrder()
     }
 
     @Test
     fun `a worker that is gone has no resident memory and no process`() {
-        val fake = FakeWorker()
+        val fake = fake()
         fake.runs = { Ran(1, "", "") }
 
         assertThat(fake.client.resident()).isEqualTo(0)
@@ -118,54 +112,45 @@ class ClientTest {
     }
 
     @Test
-    fun `settling waits until no job is under way`() {
-        val fake = FakeWorker()
+    fun `settling asks the worker every half second until no job is under way`() {
+        val fake = fake()
         fake.status = STATUS.replace(" 0 jobs", " 2 jobs")
-        val waiter = Thread { fake.client.settle() }.also { it.start() }
+        fake.time.paused = {
+            if (fake.time.pauses.size == 3) {
+                fake.status = STATUS
+            }
+        }
 
-        waiter.join(100)
-        assertThat(waiter.isAlive).isTrue()
-        fake.status = STATUS
-        waiter.join(5000)
-        assertThat(waiter.isAlive).isFalse()
+        fake.client.settle()
+
+        assertThat(fake.time.pauses).isEqualTo(List(3) { Duration.ofMillis(500) })
     }
 
     @Test
-    fun `a worker that tells nothing ends the program`() {
-        val fake = FakeWorker()
+    fun `a worker with no job under way is settled without a wait`() {
+        val fake = fake()
 
-        fake.client.requireTelling()
-        fake.status = STATUS.replace("mode ON", "mode OFF")
-        val refusal = assertThrows<PrintMessage> { fake.client.requireTelling() }
+        fake.client.settle()
 
-        assertThat(refusal.statusCode).isEqualTo(1)
-        assertThat(refusal.message).contains("bin/entangle mode on")
+        assertThat(fake.time.pauses).isEmpty()
     }
 
     @Test
-    fun `a command that fails cannot succeed`() {
-        val fake = FakeWorker()
-        fake.runs = { command -> if ("fail" in command) Ran(3, "", "no such thing") else Ran(0, "out", "") }
+    fun `an event is posted to the port the worker wrote, and what that took is by the client's clock`() {
+        val fake = fake()
 
-        assertThat(fake.client.succeed(listOf("ok"), input = "in")).isEqualTo("out")
-        assertThat(fake.inputs).containsExactly("in")
-        val failure = assertThrows<IllegalStateException> { fake.client.succeed(listOf("fail", "now")) }
-        assertThat(failure).hasMessageThat().isEqualTo("fail now ended with 3:\nno such thing")
-    }
-
-    @Test
-    fun `an event is posted to the port the worker wrote, and the start goes to the launcher`() {
-        val fake = FakeWorker()
-        val event = JsonObject(emptyMap())
-
-        assertThat(fake.client.post(event)).isAtLeast(0.0)
-        fake.client.start()
+        assertThat(fake.client.post(JsonObject(emptyMap()))).isEqualTo(0.0)
 
         assertThat(fake.posted).containsExactly("{}")
         assertThat(fake.client.hookUrl).isEqualTo(URI("http://127.0.0.1:47915/hook/claude"))
-        assertThat(fake.started).isEqualTo(1)
-        assertThat(fake.client.launcher).isEqualTo(fake.home.resolve("bin/entangle"))
+    }
+
+    @Test
+    fun `the files to check are those of the list that is named`() {
+        val fake = fake()
+        val worktree = fake.files("A.kt")
+
+        assertThat(fake.client.sources(fake.home.resolve("files.txt"), worktree)).containsExactly(worktree.resolve("A.kt"))
         assertThat(fake.client.files).isEqualTo(fake.home.resolve("bench/todo-files.txt"))
-        assertThat(fake.client.events).isEqualTo(fake.home.resolve("var/log/events.jsonl"))
     }
 }

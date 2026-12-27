@@ -14,3 +14,6 @@ internal fun Duration.toMicros(): Long =
     toNanos() / NANOS_PER_MICRO
 
 private const val NANOS_PER_MICRO = 1_000
+
+/** How many microseconds a millisecond has, for showing as milliseconds what is kept in microseconds. */
+internal const val MICROS_PER_MILLI = 1_000.0
