@@ -56,7 +56,7 @@ internal class GradleAdvice(
      * @property older how many findings the analyzers report in those files that the branch did not introduce
      * @property answered the tasks [findings] answer for, which leaves out any whose analyzers could not say
      * @property syncing the sync whose end the analyzers wait on, when that is why they could not say
-     * @property waiting the source files the branch changes, when [syncing] is set
+     * @property waiting the checkout whose changes wait on that sync, when [syncing] is set
      */
     private class Review(
         val why: String,
@@ -65,7 +65,7 @@ internal class GradleAdvice(
         val older: Int,
         val answered: List<String>,
         val syncing: Wirings.Syncing? = null,
-        val waiting: List<Path> = emptyList()
+        val waiting: Path? = null
     )
 
     /**
@@ -99,7 +99,7 @@ internal class GradleAdvice(
             }
         stats.record("gradle tasks|${verdict.substringBefore(',')}", 1)
         if (findings == null && review.syncing != null) {
-            return Advice(wording.syncing(covered.keys.toList(), review.syncing, review.waiting), emptyList(), record)
+            return Advice(wording.syncing(covered.keys.toList(), review.syncing, review.waiting ?: worktree.root), emptyList(), record)
         }
         if (findings == null || (findings.isEmpty() && review.older > 0)) {
             return Advice(null, emptyList(), record)
@@ -151,7 +151,7 @@ internal class GradleAdvice(
         if (unsynced.isNotEmpty()) {
             unsynced.forEach { wirings.need(worktree, it) }
             unsynced.firstNotNullOfOrNull { wirings.syncing(worktree, it) }?.let { syncing ->
-                return Review(NOT_SYNCED, sources.size, null, 0, emptyList(), syncing, sources.map(root::resolve))
+                return Review(NOT_SYNCED, sources.size, null, 0, emptyList(), syncing, root)
             }
             return unchecked(NOT_SYNCED, sources.size)
         }
