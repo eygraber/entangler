@@ -154,6 +154,9 @@ internal class Session {
 
     /** Whether the agent has been told which Gradle tasks the analyzers repeat. */
     var greeted = false
+
+    /** What Gradle said of builds it could not configure, as far as the agent has been told. */
+    val unconfigured = mutableSetOf<String>()
 }
 
 /** The sessions that sent an event within the idle limit. */

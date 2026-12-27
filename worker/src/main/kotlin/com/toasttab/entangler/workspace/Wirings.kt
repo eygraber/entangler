@@ -66,6 +66,12 @@ internal class Wirings(
         val asked: String
     )
 
+    /** What Gradle said went wrong when a sync failed, and what the sync was [asked] to read. */
+    private class Failure(
+        val asked: String,
+        val said: String
+    )
+
     private class Loaded(
         val stamp: String,
         val characters: Int,
@@ -77,6 +83,7 @@ internal class Wirings(
         Caffeine.newBuilder().maximumWeight(MODEL_CHARACTERS_KEPT).weigher<Path, Loaded> { _, it -> it.characters }.executor(Runnable::run)
             .build<Path, Loaded>()
     private val attempts = ConcurrentHashMap<String, Attempt>()
+    private val failures = ConcurrentHashMap<String, Failure>()
     private val syncing = Executors.newFixedThreadPool(SYNCS_AT_ONCE, Thread.ofVirtual().name("sync-", 1).factory())
 
     /** The worktree's wiring as last looked at. The first call for a worktree does the looking. Starts no sync. */
@@ -91,6 +98,19 @@ internal class Wirings(
     fun need(worktree: Worktree, relPath: String) {
         val module = worktree.moduleOf(relPath)
         of(worktree).outdated(relPath, module).forEach { (build, reason) -> request(worktree, build, reason, asked(worktree, build, module)) }
+    }
+
+    /**
+     * What Gradle said went wrong when the build that holds [relPath] last failed to sync, while what that sync read is as the
+     * worktree has it now. Null when the last sync went through or something it read has changed since.
+     */
+    fun failure(worktree: Worktree, relPath: String): String? {
+        if (failures.isEmpty()) {
+            return null
+        }
+        val build = of(worktree).owner(relPath)?.build.orEmpty()
+        val failure = failures["${worktree.root}|$build"] ?: return null
+        return failure.said.takeIf { failure.asked == asked(worktree, build, worktree.moduleOf(relPath)) }
     }
 
     /** Names what a sync of the build would read for the module as the worktree has it, so that a later change to it is another reason to sync. */
@@ -248,11 +268,14 @@ internal class Wirings(
             try {
                 out.deleteRecursively()
                 out.createDirectories()
-                val exit = gradle(root, build, out, offline = true).takeIf { it == 0 } ?: gradle(root, build, out, offline = false)
-                if (exit == 0) {
+                val offline = gradle(root, build, out, offline = true)
+                val ran = if (offline.exit != 0 && OFFLINE in offline.output) gradle(root, build, out, offline = false) else offline
+                if (ran.exit == 0) {
+                    failures.remove(key)
                     ingest(worktree, build, out, started, before).also { failed = false }
                 } else {
-                    "Gradle exit $exit, see ${home.logs.resolve(SYNC_LOG)}"
+                    wentWrong(ran.output)?.let { failures[key] = Failure(asked, it) }
+                    "Gradle exit ${ran.exit}, see ${home.logs.resolve(SYNC_LOG)}"
                 }
             } catch (failure: Exception) {
                 "failed: $failure"
@@ -274,21 +297,17 @@ internal class Wirings(
         return "$line\n"
     }
 
-    /** Runs the build's Gradle with the sync script, which writes each project's report into [out]. Returns Gradle's exit code. */
-    private fun gradle(root: Path, build: String, out: Path, offline: Boolean): Int {
-        val output = home.logs.resolve(SYNC_LOG)
-        Files.writeString(
-            output,
-            "${Instant.now()} $root ${build.ifEmpty {
-                "."
-            }}${if (offline) " offline" else ""}\n",
-            StandardOpenOption.CREATE,
-            StandardOpenOption.APPEND
-        )
+    /**
+     * Runs the build's Gradle with the sync script, which writes each project's report into [out]. What Gradle prints goes to a
+     * file of the run's own, since several syncs run at once, and from there to the sync log.
+     */
+    private fun gradle(root: Path, build: String, out: Path, offline: Boolean): Ran {
+        val output = out.resolveSibling("${out.name}.log")
+        val heading = "${Instant.now()} $root ${build.ifEmpty { "." }}${if (offline) " offline" else ""}\n"
         val command =
             listOf(root.resolve(WRAPPER).toString(), "-p", root.resolve(build).toString()) +
                 syncArguments(home.syncScript, home.syncLogic, out, root) +
-                listOf("--no-scan", "--priority", "low", "--max-workers=$SYNC_WORKERS", "--console=plain", "-q") +
+                listOf("--no-scan", "--max-workers=$SYNC_WORKERS", "--console=plain", "-q") +
                 listOfNotNull("--offline".takeIf { offline })
         val builder =
             ProcessBuilder(
@@ -297,15 +316,33 @@ internal class Wirings(
                 root.toFile()
             ).redirectErrorStream(
                 true
-            ).redirectOutput(ProcessBuilder.Redirect.appendTo(output.toFile())).redirectInput(ProcessBuilder.Redirect.from(NOTHING))
+            ).redirectOutput(output.toFile()).redirectInput(ProcessBuilder.Redirect.from(NOTHING))
         builder.environment().putIfAbsent("JAVA_HOME", System.getProperty("java.home"))
         val process = builder.start()
-        if (!process.waitFor(SYNC_LIMIT.toMinutes(), TimeUnit.MINUTES)) {
-            process.destroyForcibly()
-            return TIMED_OUT
+        val exit =
+            if (process.waitFor(SYNC_LIMIT.toMinutes(), TimeUnit.MINUTES)) {
+                process.exitValue()
+            } else {
+                process.destroyForcibly()
+                TIMED_OUT
+            }
+        val printed = runCatching { output.readText() }.getOrDefault("")
+        output.deleteIfExists()
+        synchronized(failures) {
+            Files.writeString(home.logs.resolve(SYNC_LOG), heading + printed, StandardOpenOption.CREATE, StandardOpenOption.APPEND)
         }
-        return process.exitValue()
+        return Ran(exit, printed)
     }
+
+    /** How a run of Gradle ended and what it printed. */
+    private class Ran(
+        val exit: Int,
+        val output: String
+    )
+
+    /** What Gradle's report of a failed build says went wrong, or null when [output] holds no such report. */
+    private fun wentWrong(output: String): String? =
+        output.substringAfterLast(WENT_WRONG, "").substringBefore(TRY).trim().take(FAILURE_LENGTH).takeIf { it.isNotEmpty() }
 
     /**
      * Stores what the projects reported into [out], next to what the model for the same build logic already held.
@@ -474,3 +511,7 @@ private val FAILED_REST = Duration.ofHours(1)
 private val KEPT = Duration.ofDays(14)
 private val SYNC_LIMIT = Duration.ofMinutes(20)
 private const val TIMED_OUT = -1
+private const val OFFLINE = "offline mode"
+private const val WENT_WRONG = "* What went wrong:"
+private const val TRY = "* Try:"
+private const val FAILURE_LENGTH = 1_200

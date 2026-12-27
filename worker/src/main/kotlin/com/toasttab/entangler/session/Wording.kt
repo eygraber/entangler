@@ -42,6 +42,11 @@ internal class Wording(
             later
         )
 
+    /** That Gradle could not read the build as the checkout has it, with what Gradle [said] went wrong. */
+    fun unconfigured(said: String): String =
+        "entangler: Gradle cannot configure this build as the checkout is now, so no Gradle task will run and the analyzers here read " +
+            "the build as it was before. Gradle says:\n$said\n"
+
     /** That the Gradle [tasks] a command asks for repeat analyzers that found nothing in the [files] source files the branch changes. */
     fun notNeeded(tasks: List<String>, files: Int): String {
         val changed = if (files == 1) "1 source file" else "$files source files"

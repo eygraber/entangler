@@ -125,9 +125,15 @@ internal class Guidance(
             log.append(record.entry(event, started, fresh, blocked != null))
             val byAnalyzer = fresh.groupingBy { it.finding.analyzer }.eachCount()
             byAnalyzer.forEach { (analyzer, count) -> stats.record("findings told|$analyzer", count.toLong()) }
-            val notes = listOfNotNull(advice, wording.introduced(fresh, record.later).takeIf { fresh.isNotEmpty() })
+            val notes = listOfNotNull(advice, unconfigured(session), wording.introduced(fresh, record.later).takeIf { fresh.isNotEmpty() })
             return Answer(advice = notes.joinToString("\n").takeIf { notes.isNotEmpty() }, hold = blocked)
         }
+    }
+
+    /** What Gradle said when the build of a file the session changed last failed to sync, told once for as long as it stands. */
+    private fun unconfigured(session: Session): String? {
+        val said = session.files.values.filter { it.edited }.firstNotNullOfOrNull { wirings.failure(it.worktree, it.relPath) } ?: return null
+        return if (session.unconfigured.add(said)) wording.unconfigured(said) else null
     }
 
     /**

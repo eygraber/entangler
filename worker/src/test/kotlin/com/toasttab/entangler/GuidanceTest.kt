@@ -396,6 +396,23 @@ class GuidanceTest {
     }
 
     @Test
+    fun `what Gradle says when it cannot configure the build a session changed is told once`() {
+        sync()
+        hook("SessionStart")
+        synced.main.resolve("gradlew").writeText(FAILING_GRADLE)
+        synced.main.resolve("app/build.gradle").writeText("// not allowed\n")
+        synced.main.resolve(SOURCE).writeText(AFTER)
+
+        hook("PostToolUse", EDIT)
+        await { wirings.failure(synced.worktree, SOURCE) != null }
+        val told = hook("PostToolUse", SEARCH)
+
+        assertThat(told).contains("Gradle cannot configure this build as the checkout is now")
+        assertThat(told).contains("> Not allowed here")
+        assertThat(hook("PostToolUse", SEARCH)).doesNotContain("Gradle cannot configure")
+    }
+
+    @Test
     fun `a file a shell command was seen to change goes to the session that edits it afterwards`() {
         sync()
         hook("SessionStart")
