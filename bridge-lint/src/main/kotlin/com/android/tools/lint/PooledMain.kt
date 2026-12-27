@@ -24,7 +24,8 @@ import java.lang.reflect.Method
 /**
  * Lint's command-line entry point with one difference: the compiler environment for a classpath is built once, kept in its
  * [seat] and reused by later runs, and the one Kotlin file under analysis comes from memory instead of the environment's source
- * index. Argument parsing, configuration, detectors, baseline and reporting are lint's own code.
+ * index. A build script is read from disk in an environment of its own, as lint's entry point does. Argument parsing,
+ * configuration, detectors, baseline and reporting are lint's own code.
  *
  * It lives in lint's package because the client it extends is package-private.
  *
@@ -86,6 +87,11 @@ class PooledMain(
         clientName: String
     ) : MainLintClient(flags, state, clientName) {
         override fun initializeProjects(driver: LintDriver?, knownProjects: Collection<Project>) {
+            if (!file.name.endsWith(KOTLIN)) {
+                served = true
+                super.initializeProjects(driver, knownProjects)
+                return
+            }
             val projects = knownProjects.flatMap { listOf(it) + it.allLibraries }.distinct()
             val manual = projects.filterIsInstance<ManualProject>()
             if (driver?.mode == LintDriver.DriverMode.MERGE || manual.size != projects.size) {
@@ -156,6 +162,8 @@ class PooledMain(
         }
     }
 }
+
+private const val KOTLIN = ".kt"
 
 private class Folders(
     val main: List<File>,

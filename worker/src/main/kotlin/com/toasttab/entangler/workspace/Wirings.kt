@@ -469,10 +469,19 @@ internal class Wirings(
 
 /**
  * What has Gradle read a build's wiring: the sync [script], which loads [logic] and has each project report into [out], with
- * paths inside the checkout at [root] reported relative to it.
+ * paths inside the checkout at [root] reported relative to it. The two are named by what they hold as well, so that Gradle
+ * configures the build again for another version of them.
  */
 internal fun syncArguments(script: Path, logic: Path, out: Path, root: Path): List<String> =
-    listOf("-I", script.toString(), TASK, "-Dentangler.classpath=$logic", "-Dentangler.out=$out", "-Dentangler.root=$root")
+    listOf(
+        "-I",
+        script.toString(),
+        TASK,
+        "-Dentangler.classpath=$logic",
+        "-Dentangler.out=$out",
+        "-Dentangler.root=$root",
+        "-Dentangler.stamp=${listOf(script, logic).joinToString("") { if (it.exists()) sha256(it) else "" }}"
+    )
 
 internal const val WRAPPER = "gradlew"
 private const val TASK = "entanglerModel"

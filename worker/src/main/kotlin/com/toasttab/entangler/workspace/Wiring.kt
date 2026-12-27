@@ -123,6 +123,7 @@ internal class DetektWiring(
  * @property libraries what the project's sources compile against now where a lint model does not say, by kind of source set:
  * `main` and `test` when its build script was written after those models, and `androidTest` and `screenshotTest` when the
  * project has such sources. Each is a jar's path, or `project:<path>` for a project of the build
+ * @property groovy the jars of the Groovy the build's Gradle runs on, with which lint reads a Groovy build script
  */
 internal class LintWiring(
     val agp: String?,
@@ -131,7 +132,8 @@ internal class LintWiring(
     val config: String?,
     val baseline: String?,
     val models: List<String>,
-    val libraries: Map<String, List<String>>
+    val libraries: Map<String, List<String>>,
+    val groovy: List<String>
 )
 
 /** One step of a Spotless format, with the id its state has in the build's model. */
@@ -368,6 +370,7 @@ internal class WiringReader {
             baseline = source.str("baseline")?.let(::shared),
             models = source.strings("models"),
             libraries = source.obj("libraries")?.let { reported -> reported.keys.associateWith(reported::strings) }.orEmpty(),
+            groovy = shared(source.strings("groovy")),
         )
 
     private fun spotless(source: JsonObject): SpotlessWiring =
@@ -508,15 +511,17 @@ internal class TaskTable(
     /**
      * The first of [files] that a task running [analyzers] reads and no analyzer here does: rule configuration, a baseline, the
      * source of a rule jar, a formatter step's settings file, what a format of the formatter that could not be read covers, a
-     * file of a kind no look takes in that a format covers, buf's settings, and for lint the Java, resource and build files it
-     * also checks.
+     * file of a kind no look takes in that a format covers, buf's settings, and for lint the Java, resource and Gradle files it
+     * also checks. A project's own Gradle scripts are not among them: lint is run here on those of a project that runs lint,
+     * and no lint task reads those of one that does not.
      */
     fun alsoReads(analyzers: Set<String>, files: List<String>): String? {
         val trees = analyzers.flatMap { reads[it].orEmpty() }
         val suffixes = if ("lint" in analyzers) LINT_ALSO_READS else emptyList()
         val others = if (SPOTLESS in analyzers) formatted else emptyList()
         return files.firstOrNull { file ->
-            suffixes.any(file::endsWith) || trees.any { it.covers(file) } || (!isSource(file) && others.any { it.covers(file) })
+            (suffixes.any(file::endsWith) && file.substringAfterLast('/') !in PROJECT_SCRIPTS) || trees.any { it.covers(file) } ||
+                (!isSource(file) && others.any { it.covers(file) })
         }
     }
 
@@ -649,6 +654,9 @@ internal class Wiring(
 internal const val NO_SCRIPT = "none"
 internal val BUILD_SCRIPTS = listOf("build.gradle", "build.gradle.kts")
 internal val SETTINGS = listOf("settings.gradle", "settings.gradle.kts")
+
+/** The Gradle scripts in a project's directory that are the project's own, which lint reads when the project runs it. */
+internal val PROJECT_SCRIPTS = BUILD_SCRIPTS + SETTINGS
 internal const val SPOTLESS = "spotless"
 internal const val BUF = "buf"
 private val ANALYZERS = listOf(SPOTLESS, "detekt", "detekt-tr", "lint", BUF)

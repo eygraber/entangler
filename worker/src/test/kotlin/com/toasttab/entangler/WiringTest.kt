@@ -279,6 +279,17 @@ class WiringTest {
     }
 
     @Test
+    fun `a lint task also reads Gradle files, but not a project's own scripts, which lint is run on here or no lint task reads`() {
+        val tasks = Synced().wiring.tasks
+
+        assertThat(
+            tasks.alsoReads(setOf("lint"), listOf("app/build.gradle", "app/build.gradle.kts", "settings.gradle", "build.gradle.kts"))
+        ).isNull()
+        assertThat(tasks.alsoReads(setOf("lint"), listOf("app/build.gradle", "gradle/publishing.gradle"))).isEqualTo("gradle/publishing.gradle")
+        assertThat(tasks.alsoReads(setOf("lint"), listOf("gradle/libs.versions.toml"))).isEqualTo("gradle/libs.versions.toml")
+    }
+
+    @Test
     fun `a buf task also reads buf's settings, which no analyzer here checks a change of`() {
         val tasks = Synced().wiring.tasks
 
