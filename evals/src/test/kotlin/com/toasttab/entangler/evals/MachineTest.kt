@@ -36,6 +36,16 @@ class MachineTest {
     }
 
     @Test
+    fun `a fed command reads what it is given, with the environment it was given, and ends when it takes too long`() {
+        val directory = temporary()
+
+        val ran = Host.fed(shell("cat; echo \$GREETING; pwd; echo error >&2; exit 3"), directory, mapOf("GREETING" to "hello"), "read\n", LONG)
+
+        assertThat(ran).isEqualTo(Ran(3, "read\nhello\n$directory\n", "error\n"))
+        assertThat(Host.fed(shell("exec sleep 600"), directory, emptyMap(), "", Duration.ofMillis(200)).status).isEqualTo(TIMED_OUT)
+    }
+
+    @Test
     fun `a timed command gives its status, its output and errors together, and its time, with the environment it was given`() {
         val outcome = Host.timed(shell("echo \$GREETING; echo error >&2; exit 3"), temporary(), mapOf("GREETING" to "hello"), LONG)
 

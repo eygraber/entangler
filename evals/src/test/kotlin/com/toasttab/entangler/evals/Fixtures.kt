@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonObject
 import java.nio.file.Path
 import java.time.Duration
 import java.time.Instant
+import java.util.Collections
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
 
@@ -83,13 +84,24 @@ internal data class Started(
     val limit: Duration,
 )
 
+/** A command a [FakeMachine] was asked to run with something to read. */
+internal data class Fed(
+    val command: List<String>,
+    val directory: Path,
+    val environment: Map<String, String>,
+    val input: String,
+    val limit: Duration,
+)
+
 /** A machine that runs nothing: it records what it was asked for and answers as it was told to. */
 internal class FakeMachine(
     override val home: String
 ) : Machine {
     override val environment = mapOf("HOME" to home, "GH_TOKEN" to "secret")
     override val own = "100"
-    val ran = mutableListOf<List<String>>()
+    val ran: MutableList<List<String>> = Collections.synchronizedList(mutableListOf())
+    val fed: MutableList<Fed> = Collections.synchronizedList(mutableListOf())
+    var reply: (Fed) -> Ran = { Ran(0, "", "") }
     val timed = mutableListOf<List<String>>()
     val sessions = mutableListOf<Started>()
     val started = mutableListOf<List<String>>()
@@ -120,6 +132,12 @@ internal class FakeMachine(
     override fun timed(command: List<String>, directory: Path, environment: Map<String, String>, limit: Duration): Outcome {
         timed.add(command)
         return outcome(command)
+    }
+
+    override fun fed(command: List<String>, directory: Path, environment: Map<String, String>, input: String, limit: Duration): Ran {
+        val asked = Fed(command, directory, environment, input, limit)
+        fed.add(asked)
+        return reply(asked)
     }
 
     override fun session(words: List<String>, directory: Path, environment: Map<String, String>, limit: Duration): Ended {

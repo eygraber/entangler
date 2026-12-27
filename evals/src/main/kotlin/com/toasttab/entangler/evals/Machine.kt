@@ -64,6 +64,12 @@ internal interface Machine {
     fun timed(command: List<String>, directory: Path, environment: Map<String, String>, limit: Duration): Outcome
 
     /**
+     * Runs [command] in [directory] with [environment] and [input] as all it can read. Ends it with status [TIMED_OUT] when it
+     * takes longer than [limit].
+     */
+    fun fed(command: List<String>, directory: Path, environment: Map<String, String>, input: String, limit: Duration): Ran
+
+    /**
      * Runs the agent that [words] start in [directory] with [environment], and reads the events it prints as they come, so
      * that each can be timed. Ends the agent and the processes it started once [limit] has passed.
      */
@@ -103,6 +109,13 @@ internal object Host : Machine {
             Outcome(TIMED_OUT, ended.output, since(started))
         }
     }
+
+    override fun fed(command: List<String>, directory: Path, environment: Map<String, String>, input: String, limit: Duration): Ran =
+        try {
+            run(command, directory, limit, input, environment)
+        } catch (ended: TimedOut) {
+            Ran(TIMED_OUT, ended.output, "")
+        }
 
     override fun session(words: List<String>, directory: Path, environment: Map<String, String>, limit: Duration): Ended =
         session(words, directory, environment) { end ->

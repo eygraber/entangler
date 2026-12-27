@@ -15,21 +15,23 @@ import com.toasttab.entangler.client.table
 import kotlinx.serialization.json.JsonObject
 import kotlin.io.path.exists
 
-/** Prints the sessions the run command recorded as a table, and what entangler changed for each task and model. */
+/** Prints the sessions the run command recorded as a table, what entangler changed for each task and model, and the quality grades. */
 internal class Report(
     private val places: Places
 ) : CliktCommand(name = "report") {
     private val results by argument(help = "The results file, by default evals/var/results.jsonl").path().optional()
 
     override fun help(context: Context): String =
-        "Prints the sessions the run command recorded as a table, and what entangler changed for each task and model."
+        "Prints the sessions the run command recorded as a table, what entangler changed for each task and model, and the quality grades."
 
     override fun run() {
         val file = results ?: places.results
         if (!file.exists()) {
             throw refusal("no results at $file")
         }
-        echo(report(ran(records(file))), trailingNewline = false)
+        val rows = ran(records(file))
+        val quality = qualityReport(rows, records(file.resolveSibling(QUALITY))) { "${it.need("harness")}, ${it.need("model")}" }
+        echo(report(rows) + quality, trailingNewline = false)
     }
 }
 

@@ -15,20 +15,22 @@ import java.nio.file.Path
 import kotlin.io.path.exists
 import kotlin.io.path.readLines
 
-/** Tables from a project's results: per model and level with and without entangler, the graded checks, and each step. */
+/** Tables from a project's results: per model and level with and without entangler, the graded checks, each step, and the quality grades. */
 internal class ProjectReport(
     machine: Machine
 ) : ProjectCommand(machine, "report") {
 
     override fun help(context: Context): String =
-        "Tables from a project's results: per model and level with and without entangler, the graded checks, and each step."
+        "Tables from a project's results: per model and level with and without entangler, the graded checks, each step, and the quality grades."
 
     override fun run() {
         val project = project()
         if (!project.results.exists()) {
             throw refusal("no results at ${project.results}")
         }
-        echo(projectReport(ran(records(project.results)), records(project.grades), project.variable), trailingNewline = false)
+        val rows = ran(records(project.results))
+        val quality = qualityReport(rows, records(project.quality)) { short(it.need("model")) }
+        echo(projectReport(rows, records(project.grades), project.variable) + quality, trailingNewline = false)
     }
 }
 

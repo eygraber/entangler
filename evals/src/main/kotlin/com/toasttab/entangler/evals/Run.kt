@@ -186,6 +186,16 @@ internal fun grade(machine: Machine, places: Places, repo: Path, task: JsonObjec
     }
 }
 
+/**
+ * What a session changed in [repo], its copy of the to-do app, as a diff against the copy's first commit, with the files it
+ * added. Adds every file to the copy's index.
+ */
+internal fun change(machine: Machine, repo: Path): String {
+    val first = git(machine, repo, "rev-list", "--max-parents=0", "HEAD").trim().lines().last()
+    git(machine, repo, "add", "--all")
+    return git(machine, repo, "diff", "--cached", first)
+}
+
 /** The Gradle tasks that [output] says failed, sorted and each once. */
 internal fun failed(output: String): List<String> =
     FAILED.findAll(output).map { it.groupValues[1] }.toSortedSet().toList()
