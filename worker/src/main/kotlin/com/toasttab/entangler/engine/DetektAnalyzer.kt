@@ -119,8 +119,9 @@ internal class DetektAnalyzer(
         "${loaders.askCreated { it.count(full) }.sum()} sessions"
 
     /**
-     * The newest Kotlin files, other than the target, that the classpath's classes may be behind: those of the target's module
-     * written since the module was compiled, and the main sources git says the checkout has changed in the modules it uses.
+     * The Kotlin files, other than the target, that the classpath's classes may be behind: first those of the target's module
+     * that it names and the build has no class for, then the newest of those written since the module was compiled and of the
+     * main sources git says the checkout has changed in the modules it uses.
      */
     private fun uncompiled(target: Target, classpath: ModuleClasspath): List<DetektSource> {
         val root = target.worktree.root
@@ -136,11 +137,11 @@ internal class DetektAnalyzer(
             host.differing(target.worktree)
                 .filter { file -> file.endsWith(".kt") && MAIN_SOURCES in file && classpath.uses.any { file.startsWith("$it/") } }
                 .mapNotNull { file -> root.resolve(file).let { runCatching { it to Files.getLastModifiedTime(it) }.getOrNull() } }
-        return (beside + used)
-            .distinctBy { it.first }
-            .sortedByDescending { it.second }
+        val newest = (beside + used).distinctBy { it.first }.sortedByDescending { it.second }.map { it.first }
+        return (unbuilt(own, target.content, classpath.sources, classpath.friends) + newest)
+            .distinct()
             .take(MAX_BESIDE)
-            .mapNotNull { (file, _) -> readSource(file)?.let { DetektSource(root.relativize(file).toString(), it) } }
+            .mapNotNull { file -> readSource(file)?.let { DetektSource(root.relativize(file).toString(), it) } }
             .sortedBy { it.relPath }
     }
 
