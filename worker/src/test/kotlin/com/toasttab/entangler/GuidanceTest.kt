@@ -402,6 +402,20 @@ class GuidanceTest {
     }
 
     @Test
+    fun `nothing is told about a file once a shell command has put it back as it was`() {
+        sync()
+        hook("SessionStart")
+        synced.main.resolve(SOURCE).writeText(AFTER)
+        hook("PostToolUse", SHELL)
+        settle()
+        synced.main.resolve(SOURCE).writeText(BEFORE)
+
+        hook("PostToolUse", SHELL)
+
+        assertThat(hook("Stop")).isEqualTo(NOTHING)
+    }
+
+    @Test
     fun `what a file already held is not told when a shell command changes it`() {
         sync()
         hook("SessionStart")

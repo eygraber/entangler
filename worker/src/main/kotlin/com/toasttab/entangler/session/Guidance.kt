@@ -350,7 +350,8 @@ internal class Guidance(
 
     /**
      * Makes the files [survey] found the session's own: what each had before is its baseline, and what it has now is analyzed.
-     * A file another session edited itself stays that session's.
+     * A file another session edited itself stays that session's. A file of the session's that no longer differs from the
+     * commit, as after a command put it back or deleted it, is taken in as it is now.
      */
     private fun adopt(session: Session, checkout: Checkout, survey: Survey?) {
         checkout.looked = checkout.looked && survey?.whole == true
@@ -368,6 +369,15 @@ internal class Guidance(
             wirings.need(state.worktree, state.relPath)
             refresh(state)
             adopted += state
+        }
+        val root = checkout.worktree.root
+        for (state in session.files.values.filter {
+            it.edited && it.worktree.root == root && it !in adopted && it.relPath !in survey.differing
+        }) {
+            if (readSource(root.resolve(state.relPath)) != state.current?.content) {
+                refresh(state)
+                adopted += state
+            }
         }
         replan(session, adopted)
     }
