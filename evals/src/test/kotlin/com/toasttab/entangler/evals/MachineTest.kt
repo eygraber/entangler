@@ -79,12 +79,12 @@ class MachineTest {
     }
 
     @Test
-    fun `a session is ended at the first event after its limit, and only the end of its errors is kept`() {
-        val script = "printf '%0900d' 0 >&2; echo '{}'; sleep 0.4; echo '{}'; exec sleep 30"
+    fun `a session is ended once its limit has passed, though it prints nothing more, and only the end of its errors is kept`() {
+        val script = "printf '%0900d' 0 >&2; echo '{}'; sleep 30; echo '{}'"
 
-        val ended = Host.session(shell(script), Path.of("/"), emptyMap(), Duration.ofMillis(200))
+        val ended = Host.session(shell(script), Path.of("/"), emptyMap(), Duration.ofMillis(400))
 
-        assertThat(ended.events).hasSize(2)
+        assertThat(ended.events).hasSize(1)
         assertThat(ended.exit).isEqualTo(KILLED)
         assertThat(ended.seconds).isLessThan(20.0)
         assertThat(ended.errors).hasLength(800)
