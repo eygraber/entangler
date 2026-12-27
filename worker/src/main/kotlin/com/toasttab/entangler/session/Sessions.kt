@@ -131,6 +131,9 @@ internal class FileState(
     var current: Snapshot? = null
     var edited = false
 
+    /** The subagent that last changed the file and has not stopped, or null when the file is the session's own agent's. */
+    var owner: String? = null
+
     /** The findings the agent has been told about, by key. One that is gone when a turn ends is forgotten, so it is told again if it comes back. */
     val delivered = mutableSetOf<String>()
 }
@@ -157,6 +160,15 @@ internal class Checkout(
      * find.
      */
     var looked = false
+
+    /** When the last look at the checkout started, a [monotonic] reading. */
+    var lookStarted: Duration = Duration.ZERO
+
+    /** The subagent whose shell command here started last since a look after its end was taken in. What a look finds is its doing. */
+    var commander: String? = null
+
+    /** When that command ended, a [monotonic] reading, or null while it runs. */
+    var commandEnded: Duration? = null
 }
 
 internal class Session {
@@ -175,6 +187,12 @@ internal class Session {
 
     /** The checkouts the session was started in, edited a file in or named in a shell command, by root. */
     val checkouts = mutableMapOf<Path, Checkout>()
+
+    /** The subagents whose tool calls the session has heard of and that have not stopped, by id. */
+    val running = mutableSetOf<String>()
+
+    /** The findings the last end of a turn or of a subagent found left in place. */
+    var left: List<Told> = emptyList()
 
     /** Whether the agent has been told which Gradle tasks the analyzers repeat. */
     var greeted = false

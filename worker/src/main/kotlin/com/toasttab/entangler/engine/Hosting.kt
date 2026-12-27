@@ -191,6 +191,22 @@ internal class Shadow(
         return destination
     }
 
+    /**
+     * Deletes every file under [directory], relative to the root, but the one under analysis and [kept], which are relative to
+     * the root too: a file an earlier run left there that is gone from where it was copied from.
+     */
+    fun keep(directory: String, kept: Collection<String>) {
+        val staying = kept.toSet()
+        val files = runCatching { Files.walk(root.resolve(directory)).use { walk -> walk.filter(Files::isRegularFile).toList() } }
+        for (left in files.getOrDefault(emptyList())) {
+            val relPath = root.relativize(left).toString()
+            if (left != file && relPath !in staying) {
+                left.deleteIfExists()
+                written.remove(relPath)
+            }
+        }
+    }
+
     /** Deletes the tree, once whoever is using it is done. */
     @OptIn(kotlin.io.path.ExperimentalPathApi::class)
     fun discard() {

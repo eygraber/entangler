@@ -26,6 +26,12 @@ abstract class HookHarness : Harness {
     protected open fun proposed(tool: String, input: JsonObject, current: String?): String? =
         null
 
+    /**
+     * Whether what holds a turn is printed as context for the agent to act on. Otherwise it is printed as a refusal to let the
+     * turn end, which a harness may show the person as an error.
+     */
+    protected open val holdsWithContext = false
+
     /** The text [key] holds, when it holds one. */
     protected fun JsonObject.text(key: String): String? =
         (this[key] as? JsonPrimitive)?.contentOrNull
@@ -48,30 +54,39 @@ abstract class HookHarness : Harness {
             harness = this,
             moment = moment,
             session = payload.text("session_id") ?: "unknown",
+            agent = payload.text("agent_id"),
             cwd = cwd,
             tool = tool,
             command = if (tool == SHELL) input?.text("command") else null,
             edited = if (tool == null || input == null) emptyList() else written(tool, input).map(resolve),
             read = if (tool == null || input == null) null else read(tool, input)?.let(resolve),
             held = payload.flag("stop_hook_active"),
+            running = running(payload),
             proposed = { current -> if (tool == null || input == null) null else proposed(tool, input, current) },
         )
     }
 
+    /** The subagents [payload] lists as running in the background, or null when it lists no background tasks. */
+    private fun running(payload: JsonObject): Set<String>? =
+        (payload["background_tasks"] as? JsonArray)?.filterIsInstance<JsonObject>()
+            ?.filter { it.text("type") == "subagent" && (it.text("status") ?: "running") == "running" }
+            ?.mapNotNullTo(mutableSetOf()) { it.text("id") }
+
     final override fun reply(event: Event, answer: Answer): String {
+        val context = if (holdsWithContext) answer.hold ?: answer.advice else answer.advice
         val output =
             when {
-                answer.hold != null ->
+                answer.hold != null && !holdsWithContext ->
                     buildJsonObject {
                         put("decision", "block")
                         put("reason", answer.hold)
                     }
 
-                answer.advice != null ->
+                context != null ->
                     buildJsonObject {
                         putJsonObject("hookSpecificOutput") {
                             put("hookEventName", event.moment.label)
-                            put("additionalContext", answer.advice)
+                            put("additionalContext", context)
                         }
                     }
 

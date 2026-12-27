@@ -3,6 +3,7 @@ package com.toasttab.entangler
 import com.google.common.truth.Truth.assertThat
 import com.toasttab.entangler.engine.configurations
 import com.toasttab.entangler.engine.declaredInSources
+import com.toasttab.entangler.engine.resourcesBeside
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -20,6 +21,25 @@ private fun resources(root: Path, vararg files: String) {
 class LintAnalyzerTest {
     @TempDir
     lateinit var root: Path
+
+    @Test
+    fun `a resource file is given with the other XML resources of its source set and of the main one`() {
+        resources(root, "layout/screen.xml", "layout-land/screen.xml", "values/ids.xml", "menu/actions.xml", "drawable/icon.png")
+        resources(root, "../../debug/res/layout/probe.xml", "../../debug/res/values/ids.xml", "../../release/res/values/ids.xml")
+        val debug = "app/src/debug/res"
+
+        assertThat(resourcesBeside(root, "$RESOURCES/layout/screen.xml"))
+            .containsExactly("$RESOURCES/layout-land/screen.xml", "$RESOURCES/menu/actions.xml", "$RESOURCES/values/ids.xml")
+            .inOrder()
+        assertThat(resourcesBeside(root, "$debug/layout/probe.xml")).containsExactly(
+            "$debug/values/ids.xml",
+            "$RESOURCES/layout-land/screen.xml",
+            "$RESOURCES/layout/screen.xml",
+            "$RESOURCES/menu/actions.xml",
+            "$RESOURCES/values/ids.xml",
+        )
+        assertThat(resourcesBeside(root, "absent/src/main/res/layout/screen.xml")).isEmpty()
+    }
 
     @Test
     fun `a layout is compared with the files of its name in the other directories of its resource type`() {

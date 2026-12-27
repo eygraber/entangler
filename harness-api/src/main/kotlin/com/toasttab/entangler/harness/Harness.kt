@@ -34,16 +34,19 @@ enum class Moment(
     BEFORE_TOOL("PreToolUse"),
     AFTER_TOOL("PostToolUse"),
     STOP("Stop"),
+    SUBAGENT_STOP("SubagentStop"),
 }
 
 /**
  * What a harness told the worker, in the worker's terms.
  *
+ * @param agent the subagent whose tool call or end this is, or null when it is the session's own
  * @param tool the harness's name for the tool the call uses, for the event log
  * @param command the shell command the tool call runs, or null when it runs none
  * @param edited the files the tool call writes, as absolute paths
  * @param read the file the tool call reads, as an absolute path
- * @param held whether the turn that wants to end was already kept from ending once
+ * @param held whether the turn or subagent that wants to end was already kept from ending once
+ * @param running the subagents the harness says are still at work in the background, or null when it does not say
  * @param proposed the content an edited file will have once the tool call succeeds, given what it holds now, or null when that
  * cannot be known before the call runs
  */
@@ -51,12 +54,14 @@ class Event(
     val harness: Harness,
     val moment: Moment,
     val session: String,
+    val agent: String?,
     val cwd: Path?,
     val tool: String?,
     val command: String?,
     val edited: List<Path>,
     val read: Path?,
     val held: Boolean,
+    val running: Set<String>?,
     val proposed: (current: String?) -> String?,
 )
 
@@ -64,7 +69,7 @@ class Event(
  * What the worker says to an event. One with nothing set says nothing.
  *
  * @param advice what the agent is to read
- * @param hold why the turn may not end yet
+ * @param hold why the turn, or the subagent, may not end yet
  * @param notice a line for the person at the keyboard, which the agent does not see
  */
 data class Answer(

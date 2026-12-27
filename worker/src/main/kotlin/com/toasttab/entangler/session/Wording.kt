@@ -26,13 +26,24 @@ internal class Wording(
     fun introduced(findings: List<Told>, later: Int): String =
         render("This repository's static analysis reports problems your changes introduced. Fix them now.", findings, later)
 
-    /** The problems a session's changes introduced that are still there when it wants to finish: the first of them, and how many more there are. */
-    fun remaining(findings: List<Told>): String =
-        render(
-            "This repository's static analysis still reports problems your changes introduced. Fix them before finishing.",
-            findings.take(MAX_TOLD),
-            findings.size - MAX_TOLD
-        )
+    /**
+     * That [files] still hold problems a session's changes introduced when it wants to finish, with the command that prints them.
+     * A file under [cwd], the directory the session runs in, is named from there. Past [MAX_NAMED] files the command is given
+     * [checkouts], the checkouts the files are in, which checks what their branches change.
+     */
+    fun remaining(files: List<Path>, checkouts: List<Path>, cwd: Path?): String {
+        val have = if (files.size == 1) "1 file has" else "${files.size} files have"
+        val within = cwd?.let { runCatching { it.toRealPath() }.getOrDefault(it) }
+        val more = files.size - MAX_NAMED
+        val checked = if (more > 0) checkouts else files
+        val among = if (more > 0) " (${files.take(MAX_NAMED).joinToString(" ") { named(it, within) }} and $more more)" else ""
+        return "entangler: $have static-analysis findings from this session$among. Run $command check " +
+            "${checked.joinToString(" ") { named(it, within) }} and fix what it prints."
+    }
+
+    /** [path] as a word of a shell command run in [within], from which a path under it is named. */
+    private fun named(path: Path, within: Path?): String =
+        word((if (within != null && path.startsWith(within)) within.relativize(path) else path).toString().ifEmpty { "." })
 
     /** What the analyzers behind the Gradle [tasks] a command asks for find in what the branch changes, and how many [later] findings there are. */
     fun found(tasks: List<String>, findings: List<Told>, later: Int): String =
@@ -118,6 +129,9 @@ internal class Wording(
 
 /** How many findings one reply holds. */
 internal const val MAX_TOLD = 15
+
+/** How many files a held turn is told by name. */
+internal const val MAX_NAMED = 5
 private const val MAX_MESSAGE = 300
 private val PLAIN_WORD = Regex("""[\w@%+=:,./-]+""")
 

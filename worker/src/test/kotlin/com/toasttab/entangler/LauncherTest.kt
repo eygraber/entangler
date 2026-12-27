@@ -230,6 +230,7 @@ class LauncherTest {
             case "$*" in
                 *-version*) echo " java.specification.version = 27" >&2 ;;
                 *)
+                    printf '%s' "${'$'}{LC_ALL:-}" >$home/locale
                     printf '%s\n' "$@" >$words.next
                     mv $words.next $words
                     while [ -d $home ] && [ ! -e $listening ]; do
@@ -268,6 +269,39 @@ class LauncherTest {
     @Test
     fun `the worker's JVM collects on no timer, which would age out the code it compiled`() {
         assertThat(started(emptyMap()).filter { "PeriodicGC" in it }).isEmpty()
+    }
+
+    @Test
+    fun `a worker started with no UTF-8 locale is given one`() {
+        started(mapOf("LC_ALL" to "", "LC_CTYPE" to "", "LANG" to "C"))
+
+        assertThat(Files.readString(home.resolve("locale"))).isEqualTo("C.UTF-8")
+    }
+
+    @Test
+    fun `a worker started with a UTF-8 locale keeps it`() {
+        started(mapOf("LC_ALL" to "", "LC_CTYPE" to "", "LANG" to "en_US.UTF-8"))
+
+        assertThat(Files.readString(home.resolve("locale"))).isEmpty()
+    }
+
+    @Test
+    fun `a launcher with no netcat, or one that cannot reach a Unix socket, says what is missing`() {
+        listen()
+        val without = home.resolve("without").createDirectories()
+        val unable = home.resolve("unable").createDirectories()
+        val netcat = unable.resolve("nc")
+        Files.writeString(netcat, "#!/bin/sh\necho 'usage: nc [-46lu] [-p port] host port' >&2\nexit 1\n")
+        netcat.toFile().setExecutable(true)
+
+        val missing = run("", "start", environment = mapOf("PATH" to without.toString()))
+        val limited = run("", "status", environment = mapOf("PATH" to "$unable:/usr/bin:/bin"))
+
+        assertThat(missing.errors).isEqualTo("entangler: needs a netcat with -U as nc on the path: OpenBSD netcat or ncat\n")
+        assertThat(missing.exit).isEqualTo(1)
+        assertThat(limited.errors).isEqualTo(missing.errors)
+        assertThat(limited.exit).isEqualTo(1)
+        assertThat(commands).isEmpty()
     }
 
     @Test

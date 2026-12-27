@@ -40,6 +40,10 @@ import kotlin.io.path.notExists
  * shell command each checkout it concerns is looked at for files the command changed or committed, off the event's thread. A file
  * that differed from its checkout's commit before the session first had to do with that checkout is not the session's doing.
  *
+ * A harness may run subagents inside a session. A file belongs to the subagent that last changed it, by an edit or by a shell
+ * command, and its findings are told to that subagent and held at its end. Once the subagent has stopped, the file and what is
+ * left in it are the session's own agent's, which is told as if nothing had been said.
+ *
  * @param launcher the command that checks and formats files, which the advice names
  * @param heardWithin how long after an event arrives its reply is still read
  */
@@ -78,15 +82,22 @@ internal class Guidance(
             var advice: String? = null
             val concerned = enter(session, event)
             recheck(session)
+            val actor = event.agent
+            if (actor != null && event.moment != Moment.SUBAGENT_STOP) {
+                session.running += actor
+            }
             when (event.moment) {
                 Moment.SESSION_START -> advice = greet(session, concerned)
 
                 Moment.BEFORE_TOOL -> {
                     before(session, event)
+                    if (event.command != null) {
+                        commands(concerned, actor, ended = null)
+                    }
                     if (event.command != null && heard) {
                         val deadline = monotonic() + settings.editWait
                         fold(session, deadline)
-                        val found = gather(session, deadline, record)
+                        val found = gather(session, actor, deadline, record)
                         val advised = gradle.advise(session, event)
                         record.tasks = advised?.record
                         advice = advised?.note
@@ -98,7 +109,7 @@ internal class Guidance(
                     fold(session, monotonic())
                     val edited = after(session, event)
                     if (heard) {
-                        fresh += gather(session, monotonic() + (if (edited) settings.editWait else Duration.ZERO), record)
+                        fresh += gather(session, actor, monotonic() + (if (edited) settings.editWait else Duration.ZERO), record)
                     }
                     if (edited && record.analyzed) {
                         stats.record(
@@ -110,6 +121,7 @@ internal class Guidance(
                         session.checkouts.values.forEach { it.looked = false }
                     }
                     if (event.command != null) {
+                        commands(concerned, actor, ended = monotonic())
                         concerned.forEach { look(session, it) }
                     }
                 }
@@ -119,11 +131,23 @@ internal class Guidance(
                         advice = greet(session, concerned)
                     }
                     fold(session, monotonic())
-                    fresh += gather(session, monotonic(), record)
+                    fresh += gather(session, actor, monotonic(), record)
                 }
 
-                Moment.STOP -> if (heard && !event.held) {
-                    blocked = stop(session, event, record, fresh)
+                Moment.STOP -> {
+                    event.running?.let { listed -> (session.running - listed).forEach { release(session, it) } }
+                    if (heard && !event.held) {
+                        blocked = stop(session, event, record, fresh)
+                    }
+                }
+
+                Moment.SUBAGENT_STOP -> if (actor != null) {
+                    if (heard && !event.held) {
+                        blocked = stop(session, event, record, fresh)
+                    }
+                    if (blocked == null) {
+                        release(session, actor)
+                    }
                 }
             }
             log.append(record.entry(event, started, fresh, blocked != null))
@@ -134,6 +158,34 @@ internal class Guidance(
             }
             val notes = listOfNotNull(advice, unconfigured(session), wording.introduced(fresh, record.later).takeIf { fresh.isNotEmpty() })
             return Answer(advice = notes.joinToString("\n").takeIf { notes.isNotEmpty() })
+        }
+    }
+
+    /**
+     * Notes that the subagent [actor] has a shell command in [concerned] that [ended] then, or is under way when that is null.
+     * A command of the session's own agent changes nothing about whose doing a look's finds are.
+     */
+    private fun commands(concerned: List<Checkout>, actor: String?, ended: Duration?) {
+        if (actor != null) {
+            concerned.forEach {
+                it.commander = actor
+                it.commandEnded = ended
+            }
+        }
+    }
+
+    /**
+     * Makes the files of the subagent [agent], which has stopped, the session's own agent's. What the subagent was told of them
+     * is forgotten, so that what is left is told again.
+     */
+    private fun release(session: Session, agent: String) {
+        session.running -= agent
+        session.checkouts.values.filter { it.commander == agent }.forEach { it.commander = null }
+        for (state in session.files.values.filter { it.owner == agent }) {
+            state.owner = null
+            state.delivered.clear()
+            state.current?.folded?.clear()
+            state.current?.untold?.clear()
         }
     }
 
@@ -202,6 +254,7 @@ internal class Guidance(
                 establishBaseline(state, committed[state.relPath])
             }
             state.edited = true
+            state.owner = event.agent
             sessions.edits(session, state.worktree.root.resolve(state.relPath))
             wirings.need(state.worktree, state.relPath)
             submit(state, disk)
@@ -212,17 +265,20 @@ internal class Guidance(
     }
 
     /**
-     * What to refuse the end of the turn with: every finding the session introduced and left in place. Each checkout is looked
-     * at first, unless a look at it started after the session's last tool call that could have changed a file unseen. That is
-     * known only of a harness that tells of every tool call.
+     * What to refuse the end of the turn, or of the subagent [event] names, with: the files that hold findings it introduced
+     * and left in place. Each checkout is looked at first, unless a look at it started after the session's last tool call that
+     * could have changed a file unseen. That is known only of a harness that tells of every tool call. A subagent's end looks
+     * only at a checkout its own shell command may have changed since the last look. A file of a subagent that has not stopped
+     * does not hold the session's turn.
      *
      * @param fresh receives the findings a refusal tells the agent for the first time
      * @return null when the turn may end
      */
     private fun stop(session: Session, event: Event, record: Record, fresh: MutableList<Told>): String? {
         val asked = monotonic()
+        val actor = event.agent
         val looks =
-            session.checkouts.values.mapNotNull { checkout ->
+            session.checkouts.values.filter { actor == null || it.commander == actor }.mapNotNull { checkout ->
                 val look = if (checkout.looked && event.harness.setup.tellsEveryCall) checkout.survey else survey(checkout)
                 look?.let { checkout to it }
             }
@@ -231,29 +287,39 @@ internal class Guidance(
             adopt(session, checkout, look.join())
         }
         stats.record("tree state at stop µs", monotonic() - asked)
-        val edited = mine(session)
+        val edited = mine(session, actor)
         edited.forEach(::refresh)
-        fresh += gather(session, monotonic() + settings.stopWait, record)
+        fresh += gather(session, actor, monotonic() + settings.stopWait, record)
         val alone = alone(session)
         val byState = edited.associateWith { unresolved(it, alone) }
         val unresolved = byState.flatMap { (state, findings) -> findings.values.flatten().map { told(state, it) } }
         record.unresolved = unresolved.size
         record.resolved = byState.entries.sumOf { (state, findings) -> resolved(state, findings) }
-        return if (unresolved.isEmpty()) null else wording.remaining(fresh + (unresolved - fresh.toSet()))
+        session.left = unresolved
+        val holding = byState.filterValues { found -> found.values.any { it.isNotEmpty() } }.keys
+        return if (holding.isEmpty()) {
+            null
+        } else {
+            wording.remaining(holding.map { it.worktree.root.resolve(it.relPath) }, holding.map { it.worktree.root }.distinct(), event.cwd)
+        }
     }
 
+    /** The findings the last end of a turn or of a subagent in the session [id] found left in place, of which its reply names only the files. */
+    fun left(id: String): List<Told> =
+        sessions.get(id).left
+
     /**
-     * Folds every analysis that finishes by [deadline], a [monotonic] reading, and returns findings not yet told to the agent, as
-     * many as a reply holds. The rest stay untold and go out with later replies. Nothing is told about a file that no longer
+     * Folds every analysis that finishes by [deadline], a [monotonic] reading, and returns findings in the files of [actor], a
+     * subagent or with null the session's own agent, that it has not been told, as many as a reply holds. The rest stay untold and go out with later replies. Nothing is told about a file that no longer
      * holds what was analyzed: it is taken in as it is now. Nor about one another session has edited itself since. A compiler
      * error waits while a look at a checkout is under way: a shell command may have changed the file it is about another file's
      * use of.
      */
-    private fun gather(session: Session, deadline: Duration, record: Record): List<Told> {
+    private fun gather(session: Session, actor: String?, deadline: Duration, record: Record): List<Told> {
         val fresh = mutableListOf<Told>()
         val alone = alone(session)
         val unsettled = session.checkouts.values.any { it.survey != null }
-        for (state in mine(session)) {
+        for (state in mine(session, actor)) {
             val current = state.current ?: continue
             val lines by lazy { current.content.lines() }
             for (analyzer in current.analyses.keys - current.folded) {
@@ -287,9 +353,14 @@ internal class Guidance(
         return fresh
     }
 
-    /** The files the session has changed, but for those another session has edited itself since, which are that session's. */
-    private fun mine(session: Session): List<FileState> =
-        session.files.values.filter { it.edited && !sessions.editedByAnother(session, it.worktree.root.resolve(it.relPath)) }
+    /**
+     * The files the session has changed that are [actor]'s, a subagent's or with null its own agent's, but for those another
+     * session has edited itself since, which are that session's.
+     */
+    private fun mine(session: Session, actor: String?): List<FileState> =
+        session.files.values.filter {
+            it.edited && it.owner == actor && !sessions.editedByAnother(session, it.worktree.root.resolve(it.relPath))
+        }
 
     /**
      * Waits for the looks under way at the checkouts of the session [id] and takes in what they found, so that a test need not
@@ -379,6 +450,7 @@ internal class Guidance(
     /** Starts a look at [checkout] as the session knows it now, off the event's thread. */
     private fun survey(checkout: Checkout): CompletableFuture<Survey?> {
         checkout.looked = true
+        checkout.lookStarted = monotonic()
         val since = checkout.commit
         val seen = checkout.seen.toMap()
         val entered = FileTime.from(checkout.entered)
@@ -388,13 +460,19 @@ internal class Guidance(
     /**
      * Makes the files [survey] found the session's own: what each had before is its baseline, and what it has now is analyzed.
      * A file another session edited itself stays that session's. A file of the session's that no longer differs from the
-     * commit, as after a command put it back or deleted it, is taken in as it is now.
+     * commit, as after a command put it back or deleted it, is taken in as it is now. A file new to the session is the doing
+     * of the subagent whose shell command here started last, while it has not stopped and no look after that command's end was
+     * taken in before this one.
      */
     private fun adopt(session: Session, checkout: Checkout, survey: Survey?) {
         checkout.looked = checkout.looked && survey?.whole == true
         survey ?: return
         checkout.commit = survey.commit ?: checkout.commit
         checkout.seen += survey.modified
+        val owner = checkout.commander?.takeIf { it in session.running }
+        if (checkout.commandEnded?.let { checkout.lookStarted >= it } == true) {
+            checkout.commander = null
+        }
         val adopted = mutableSetOf<FileState>()
         for ((relPath, before) in survey.changed) {
             if (sessions.editedByAnother(session, checkout.worktree.root.resolve(relPath))) {
@@ -402,6 +480,9 @@ internal class Guidance(
             }
             val state = state(session, checkout.worktree.root.resolve(relPath)) ?: continue
             establishBaseline(state, before)
+            if (!state.edited) {
+                state.owner = owner
+            }
             state.edited = true
             wirings.need(state.worktree, state.relPath)
             refresh(state)

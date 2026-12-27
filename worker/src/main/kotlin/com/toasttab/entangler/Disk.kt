@@ -38,8 +38,9 @@ internal class Disk(
     private val texts = kept<String>(unused, now)
 
     /**
-     * Names each file's path, modification time and size. A directory's change when an entry is added, removed or renamed, so its
-     * stamp names the files in it when none is rewritten under the name it has.
+     * Names each file's path, modification time and size, and for a directory the names of its entries too: two entries added
+     * within one step of a file system's clock leave its modification time as it was. A directory's stamp therefore names the
+     * files in it when none is rewritten under the name it has.
      */
     fun stamp(files: List<Path?>): String =
         files.joinToString("|", transform = ::stamp)
@@ -79,10 +80,16 @@ internal class Disk(
     private fun stampOf(file: Path): String =
         try {
             file.fileSystem.provider().readAttributesIfExists(file, BasicFileAttributes::class.java)
-                ?.let { "$file:${it.lastModifiedTime().to(TimeUnit.NANOSECONDS)}:${it.size()}" }
+                ?.let { "$file:${it.lastModifiedTime().to(TimeUnit.NANOSECONDS)}:${it.size()}${if (it.isDirectory) entries(file) else ""}" }
                 ?: MISSING
         } catch (_: IOException) {
             MISSING
+        }
+
+    /** Names the entries of [directory] in a few characters. */
+    private fun entries(directory: Path): String =
+        Files.newDirectoryStream(directory).use { entries ->
+            ":" + sha256(entries.map { it.fileName.toString() }.sorted().joinToString("\u0000"))
         }
 }
 

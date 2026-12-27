@@ -76,11 +76,40 @@ internal object Scratch {
     const val ALONE_RELATIVE = "app/src/main/res/layout-land/entangler_regression_alone.xml"
     const val ALONE_RULE = "MissingDefaultResource"
 
+    const val IDS_RELATIVE = "app/src/main/res/layout/entangler_regression_ids.xml"
+
+    /**
+     * A layout that places one view below a view of [LAYOUT_RELATIVE], which is no sibling of it, and another below a view no
+     * layout has. Lint tells the two apart only when it reads the module's other layouts.
+     */
+    val LAYOUT_IDS =
+        """
+        <?xml version="1.0" encoding="utf-8"?>
+        <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <Space
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:layout_below="@id/entangler_regression" />
+
+            <Space
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:layout_below="@+id/entangler_regression_absent" />
+
+        </RelativeLayout>
+
+        """.trimIndent()
+    val IDS_RULES = listOf("NotSibling", "UnknownId")
+
     /** The scratch layouts, each with what it holds. */
-    val LAYOUTS = mapOf(LAYOUT_RELATIVE to LAYOUT_PROBLEMS, WIDE_RELATIVE to LAYOUT_CLEAN, ALONE_RELATIVE to LAYOUT_CLEAN)
+    val LAYOUTS =
+        mapOf(LAYOUT_RELATIVE to LAYOUT_PROBLEMS, WIDE_RELATIVE to LAYOUT_CLEAN, ALONE_RELATIVE to LAYOUT_CLEAN, IDS_RELATIVE to LAYOUT_IDS)
 
     /** The rules both must report in each scratch layout that breaks any. */
-    val LAYOUT_PLANTED = mapOf(LAYOUT_RELATIVE to LAYOUT_RULES, ALONE_RELATIVE to listOf(ALONE_RULE))
+    val LAYOUT_PLANTED = mapOf(LAYOUT_RELATIVE to LAYOUT_RULES, ALONE_RELATIVE to listOf(ALONE_RULE), IDS_RELATIVE to IDS_RULES)
     val CHECK_TASKS = listOf("spotlessCheck", "detekt")
 
     /** The analyzers that check a Kotlin file of [MODULE]. */

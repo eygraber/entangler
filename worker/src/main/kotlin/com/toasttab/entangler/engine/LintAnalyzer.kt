@@ -18,11 +18,13 @@ import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteIfExists
 import kotlin.io.path.exists
 import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.name
 
 /**
  * Android lint on one Kotlin file, one of a module's own Gradle scripts or one of its XML resource files, described as a
- * one-module project. A resource file is given with the files of its name for other configurations, which lint compares it with.
- * Its version, configuration, baseline and custom checks are the ones the module's build names. The module's lint options,
+ * one-module project. A resource file is given with the other XML resource files of its source set and of the main one, so
+ * that lint's checks across a module's resources run on all of them. Lint is told what it was given and leaves out the
+ * checks that say they need more, such as the module's sources beside its resources. Its version, configuration, baseline and custom checks are the ones the module's build names. The module's lint options,
  * classpath and SDK come from the lint model the build wrote.
  *
  * It runs in a bridge loaded next to the lint jars that keeps the compiler environment for a classpath alive between requests.
@@ -37,7 +39,7 @@ internal class LintAnalyzer(
      *
      * @property config the build's lint configuration, relative to the checkout
      * @property around the other files of the checkout the run reads where they are, relative to it
-     * @property beside the files lint compares a resource file with, relative to the checkout
+     * @property beside the other resource files lint is given with a resource file, relative to the checkout
      */
     private class Inputs(
         val target: Target,
@@ -116,7 +118,7 @@ internal class LintAnalyzer(
         val bridge = host.home.bridges.resolve("bridge-lint.jar")
         val toolClasspath = disk.jars(tool) + groovy + listOf(bridge)
         val toolStamp = disk.stamp(listOf(tool, bridge) + groovy)
-        val beside = if (kind == Kind.RESOURCE) configurations(worktree.root, target.relPath, disk::exists) else emptyList()
+        val beside = if (kind == Kind.RESOURCE) resourcesBeside(worktree.root, target.relPath) else emptyList()
         val around = directoryConfigs(target) + listOfNotNull(CATALOG.takeIf { kind == Kind.SCRIPT })
         val runs =
             classpaths.map { classpath ->
@@ -187,15 +189,15 @@ internal class LintAnalyzer(
     }
 
     /**
-     * Whether [issue], found in a resource file, is one a run on that file alone cannot tell: it turns on the module's other
-     * files, or says a class is missing that the module's sources declare and the build has yet to compile.
+     * Whether [issue], found in a resource file, says a class is missing that the module's sources declare and the build has yet
+     * to compile. Lint looks a class up among the compiled ones, and is given none of the module's sources with a resource file.
      */
     private fun beyond(inputs: Inputs, issue: Issue): Boolean {
         if (inputs.kind != Kind.RESOURCE) {
             return false
         }
         val module = inputs.target.worktree.root.resolve(inputs.classpath.module)
-        return issue.id in BEYOND_THE_FILE || (issue.id == MISSING_CLASS && declaredInSources(module, issue.message, host.disk::exists))
+        return issue.id == MISSING_CLASS && declaredInSources(module, issue.message, host.disk::exists)
     }
 
     /** Runs lint in the tree kept for the classpath, which one run holds at a time, as it does the classpath's compiler environment. */
@@ -207,6 +209,9 @@ internal class LintAnalyzer(
             val config = inputs.config?.let { shadow.mirror(root.resolve(it), it) }
             inputs.around.forEach { shadow.mirror(root.resolve(it), it) }
             val beside = inputs.beside.mapNotNull { shadow.mirror(root.resolve(it), it) }
+            if (inputs.kind == Kind.RESOURCE) {
+                resourceRoots(target.relPath).forEach { shadow.keep(it, inputs.beside) }
+            }
             val report = shadow.root.resolve("lint-report.xml")
             report.deleteIfExists()
             val manifest =
@@ -251,6 +256,7 @@ internal class LintAnalyzer(
                     path = shadow.file.toString(),
                     content = target.content,
                     checkTestSources = options.checkTestSources,
+                    everyResource = inputs.kind == Kind.RESOURCE,
                 )
             val reply = loaders.ask(inputs.toolStamp, inputs.toolClasspath) { it.analyze(request) }
             Report(reply.exit, if (report.exists()) issues(report, shadow) else null, !reply.reused)
@@ -328,6 +334,26 @@ internal fun configurations(root: Path, relPath: String, exists: (Path) -> Boole
         .sorted()
 }
 
+/** The resource directories lint is given with the resource file at [relPath]: its source set's and the main source set's. */
+internal fun resourceRoots(relPath: String): List<String> {
+    val own = relPath.substringBeforeLast('/').substringBeforeLast('/')
+    return listOf(own, "${own.substringBeforeLast('/').substringBeforeLast('/')}/main/res").distinct()
+}
+
+/**
+ * The other XML resource files under [root] that lint is given with the resource file at [relPath]: those of its
+ * [resourceRoots], which hold the ids, layouts and values its checks across a module's resources look up.
+ */
+internal fun resourcesBeside(root: Path, relPath: String): List<String> =
+    resourceRoots(relPath).flatMap { resources ->
+        entries(root.resolve(resources)).flatMap { type ->
+            entries(type).filter { it.name.endsWith(XML) }.map { "$resources/${type.name}/${it.name}" }
+        }
+    }.filter { it != relPath }.sorted()
+
+private fun entries(directory: Path): List<Path> =
+    runCatching { directory.listDirectoryEntries() }.getOrDefault(emptyList())
+
 /**
  * Whether a source file of the module at [module] is named after the class that [message] says is missing, of which [exists]
  * says whether a file is there. Lint looks a class up among the compiled ones, where one the build has yet to compile is not.
@@ -345,15 +371,16 @@ internal fun declaredInSources(module: Path, message: String, exists: (Path) -> 
 private val SEVERITY_FLAGS = listOf("--fatal" to "FATAL", "--error" to "ERROR", "--warning" to "WARNING", "--info" to "INFORMATIONAL")
 private const val INTERNAL_ERROR = "LintError"
 private const val GROOVY_SCRIPT = ".gradle"
+private const val XML = ".xml"
 
 /** Issues lint raises about the baseline and the checks it loaded, not about the file. */
 private val ABOUT_THE_RUN = setOf("LintBaseline", "LintBaselineFixed", "ObsoleteLintCustomCheck")
 
 /**
- * Issues in a resource file that turn on the rest of its module: an id another layout may give a view, a click handler its
- * sources may declare, and whether it depends on a library, which a project described by hand tells by the names of its jars.
+ * The one issue told from here by name. Lint declares that it can be told from a resource file alone, and looks the class up
+ * among the module's compiled ones. Giving lint the module's sources instead would index them in the compiler environment kept
+ * for the classpath, which every file of the module shares.
  */
-private val BEYOND_THE_FILE = setOf("UnknownId", "UnknownIdInLayout", "OnClick", "AppCompatResource")
 private const val MISSING_CLASS = "MissingClass"
 private val CLASS_NAME = Regex("`([\\w.$]+)`")
 private val SOURCE_DIRECTORIES = listOf("java", "kotlin")

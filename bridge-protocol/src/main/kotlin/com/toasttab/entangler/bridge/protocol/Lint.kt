@@ -23,6 +23,7 @@ interface LintProtocol {
  * @property empty an existing empty directory
  * @property path the file as the lint project lists it
  * @property checkTestSources whether every check also runs on test sources, as the build's lint options say
+ * @property everyResource whether the lint project lists every XML resource file its module's checks across resources read
  */
 class LintRequest(
     val args: List<String>,
@@ -32,6 +33,7 @@ class LintRequest(
     val path: String,
     val content: String,
     val checkTestSources: Boolean,
+    val everyResource: Boolean,
 )
 
 /**

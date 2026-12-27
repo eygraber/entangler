@@ -10,7 +10,8 @@ import kotlinx.serialization.json.JsonObject
 
 /**
  * Claude Code. Session starts and prompts go through the launcher, which starts a worker that is not running. Other events go
- * straight to HTTP, after every tool call. Claude Code takes new hooks up on its own.
+ * straight to HTTP, after every tool call. Claude Code takes new hooks up on its own. A tool call made in a subagent names the
+ * session and the subagent, and what holds a turn or a subagent is context it continues on, which the person is not shown.
  */
 class ClaudeCode : HookHarness() {
     override val name = "claude"
@@ -27,10 +28,13 @@ class ClaudeCode : HookHarness() {
                 Hook(Moment.BEFORE_TOOL, "Edit|Write|MultiEdit|Bash", Http(30)),
                 Hook(Moment.AFTER_TOOL, null, Http(5)),
                 Hook(Moment.STOP, null, Http(60)),
+                Hook(Moment.SUBAGENT_STOP, null, Http(60)),
             ),
             server = null,
             changed = "Claude Code: no additional setup. Open sessions pick the hooks up too.",
         )
+
+    override val holdsWithContext = true
 
     override fun written(tool: String, input: JsonObject): List<String> =
         if (tool in EDITORS) listOfNotNull(input.text("file_path")) else emptyList()

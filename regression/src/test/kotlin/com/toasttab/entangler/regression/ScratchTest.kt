@@ -44,7 +44,7 @@ class ScratchTest {
     }
 
     @Test
-    fun `the scratch layouts are one with the planted problems, the same for a wide screen, and one for a wide screen alone`() {
+    fun `the scratch layouts are one with the planted problems, the same for a wide screen, one for a wide screen alone, and one of ids`() {
         val names = Scratch.LAYOUTS.keys.map { it.substringAfter("/res/") }
 
         assertThat(
@@ -52,10 +52,12 @@ class ScratchTest {
         ).containsExactly(
             "layout/entangler_regression.xml",
             "layout-land/entangler_regression.xml",
-            "layout-land/entangler_regression_alone.xml"
+            "layout-land/entangler_regression_alone.xml",
+            "layout/entangler_regression_ids.xml",
         )
         assertThat(Scratch.LAYOUTS.filterValues { it == Scratch.LAYOUT_PROBLEMS }.keys).containsExactly(Scratch.LAYOUT_RELATIVE)
-        assertThat(Scratch.LAYOUT_PLANTED.keys).containsExactly(Scratch.LAYOUT_RELATIVE, Scratch.ALONE_RELATIVE)
+        assertThat(Scratch.LAYOUT_PLANTED.keys).containsExactly(Scratch.LAYOUT_RELATIVE, Scratch.ALONE_RELATIVE, Scratch.IDS_RELATIVE)
+        assertThat(Scratch.LAYOUT_IDS).contains("@id/${Scratch.LAYOUT_RELATIVE.substringAfterLast('/').removeSuffix(".xml")}\"")
     }
 
     @Test

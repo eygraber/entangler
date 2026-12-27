@@ -1,5 +1,6 @@
 package com.toasttab.entangler.bench
 
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.time.Duration
@@ -32,7 +33,10 @@ internal class Served(
     }
 
     override fun close() {
-        writer.close()
+        try {
+            writer.close()
+        } catch (_: IOException) {
+        }
         process.waitFor()
     }
 }
