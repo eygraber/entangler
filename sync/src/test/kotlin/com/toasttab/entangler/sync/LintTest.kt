@@ -86,8 +86,7 @@ class LintTest {
                 "config" to "lint.xml",
                 "baseline" to "lint-baseline.xml",
                 "models" to listOf("build/intermediates/lint_model/Release", "build/intermediates/lint_model/Debug"),
-                "libraries" to null,
-                "unread" to emptyList<String>()
+                "libraries" to null
             )
         )
     }
@@ -129,7 +128,7 @@ class LintTest {
     }
 
     @Test
-    fun `the kinds of source set a project has that no lint task is for are reported as unread`() {
+    fun `what each kind of source set a project has compiles against is reported, the kinds being those a variant has a classpath for`() {
         androidLint(project)
         project.tasks.register("lintAnalyzeDebugAndroidTest", AndroidLintAnalysisTask::class.java) {
             it.lintModelDirectory.set(project.layout.buildDirectory.dir("intermediates/android_test_lint_model/Debug"))
@@ -141,10 +140,9 @@ class LintTest {
         checkout.file("src/main/kotlin/A.kt")
         checkout.file("src/test/kotlin/ATest.kt")
 
-        val lint = checkout.reported().at("lint")
+        val libraries = checkout.reported().at("lint")["libraries"] as Map<*, *>
 
-        assertThat(lint["unread"]).isEqualTo(listOf("screenshotTest"))
-        assertThat((lint["libraries"] as Map<*, *>).keys).containsExactly("androidTest", "screenshotTest")
+        assertThat(libraries.keys).containsExactly("androidTest", "screenshotTest")
     }
 
     @Test
