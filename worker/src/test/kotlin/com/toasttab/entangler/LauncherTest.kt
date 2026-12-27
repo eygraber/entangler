@@ -152,6 +152,16 @@ class LauncherTest {
     }
 
     @Test
+    fun `an option where a file is expected asks for help, and nothing is synced, checked or formatted`() {
+        listen()
+
+        run("", "sync", "--help")
+        run("", "check", "-h", "One.kt")
+
+        assertThat(commands).containsExactly(listOf("help"), listOf("help")).inOrder()
+    }
+
+    @Test
     fun `a sync is of the current directory or of a path relative to it`() {
         listen()
 
