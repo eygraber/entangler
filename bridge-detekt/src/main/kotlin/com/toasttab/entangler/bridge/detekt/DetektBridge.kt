@@ -71,6 +71,9 @@ class DetektBridge :
     override fun trim(full: Boolean, idle: Duration): Int =
         slots(full).trim(idle)
 
+    override fun release(full: Boolean, setups: List<String>): Int =
+        slots(full).release(setups)
+
     override fun count(full: Boolean): Int =
         slots(full).all().count { it.holds() }
 
@@ -96,10 +99,10 @@ class DetektBridge :
                 }
             val target = setup.file(request.relPath, request.content, request.beside)
             val errors = mutableListOf<CompileError>()
-            var issues = if (request.full) typed(setup, target, errors) else setup.run(target)
+            var issues = if (request.full) typed(setup, target, errors, request.errorsOnly) else setup.run(target)
             if (errors.isNotEmpty() && request.beside.isNotEmpty()) {
                 val alone = mutableListOf<CompileError>()
-                val against = typed(setup, setup.file(request.relPath, request.content, emptyList()), alone)
+                val against = typed(setup, setup.file(request.relPath, request.content, emptyList()), alone, request.errorsOnly)
                 if (alone.isEmpty()) {
                     errors.clear()
                     issues = against
@@ -122,9 +125,9 @@ class DetektBridge :
 
     /**
      * Adds the syntax error or the compiler errors in [target] to [errors]. Only when there are none does it run the rules with type
-     * resolution, because rules are not written for source that does not compile.
+     * resolution, because rules are not written for source that does not compile, and not when only the errors are asked for.
      */
-    private fun typed(setup: Setup, target: KtFile, errors: MutableList<CompileError>): List<Issue> {
+    private fun typed(setup: Setup, target: KtFile, errors: MutableList<CompileError>, errorsOnly: Boolean): List<Issue> {
         PsiTreeUtil.findChildOfType(target, PsiErrorElement::class.java)?.let {
             errors += error(it, it.errorDescription, CompileError.SYNTAX)
             return emptyList()
@@ -135,7 +138,7 @@ class DetektBridge :
                     it.severity == KaSeverity.ERROR &&
                         it.factoryName !in ONE_FILE_ERRORS
                 }.forEach { errors += error(it.psi, it.defaultMessage, it.factoryName) }
-                if (errors.isEmpty()) setup.run(target) else emptyList()
+                if (errors.isEmpty() && !errorsOnly) setup.run(target) else emptyList()
             }
         } finally {
             setup.forget()

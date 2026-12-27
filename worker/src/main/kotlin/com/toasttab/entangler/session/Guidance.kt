@@ -80,6 +80,9 @@ internal class Guidance(
             val fresh = mutableListOf<Told>()
             var blocked: String? = null
             var advice: String? = null
+            if (session.resting) {
+                wake(session)
+            }
             val concerned = enter(session, event)
             recheck(session)
             val actor = event.agent
@@ -162,6 +165,26 @@ internal class Guidance(
     }
 
     /**
+     * Reads again the files of a session that rested: each as it is now, against what its checkout's commit holds, which is
+     * what an edit goes by that found no baseline. A file git cannot answer for is left out until the session changes it
+     * again. What the agent was told of each file stays told.
+     */
+    private fun wake(session: Session) {
+        session.resting = false
+        for ((root, states) in session.files.values.filter { it.edited }.groupBy { it.worktree.root }) {
+            val committed = readCommitted(root, "HEAD", states.map { it.relPath })
+            for (state in states) {
+                if (committed == null) {
+                    state.edited = false
+                } else {
+                    establishBaseline(state, committed[state.relPath])
+                    refresh(state)
+                }
+            }
+        }
+    }
+
+    /**
      * Notes that the subagent [actor] has a shell command in [concerned] that [ended] then, or is under way when that is null.
      * A command of the session's own agent changes nothing about whose doing a look's finds are.
      */
@@ -228,7 +251,7 @@ internal class Guidance(
             if (disk != null || file.notExists()) {
                 establishBaseline(state, disk)
             }
-            event.proposed(disk)?.let { scheduler.submit(Target(state.worktree, state.relPath, it)) }
+            event.proposed(disk)?.let { scheduler.submit(Target(state.worktree, state.relPath, it), holder = session.id) }
         }
     }
 
@@ -242,7 +265,7 @@ internal class Guidance(
             val (worktree, relPath) = worktrees.find(file) ?: return@let
             val content = readSource(file)
             if (content != null && worktree.root.resolve(relPath) !in session.files) {
-                scheduler.submit(Target(worktree, relPath, content))
+                scheduler.submit(Target(worktree, relPath, content), holder = session.id)
             }
         }
         val edited = mutableSetOf<FileState>()
@@ -527,7 +550,7 @@ internal class Guidance(
     private fun state(session: Session, file: Path): FileState? {
         val (worktree, relPath) = worktrees.find(file) ?: return null
         checkout(session, worktree)
-        return session.files.getOrPut(worktree.root.resolve(relPath)) { FileState(worktree, relPath) }
+        return session.files.getOrPut(worktree.root.resolve(relPath)) { FileState(worktree, relPath, session.id) }
     }
 
     private fun establishBaseline(state: FileState, content: String?) {
@@ -551,7 +574,7 @@ internal class Guidance(
         snapshot(state, snapshot.content).let { planned -> if (planned.agrees(snapshot)) snapshot else planned }
 
     private fun snapshot(state: FileState, content: String): Snapshot =
-        Snapshot(content, wirings.of(state.worktree), scheduler.submit(Target(state.worktree, state.relPath, content)))
+        Snapshot(content, wirings.of(state.worktree), scheduler.submit(Target(state.worktree, state.relPath, content), holder = state.holder))
 
     private fun told(state: FileState, finding: Finding): Told =
         Told(state.relPath, state.worktree.root.resolve(state.relPath), finding)

@@ -9,6 +9,9 @@ interface DetektProtocol {
     /** Closes the setups with or without type resolution that have gone unused for [idle]. Returns how many it closed. */
     fun trim(full: Boolean, idle: Duration): Int
 
+    /** Closes the setups with or without type resolution named [setups] that no request is using. Returns how many it closed. */
+    fun release(full: Boolean, setups: List<String>): Int
+
     /** How many setups with or without type resolution are alive. */
     fun count(full: Boolean): Int
 }
@@ -19,6 +22,8 @@ interface DetektProtocol {
  * @property setup names the configuration, rule jars and classpath, which requests with the same name share once built
  * @property limit how many setups of this kind to keep
  * @property full whether to run with type resolution
+ * @property errorsOnly whether to stop at the file's syntax and compiler errors and run no rules, which only a request with
+ * type resolution can ask
  * @property basePath the checkout
  * @property beside other files of the module as they are now, which the file resolves against ahead of the classpath
  * @property plugins the rule jars
@@ -30,6 +35,7 @@ class DetektRequest(
     val setup: String,
     val limit: Int,
     val full: Boolean,
+    val errorsOnly: Boolean,
     val basePath: String,
     val relPath: String,
     val content: String,

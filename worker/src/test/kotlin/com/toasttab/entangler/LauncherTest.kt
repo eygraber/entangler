@@ -33,15 +33,22 @@ private class Ran(
     val exit: Int
 )
 
+/** The port of an installation that names none. */
+private const val PORT = 47912
+
 /**
  * The launcher in an installation of its own, short enough in its path for the socket, with nothing built in it. The worker it
- * finds, when one listens, is the test's.
+ * finds, when one listens, is the test's. Every run has a home directory and a runtime directory inside the installation, so
+ * nothing is written where a person's own worker keeps its files.
  */
 @Timeout(60)
 class LauncherTest {
     private val home = Files.createTempDirectory(Path.of("/tmp"), "launcher").toRealPath()
     private val launcher = home.resolve("bin").createDirectories().resolve("entangle")
     private val elsewhere = Files.createTempDirectory("elsewhere").toRealPath()
+    private val user = home.resolve("user").createDirectories()
+    private val runtime = home.resolve("r")
+    private val standIns = home.resolve("standins").createDirectories()
     private val events = CopyOnWriteArrayList<Event>()
     private val commands = CopyOnWriteArrayList<List<String>>()
 
@@ -63,6 +70,8 @@ class LauncherTest {
             onError = { _, failure -> throw failure },
         )
 
+    private val uid = ProcessBuilder("id", "-u").start().inputStream.readAllBytes().toString(Charsets.UTF_8).trim()
+
     init {
         Files.copy(Path.of(System.getProperty("entangler.launcher")), launcher)
         launcher.toFile().setExecutable(true)
@@ -75,8 +84,21 @@ class LauncherTest {
     }
 
     private fun listen() {
-        worker.listenUnix(home.resolve("var/run").createDirectories().resolve("worker.sock"))
+        worker.listenUnix(runtime.resolve("entangler/$PORT").createDirectories().resolve("worker.sock"))
     }
+
+    /** Puts a stand-in for `uname` first on the path of the runs that are given [named], which says the system is [system]. */
+    private fun named(system: String): Map<String, String> {
+        val uname = standIns.resolve("uname")
+        Files.writeString(uname, "#!/bin/sh\necho $system\n")
+        uname.toFile().setExecutable(true)
+        return mapOf("PATH" to "$standIns:/usr/bin:/bin")
+    }
+
+    /** What the launcher says of where the worker's files are, by what it calls each. */
+    private fun where(environment: Map<String, String>): Map<String, String> =
+        run("", "where", environment = environment).output.lines().filter { it.isNotEmpty() }
+            .associate { it.substringBefore(' ') to it.substringAfter(' ') }
 
     /**
      * Runs the launcher in [elsewhere] with [words] and [environment] added to its own, sending it [input]. A run in which the
@@ -87,6 +109,8 @@ class LauncherTest {
             val sent = events.size to commands.size
             val builder = ProcessBuilder(listOf(launcher.toString()) + words).directory(elsewhere.toFile())
             builder.environment().remove("PWD")
+            builder.environment().keys.removeIf { it.startsWith("ENTANGLER_") || it.startsWith("XDG_") }
+            builder.environment() += mapOf("HOME" to user.toString(), "XDG_RUNTIME_DIR" to runtime.toString())
             builder.environment() += environment
             val process = builder.start()
             process.outputStream.use { it.write(input.toByteArray()) }
@@ -219,7 +243,7 @@ class LauncherTest {
      * Starts a worker through the launcher with a stand-in for the JVM, which writes down the words it was started with and
      * stays until the test's worker listens. Returns those words.
      */
-    private fun started(environment: Map<String, String>): List<String> {
+    private fun started(environment: Map<String, String>, built: String = "build/install/worker/lib"): List<String> {
         val words = home.resolve("words")
         val listening = home.resolve("listening")
         val java = home.resolve("java")
@@ -231,6 +255,9 @@ class LauncherTest {
                 *-version*) echo " java.specification.version = 27" >&2 ;;
                 *)
                     printf '%s' "${'$'}{LC_ALL:-}" >$home/locale
+                    printf '%s\n' "${'$'}ENTANGLER_PORT" "${'$'}ENTANGLER_LOGS" "${'$'}ENTANGLER_CACHE" "${'$'}ENTANGLER_RUNTIME" \
+                        "${'$'}ENTANGLER_CONFIG" >$home/named
+                    echo printed
                     printf '%s\n' "$@" >$words.next
                     mv $words.next $words
                     while [ -d $home ] && [ ! -e $listening ]; do
@@ -241,7 +268,7 @@ class LauncherTest {
             """.trimIndent() + "\n"
         )
         java.toFile().setExecutable(true)
-        Files.createFile(home.resolve("build/install/worker/lib").createDirectories().resolve("worker.jar"))
+        Files.createFile(home.resolve(built).createDirectories().resolve("worker.jar"))
         val answering =
             thread {
                 while (!Files.exists(words)) {
@@ -263,7 +290,168 @@ class LauncherTest {
     fun `the caller's JVM options follow the launcher's, so that they win`() {
         val words = started(mapOf("JAVA_OPTS" to "-Dfirst=1", "ENTANGLER_OPTS" to "-Xmx3g"))
 
-        assertThat(words).containsAtLeast("-Xmx2g", "-Dfirst=1", "-Xmx3g", "com.toasttab.entangler.MainKt", "serve", home.toString()).inOrder()
+        assertThat(words).containsAtLeast("-Xms4g", "-Xmx4g", "-Dfirst=1", "-Xmx3g", "com.toasttab.entangler.MainKt", "serve", home.toString())
+            .inOrder()
+    }
+
+    @Test
+    fun `a source checkout runs the worker it built`() {
+        assertThat(started(emptyMap())).containsAtLeast("-cp", "$home/build/install/worker/lib/*").inOrder()
+    }
+
+    @Test
+    fun `a distribution runs the worker in lib beside the launcher's directory`() {
+        assertThat(started(emptyMap(), built = "lib")).containsAtLeast("-cp", "$home/lib/*").inOrder()
+    }
+
+    @Test
+    fun `the worker is told its port and directories, and what it prints goes to its logs, which only its runtime directory hides`() {
+        started(emptyMap())
+        val named = where(emptyMap())
+
+        assertThat(Files.readAllLines(home.resolve("named")))
+            .containsExactly("$PORT", named["logs"], named["cache"], named["runtime"], named["config"])
+            .inOrder()
+        assertThat(Files.readString(Path.of(named.getValue("logs"), "worker.out"))).isEqualTo("printed\n")
+        assertThat(Files.getPosixFilePermissions(Path.of(named.getValue("runtime"))).map { it.name }).containsExactly(
+            "OWNER_READ",
+            "OWNER_WRITE",
+            "OWNER_EXECUTE"
+        )
+        assertThat(named.getValue("logs")).startsWith("$user/")
+        assertThat(Files.exists(home.resolve("var"))).isFalse()
+    }
+
+    @Test
+    fun `what the worker printed is moved aside once it is past 8 MB, in place of what was moved aside before`() {
+        val logs = home.resolve("logs").createDirectories()
+        Files.write(logs.resolve("worker.out"), ByteArray(8 * 1024 * 1024 + 1))
+        Files.writeString(logs.resolve("worker.1.out"), "earlier")
+
+        started(mapOf("ENTANGLER_LOGS" to logs.toString()))
+
+        assertThat(Files.size(logs.resolve("worker.1.out"))).isEqualTo(8L * 1024 * 1024 + 1)
+        assertThat(Files.readString(logs.resolve("worker.out"))).isEqualTo("printed\n")
+    }
+
+    @Test
+    fun `what the worker printed stays where it is while it is within 8 MB`() {
+        val logs = home.resolve("logs").createDirectories()
+        Files.writeString(logs.resolve("worker.out"), "before\n")
+
+        started(mapOf("ENTANGLER_LOGS" to logs.toString()))
+
+        assertThat(Files.readString(logs.resolve("worker.out"))).isEqualTo("before\nprinted\n")
+        assertThat(Files.exists(logs.resolve("worker.1.out"))).isFalse()
+    }
+
+    @Test
+    fun `on macOS the logs, the cache and the settings go under the Library of the person's home, by port`() {
+        val named = where(named("Darwin") + mapOf("ENTANGLER_PORT" to "47999", "XDG_RUNTIME_DIR" to "", "TMPDIR" to "$home/t/"))
+
+        assertThat(named).containsExactly(
+            "port", "47999",
+            "logs", "$user/Library/Logs/entangler/47999",
+            "cache", "$user/Library/Caches/entangler/47999",
+            "runtime", "$home/t/entangler-$uid/47999",
+            "config", "$user/Library/Application Support/entangler/47999",
+            "socket", "$home/t/entangler-$uid/47999/worker.sock",
+        )
+    }
+
+    @Test
+    fun `elsewhere they go where the XDG directories are, which are under the person's home unless named`() {
+        val usual = where(named("Linux"))
+        val set = mapOf("XDG_STATE_HOME" to "/x/state", "XDG_CACHE_HOME" to "/x/cache", "XDG_CONFIG_HOME" to "/x/config")
+        val moved = where(named("Linux") + set)
+
+        assertThat(usual).containsExactly(
+            "port", "$PORT",
+            "logs", "$user/.local/state/entangler/$PORT",
+            "cache", "$user/.cache/entangler/$PORT",
+            "runtime", "$runtime/entangler/$PORT",
+            "config", "$user/.config/entangler/$PORT",
+            "socket", "$runtime/entangler/$PORT/worker.sock",
+        )
+        assertThat(moved - "socket" - "runtime" - "port").containsExactly(
+            "logs",
+            "/x/state/entangler/$PORT",
+            "cache",
+            "/x/cache/entangler/$PORT",
+            "config",
+            "/x/config/entangler/$PORT",
+        )
+    }
+
+    @Test
+    fun `a directory named in the environment is used as it is`() {
+        val set =
+            mapOf(
+                "ENTANGLER_LOGS" to "/x/logs",
+                "ENTANGLER_CACHE" to "/x/cache",
+                "ENTANGLER_RUNTIME" to "/x/run",
+                "ENTANGLER_CONFIG" to "/x/config"
+            )
+
+        assertThat(where(set) - "port").containsExactly(
+            "logs", "/x/logs",
+            "cache", "/x/cache",
+            "runtime", "/x/run",
+            "config", "/x/config",
+            "socket", "/x/run/worker.sock",
+        )
+    }
+
+    @Test
+    fun `a source checkout's port is the one var-port names, unless the environment names one, and a distribution reads no such file`() {
+        Files.writeString(home.resolve("var").createDirectories().resolve("port"), "47914\n")
+
+        val checkout = where(emptyMap())["port"]
+        val named = where(mapOf("ENTANGLER_PORT" to "47916"))["port"]
+        Files.createFile(home.resolve("lib").createDirectories().resolve("worker.jar"))
+        val distribution = where(emptyMap())["port"]
+        val refused = run("", "where", environment = mapOf("ENTANGLER_PORT" to "http"))
+
+        assertThat(listOf(checkout, named, distribution)).containsExactly("47914", "47916", "$PORT").inOrder()
+        assertThat(refused.errors).isEqualTo("entangler: ENTANGLER_PORT is not a port: http\n")
+        assertThat(refused.exit).isEqualTo(2)
+    }
+
+    @Test
+    fun `a temporary directory whose name leaves the socket's path no room gives way to one under tmp`() {
+        val long = "$home/${"t".repeat(80)}"
+
+        val named = where(mapOf("XDG_RUNTIME_DIR" to "", "TMPDIR" to long))
+
+        assertThat(named["socket"]).isEqualTo("/tmp/entangler-$uid/$PORT/worker.sock")
+    }
+
+    @Test
+    fun `a runtime directory named in the environment that leaves the socket's path no room is refused`() {
+        val long = "/tmp/${"r".repeat(100)}"
+
+        val ran = run(STOP, "hook", "claude", environment = mapOf("ENTANGLER_RUNTIME" to long))
+
+        assertThat(ran.errors).isEqualTo(
+            "entangler: a Unix socket's path can have 103 bytes, and $long/worker.sock has more. " +
+                "Name a shorter directory in ENTANGLER_RUNTIME.\n"
+        )
+        assertThat(ran.exit).isEqualTo(1)
+    }
+
+    @Test
+    fun `a distribution has nothing to build and is not updated with git, and says how it is updated`() {
+        Files.createFile(home.resolve("lib").createDirectories().resolve("worker.jar"))
+
+        val built = run("", "build")
+        val updated = run("", "update")
+
+        assertThat(built.errors)
+            .isEqualTo("entangler: this installation has no source to build. It is updated by installing a newer release in its place.\n")
+        assertThat(updated.errors)
+            .isEqualTo("entangler: this installation is not a git checkout. It is updated by installing a newer release in its place.\n")
+        assertThat(listOf(built.exit, updated.exit)).containsExactly(1, 1)
+        assertThat(commands).isEmpty()
     }
 
     @Test

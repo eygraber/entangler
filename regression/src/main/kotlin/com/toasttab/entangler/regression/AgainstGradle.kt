@@ -28,7 +28,8 @@ internal class AgainstGradle : CliktCommand(name = "against-gradle") {
         resources too, so it also holds for lint on every XML resource of the module's main sources, which are four scratch
         layouts: one with three problems, the same layout for a wide screen with none, one for a wide screen alone, which is
         a problem, and one that names a view of the first layout and a view no layout has. Then holds when the worker's format command leaves an unformatted scratch file as the module's Spotless task
-        leaves it.
+        leaves it. Last, holds when the worker says a scratch file that uses what only the debug variant compiles against does
+        not compile for release, with the errors the module's release compilation reports, at the same places.
 
         Gradle is run only here, to be compared with: the worker never runs it to answer. Builds the to-do app first, which needs
         an Android SDK, and takes as long as those Gradle tasks do.
@@ -36,11 +37,14 @@ internal class AgainstGradle : CliktCommand(name = "against-gradle") {
 
     override fun run() {
         val status =
-            withTodo(telling = false, scratch = listOf(Scratch.RELATIVE, TEST_RELATIVE) + Scratch.LAYOUTS.keys) { prepared ->
+            withTodo(
+                telling = false,
+                scratch = listOf(Scratch.RELATIVE, TEST_RELATIVE, Scratch.VARIANT_RELATIVE) + Scratch.LAYOUTS.keys
+            ) { prepared ->
                 val worktree = prepared.worktree
                 val testPath = worktree.resolve(TEST_RELATIVE)
                 val launch = { words: List<String> -> prepared.worker.launcher(*words.toTypedArray()) }
-                val comparison = GradleComparison(prepared.checks, worktree, launch, { gradle(worktree, it) })
+                val comparison = GradleComparison(prepared.checks, worktree, launch, { gradle(worktree, it) }) { gradleErrors(worktree, it) }
                 worktree.resolve(Scratch.RELATIVE).writeText(Scratch.TYPED_PROBLEMS)
                 testPath.parent.createDirectories()
                 testPath.writeText(Scratch.PROBLEMS.replace(Scratch.NAME, TEST_NAME))
@@ -51,6 +55,9 @@ internal class AgainstGradle : CliktCommand(name = "against-gradle") {
                 testPath.deleteExisting()
                 Scratch.LAYOUTS.keys.forEach { worktree.resolve(it).deleteExisting() }
                 comparison.format()
+                worktree.resolve(Scratch.RELATIVE).deleteExisting()
+                worktree.resolve(Scratch.VARIANT_RELATIVE).writeText(Scratch.VARIANT)
+                comparison.variant()
             }
         throw ProgramResult(status)
     }
@@ -59,12 +66,14 @@ internal class AgainstGradle : CliktCommand(name = "against-gradle") {
 /**
  * Says through [checks] whether the worker and Gradle agree on the files of the to-do app's [worktree]. [launcher] runs the worker's
  * launcher with the words it is given and [gradle] runs the module's tasks it is given, and each returns what was printed.
+ * [failing] runs the module's tasks it is given and returns what Gradle wrote to its error stream.
  */
 internal class GradleComparison(
     private val checks: Checks,
     private val worktree: Path,
     private val launcher: (List<String>) -> String,
     private val gradle: (List<String>) -> String,
+    private val failing: (List<String>) -> String,
 ) {
     /** Compares what each analyzer of the worker reports in the module's files with what the task that runs that analyzer reports. */
     fun analyzers() {
@@ -126,6 +135,22 @@ internal class GradleComparison(
             "$relative: ${compared(analysis, expected)}".takeIf { analysis.outcome != "OK" || analysis.findings != expected }
         }
 
+    /**
+     * Compares the compiler errors the worker says the scratch file that uses what only the debug variant has does not compile
+     * for release with, and the errors Gradle's task that compiles the module for release reports in it.
+     */
+    fun variant() {
+        val path = worktree.resolve(Scratch.VARIANT_RELATIVE)
+        val said = launcher(listOf("check", path.toString()))
+        val told = TOLD.findAll(said).map { CompilerError(it.groupValues[1].toInt(), it.groupValues[2].toInt(), it.groupValues[3]) }.toSet()
+        val printed = failing(listOf(Scratch.VARIANT_TASK))
+        val reported = compilerErrors(printed, path)
+        val what =
+            "the worker says the file that uses what only debug has does not compile for ${Scratch.VARIANT_TOLD}, " +
+                "as Gradle's ${Scratch.VARIANT_TASK} does"
+        checks.expect(told.isNotEmpty() && told == reported, what, "the worker: ${told.sorted()}, Gradle: ${reported.sorted()}\n$said")
+    }
+
     /** Compares the unformatted scratch file as the worker's format command leaves it with the file as the module's format task leaves it. */
     fun format() {
         val path = worktree.resolve(Scratch.RELATIVE)
@@ -138,6 +163,31 @@ internal class GradleComparison(
         checks.expect(path.readText() == formatted && formatted != Scratch.UNFORMATTED, what, printed)
     }
 }
+
+/** A compiler error at a place in a file, in the compiler's words. */
+internal data class CompilerError(
+    val line: Int,
+    val column: Int,
+    val message: String,
+) : Comparable<CompilerError> {
+    override fun compareTo(other: CompilerError): Int =
+        compareValuesBy(this, other, { it.line }, { it.column }, { it.message })
+
+    override fun toString(): String =
+        "$line:$column $message"
+}
+
+/** The errors the Kotlin compiler reports in [file] among what Gradle [printed]. */
+internal fun compilerErrors(printed: String, file: Path): Set<CompilerError> =
+    COMPILER_ERROR.findAll(printed).filter { Path.of(it.groupValues[1]) == file }
+        .map { CompilerError(it.groupValues[2].toInt(), it.groupValues[3].toInt(), it.groupValues[4].trim()) }
+        .toSet()
+
+/** Runs the module's [tasks] as [gradle] does and returns the end of what Gradle wrote to its error stream. */
+internal fun gradleErrors(worktree: Path, tasks: List<String>): String =
+    run(listOf("./gradlew", "--continue", "--console=plain", "-q") + tasks.map { "${Scratch.MODULE}:$it" }, worktree)
+        .errors
+        .takeLast(GRADLE_OUTPUT_KEPT)
 
 /** A Gradle task that runs an analyzer on the module's main sources, and where under the module it writes its [report]. */
 private data class Task(
@@ -185,3 +235,9 @@ private const val BUILD_SCRIPT = "build.gradle.kts"
 private const val TEST_NAME = Scratch.NAME + "Test"
 private val TEST_RELATIVE = Scratch.RELATIVE.replace("/src/main/", "/src/test/").replace(Scratch.NAME, TEST_NAME)
 private const val GRADLE_OUTPUT_KEPT = 4000
+
+/** A line of `check` that tells a compiler error for the variant the scratch file does not compile for: its place and the compiler's words. */
+private val TOLD = Regex("""(?m)^\s+(\d+):(\d+) \S+: does not compile for ${Scratch.VARIANT_TOLD}: (.*)$""")
+
+/** A line the Kotlin compiler prints for an error: the file, the place and its words. */
+private val COMPILER_ERROR = Regex("""(?m)^e: file://(\S+?):(\d+):(\d+) (.*)$""")

@@ -10,6 +10,9 @@ interface LintProtocol {
     /** Closes the compiler environments that have gone unused for [idle]. Returns how many it closed. */
     fun trim(idle: Duration): Int
 
+    /** Closes the compiler environments named [environments] that no request is using. Returns how many it closed. */
+    fun release(environments: List<String>): Int
+
     /** How many compiler environments are alive. */
     fun count(): Int
 }

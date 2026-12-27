@@ -3,21 +3,39 @@ package com.toasttab.entangler.client
 import java.nio.file.Path
 import kotlin.io.path.isExecutable
 
-/** An entangler checkout: the worker's files under its [home]. */
+/**
+ * An entangler installation, a source checkout or a distribution: its launcher is under [home], and its worker keeps what it
+ * writes elsewhere.
+ *
+ * @property socket the worker's socket
+ * @property events the worker's event log
+ * @property port the port the worker takes HTTP hooks on
+ */
 class Installation(
-    val home: Path
+    val home: Path,
+    val socket: Path,
+    val events: Path,
+    val port: Int
 ) {
-    val socket: Path = home.resolve("var/run/worker.sock")
-    val launcher: Path = home.resolve("bin/entangle")
-    val events: Path = home.resolve("var/log/events.jsonl")
-    val port: Path = home.resolve("var/port")
+    val launcher: Path = home.resolve(LAUNCHER)
 
     companion object {
+        /** The installation at [home], whose launcher says where its worker's files are. */
+        fun at(home: Path): Installation {
+            val asking = listOf(home.resolve(LAUNCHER).toString(), "where")
+            val said = run(asking).orFail(asking).lineSequence().associate { it.substringBefore(' ') to it.substringAfter(' ', "") }
+            val port = said["port"]?.toIntOrNull()
+            val socket = said["socket"]?.takeIf { it.isNotEmpty() }
+            val logs = said["logs"]?.takeIf { it.isNotEmpty() }
+            check(port != null && socket != null && logs != null) { "${asking.first()} does not say where its worker's files are" }
+            return Installation(home, Path.of(socket), Path.of(logs).resolve("events.jsonl"), port)
+        }
+
         /** The installation whose launcher is in the closest directory at or above [start]. */
         fun above(start: Path): Installation =
             generateSequence(start.toAbsolutePath()) { it.parent }
-                .firstOrNull { it.resolve("bin/entangle").isExecutable() }
-                ?.let { Installation(it.toRealPath()) }
+                .firstOrNull { it.resolve(LAUNCHER).isExecutable() }
+                ?.let { at(it.toRealPath()) }
                 ?: error("no entangler checkout at or above $start")
 
         /** The installation this program was built in. */
@@ -25,3 +43,5 @@ class Installation(
             above(Path.of(Installation::class.java.protectionDomain.codeSource.location.toURI()))
     }
 }
+
+private const val LAUNCHER = "bin/entangle"

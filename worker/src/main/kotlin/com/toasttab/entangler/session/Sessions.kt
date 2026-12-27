@@ -19,6 +19,7 @@ import java.time.Instant
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
 
 /** What an analyzer can say by some deadline about a snapshot, or about the change from one snapshot to another. */
@@ -120,10 +121,15 @@ private fun Snapshot.uncompiled(baseline: Snapshot?, deadline: Duration): Readin
     return if (baseline == null || before?.verdict?.outcome == Outcome.OK) Reading.Findings(errors) else null
 }
 
-/** What a session knows about one file it has changed. */
+/**
+ * What a session knows about one file it has changed.
+ *
+ * @property holder the session, as the scheduler knows the agent session that holds the compiler sessions its analyses use
+ */
 internal class FileState(
     val worktree: Worktree,
-    val relPath: String
+    val relPath: String,
+    val holder: String
 ) {
     /** The file before the session first changed it. Null content means the file did not exist. */
     var baseline: Snapshot? = null
@@ -171,9 +177,21 @@ internal class Checkout(
     var commandEnded: Duration? = null
 }
 
-internal class Session {
+internal class Session(
+    val id: String
+) {
     /** Held while one of the session's events is handled, so its events are handled one at a time. */
     val turn = ReentrantLock()
+
+    /** When the session last sent an event, a reading of the clock its idle time is measured by. */
+    @Volatile
+    var heard: Duration = Duration.ZERO
+
+    /**
+     * Whether the session went idle and gave up what its files held and how they were analyzed. Its next event reads the
+     * files again.
+     */
+    var resting = false
 
     /** The files the session has changed, by real path: a file reached through a link is the same file. */
     val files = mutableMapOf<Path, FileState>()
@@ -199,22 +217,50 @@ internal class Session {
 
     /** What Gradle said of builds it could not configure, as far as the agent has been told. */
     val unconfigured = mutableSetOf<String>()
+
+    /**
+     * Gives up the content of each file the session changed, as it was before and as it is, with the analyses of both, and
+     * what the looks at its checkouts found. Which files it changed and what the agent was told of them stays.
+     */
+    fun rest() {
+        resting = true
+        files.values.removeIf { !it.edited }
+        for (state in files.values) {
+            state.baseline = null
+            state.baselineKnown = false
+            state.current = null
+        }
+        for (checkout in checkouts.values) {
+            checkout.survey = null
+            checkout.looked = false
+        }
+    }
 }
 
 /**
- * The sessions that sent an event within the idle limit. One that has not is forgotten, with the files it edited.
+ * The sessions that sent an event within the time they are kept for. One that has not is forgotten, with the files it edited.
  *
- * @param now the clock the idle limit is measured by, a reading like [monotonic]'s
+ * A session that has sent no event for the idle time rests: it keeps which files it changed and what the agent was told, and
+ * gives up the rest, which is most of what it holds in memory.
+ *
+ * @param kept how long after its last event a session is remembered
+ * @param idle how long after its last event a session rests
+ * @param now the clock both are measured by, a reading like [monotonic]'s
+ * @param release closes the compiler sessions the session of an id held, and returns how many
  */
 internal class Sessions(
-    idleLimit: Duration,
-    now: () -> Duration
+    kept: Duration,
+    private val idle: Duration,
+    private val now: () -> Duration,
+    private val release: (String) -> Int
 ) {
     private val editors = ConcurrentHashMap<Path, Session>()
     private val sessions =
-        Caffeine.newBuilder().expireAfterAccess(idleLimit).ticker { now().toNanos() }.executor(Runnable::run)
+        Caffeine.newBuilder().expireAfterAccess(kept).ticker { now().toNanos() }.executor(Runnable::run)
             .removalListener<String, Session> { _, session, _ -> editors.values.removeIf { it === session } }
             .build<String, Session>()
+    private val rests = AtomicInteger()
+    private val closed = AtomicInteger()
 
     val size: Int
         get() {
@@ -222,8 +268,44 @@ internal class Sessions(
             return sessions.estimatedSize().toInt()
         }
 
+    /** How many of the sessions are resting. */
+    val resting: Int
+        get() = sessions.asMap().values.count { it.resting }
+
+    /** How many times a session went to rest, and how many compiler sessions that closed. */
+    val rested: Pair<Int, Int>
+        get() = rests.get() to closed.get()
+
     fun get(id: String): Session =
-        sessions.get(id) { Session() }.also { it.lastEvent = Instant.now() }
+        sessions.get(id) { Session(id) }.also {
+            it.lastEvent = Instant.now()
+            it.heard = now()
+        }
+
+    /**
+     * Has each session rest that has sent no event for the idle time, and closes the compiler sessions it held that no other
+     * session holds. A session whose event is being handled is not idle. Returns how many went to rest.
+     */
+    fun rest(): Int {
+        val quiet = now() - idle
+        var rested = 0
+        for (session in sessions.asMap().values) {
+            if (session.resting || session.heard > quiet || !session.turn.tryLock()) {
+                continue
+            }
+            try {
+                if (session.heard <= quiet) {
+                    session.rest()
+                    closed.addAndGet(release(session.id))
+                    rested++
+                }
+            } finally {
+                session.turn.unlock()
+            }
+        }
+        rests.addAndGet(rested)
+        return rested
+    }
 
     /** Records that [session] edited [file] itself, which makes the file that session's over any that saw it change in a shell command. */
     fun edits(session: Session, file: Path) {

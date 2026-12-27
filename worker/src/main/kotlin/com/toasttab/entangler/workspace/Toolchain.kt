@@ -1,22 +1,19 @@
 package com.toasttab.entangler.workspace
 
 import com.toasttab.entangler.Fresh
-import com.toasttab.entangler.Home
 import org.tomlj.Toml
 import org.tomlj.TomlTable
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 import java.time.Duration
-import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.exists
-import kotlin.io.path.isDirectory
 
 /**
- * An analyzer this tool fetches.
+ * An analyzer whose version a build's catalog can pin.
  *
- * @property key names the analyzer in `tools/build.gradle.kts` and in the directory its jars are fetched into
+ * @property key names the analyzer in a model's `follows`
  * @property groups the Maven groups and plugin ids a version catalog lists the analyzer's version under
  */
 internal enum class Tool(
@@ -39,14 +36,12 @@ internal fun lintVersion(agp: String): String? =
     agp.substringBefore('.').toIntOrNull()?.let { "${it + AGP_TO_LINT_MAJOR}.${agp.substringAfter('.')}" }
 
 /**
- * Locates the analyzer jars for the versions a build names, and the rule artifacts a worktree or a donor has built.
+ * Reads what a version catalog pins, and locates the rule artifacts a worktree or a donor has built.
  *
  * @param fresh how long it is believed that a file or directory is there or not before that is looked up again
  */
 internal class Toolchain(
-    private val home: Home,
-    fresh: Duration,
-    private val log: (String) -> Unit
+    fresh: Duration
 ) {
     private class Versions(
         val stamp: FileTime,
@@ -55,10 +50,7 @@ internal class Toolchain(
 
     private val versions = ConcurrentHashMap<Path, Versions>()
     private val catalogs = Fresh<Path, Versions?>(fresh)
-    private val directories = Fresh<Path, Boolean>(fresh)
     private val artifacts = Fresh<Pair<Path, String>, Path?>(fresh)
-    private val fetching = ConcurrentHashMap.newKeySet<String>()
-    private val failed = ConcurrentHashMap<String, Instant>()
 
     /** What the catalog at [catalog] pins now, by key. Empty without the catalog. */
     fun versions(catalog: Path): Map<String, String> =
@@ -70,37 +62,6 @@ internal class Toolchain(
         }
         val stamp = Files.getLastModifiedTime(catalog)
         return versions[catalog]?.takeIf { it.stamp == stamp } ?: Versions(stamp, catalogVersions(catalog)).also { versions[catalog] = it }
-    }
-
-    /**
-     * The directory of jars for [tool] at [version], or null while it is missing or being fetched. A missing tool is fetched in the
-     * background with the tool's own Gradle build, so it is there for later requests. A fetch that leaves it missing is not
-     * repeated for ten minutes.
-     */
-    fun tool(tool: Tool, version: String): Path? {
-        val name = "${tool.key}-$version"
-        val directory = home.tools.resolve(name)
-        if (name !in fetching && directories.get(directory) { it.isDirectory() }) {
-            return directory
-        }
-        val resting = failed[name]?.let { Duration.between(it, Instant.now()) < FETCH_REST } == true
-        if (!resting && fetching.add(name)) {
-            log("fetching ${tool.key} $version")
-            Thread.ofVirtual().start {
-                val command = listOf(home.root.resolve(WRAPPER).toString(), "-q", ":tools:fetch", "-P${tool.key}.version=$version")
-                val output = ProcessBuilder.Redirect.appendTo(home.logs.resolve("fetch.log").toFile())
-                val exit =
-                    runCatching {
-                        ProcessBuilder(command).directory(home.root.toFile()).redirectErrorStream(true).redirectOutput(output).start().waitFor()
-                    }.getOrDefault(-1)
-                if (!directory.isDirectory()) {
-                    failed[name] = Instant.now()
-                }
-                fetching.remove(name)
-                log("fetch ${tool.key} $version exit=$exit")
-            }
-        }
-        return null
     }
 
     /** The artifact at [relPath] as built in this worktree, else the most recently built copy among the donors. */
@@ -147,5 +108,4 @@ internal fun catalogReferences(toml: TomlTable): Map<String, Set<String>> {
 
 private val RICH_VERSION_KEYS = listOf("require", "strictly", "prefer")
 private const val COMPOSE_DETEKT_MODULE = "io.nlopez.compose.rules:detekt:"
-private val FETCH_REST = Duration.ofMinutes(10)
 private const val AGP_TO_LINT_MAJOR = 23

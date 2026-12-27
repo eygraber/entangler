@@ -5,6 +5,7 @@ import com.toasttab.entangler.cli.Check
 import com.toasttab.entangler.cli.Report
 import com.toasttab.entangler.engine.Analyzer
 import com.toasttab.entangler.engine.Finding
+import com.toasttab.entangler.engine.Holders
 import com.toasttab.entangler.engine.Outcome
 import com.toasttab.entangler.engine.Plan
 import com.toasttab.entangler.engine.ResultCache
@@ -27,6 +28,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
 import java.time.InstantSource
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.exists
@@ -61,6 +63,7 @@ private val TWENTY = "class A {\n" + "    val a = name!!\n".repeat(20) + "}\n"
 private val CLAUDE = ClaudeCode()
 private val CODEX = Codex()
 private val SYNC_LIMIT = Duration.ofMinutes(2)
+private val IDLE = Duration.ofMinutes(20)
 private const val MISTYPED = "class A {\n    fun use() {\n        mistyped()\n    }\n}\n"
 private const val TYPED_PROJECT =
     """{"path": ":app", "dir": "app", "script": "app/build.gradle", "lint": {"agp": "9.5.1", "models": []}, "tasks": {"detektMain": ["detekt-tr"]}}"""
@@ -98,6 +101,14 @@ private class Marked(
     @Volatile
     var strict = true
 
+    /** The compiler sessions it was told to close, of which it keeps one, named for itself. */
+    val released = CopyOnWriteArrayList<String>()
+
+    override fun release(environments: Collection<String>): Int {
+        released += environments
+        return environments.size
+    }
+
     override fun plan(target: Target): Plan =
         if (wirings.of(target.worktree).models.isEmpty()) {
             Plan.NotApplicable
@@ -105,7 +116,7 @@ private class Marked(
             Plan.Skip("classpath", "nothing is built yet")
         } else {
             val strict = strict
-            Plan.Run("marked $strict", null) {
+            Plan.Run("marked $strict", Plan.Session("marked", "marked", listOf("marked"))) {
                 Verdict(
                     if ("broken" in target.content) Outcome.DEGRADED else Outcome.OK,
                     target.content.lines().mapIndexedNotNull { index, line ->
@@ -194,16 +205,21 @@ class GuidanceTest {
             warmUpRuns = 0,
             stats = stats,
             history = SessionHistory(Duration.ofMinutes(1), InstantSource.system()),
+            holders = Holders(8),
             now = ::monotonic,
             onError = { _, _ -> },
         )
     private val events = Journal(home.logs, "events")
+
+    /** How far ahead of the clock the sessions' idle time is measured by. */
+    private var ahead = Duration.ZERO
+    private val sessions = Sessions(Duration.ofHours(1), IDLE, { monotonic() + ahead }, scheduler::released)
     private val guidance =
         Guidance(
             Worktrees(),
             wirings,
             scheduler,
-            Sessions(Duration.ofHours(1), ::monotonic),
+            sessions,
             events,
             settings,
             stats,
@@ -291,6 +307,34 @@ class GuidanceTest {
 
         assertThat(stopped).isEqualTo("""{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"${naming(SOURCE)}"}}""")
         assertThat(left.map { "${it.relPath} ${it.finding.line} ${it.finding.rule}" }).containsExactly("$SOURCE 3 Marked")
+    }
+
+    @Test
+    fun `a session that went idle gives up its compiler sessions, and when it returns it is told only what it was not told before`() {
+        sync()
+        synced.main.resolve(SOURCE).writeText(AFTER)
+        val edited = hook("PostToolUse", EDIT)
+        settle()
+        val told = edited + hook("UserPromptSubmit")
+        ahead += IDLE + Duration.ofMinutes(1)
+
+        val rested = sessions.rest()
+        val returned = hook("UserPromptSubmit")
+        settle()
+        val again = hook("UserPromptSubmit")
+        synced.main.resolve(SOURCE).writeText(LONGER)
+        val changed = hook("PostToolUse", EDIT)
+        settle()
+        val later = changed + hook("UserPromptSubmit")
+        hook("Stop")
+
+        assertThat(told).contains("3:1 detekt Marked")
+        assertThat(rested).isEqualTo(1)
+        assertThat(marked.released).containsExactly("marked")
+        assertThat(returned + again).doesNotContain("detekt Marked")
+        assertThat(later).contains("4:1 detekt Marked")
+        assertThat(later).doesNotContain("3:1 detekt Marked")
+        assertThat(guidance.left("s").map { it.finding.line }).containsExactly(3, 4).inOrder()
     }
 
     @Test

@@ -19,7 +19,6 @@ import java.net.URI
 import java.nio.file.Path
 import java.time.Duration
 import kotlin.io.path.readLines
-import kotlin.io.path.readText
 
 /** What one analyzer said of a check: its [outcome] and findings, and the milliseconds from request to result and inside the analyzer. */
 internal data class Analysis(
@@ -74,7 +73,7 @@ internal class Client(
     val files: Path = installation.home.resolve("bench/todo-files.txt")
 
     /** Where the worker takes Claude Code's HTTP hooks. */
-    val hookUrl: URI by lazy { URI("http://127.0.0.1:${installation.port.readText().trim()}/hook/claude") }
+    val hookUrl: URI by lazy { URI("http://127.0.0.1:${installation.port}/hook/claude") }
 
     /** What the worker says of itself. */
     fun status(): String =

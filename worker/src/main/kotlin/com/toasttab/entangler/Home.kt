@@ -2,32 +2,64 @@ package com.toasttab.entangler
 
 import java.nio.file.Path
 import kotlin.io.path.exists
-import kotlin.io.path.readText
-import kotlin.io.path.writeText
 
-/** Where the tool keeps its own state. Everything it writes lives under [root]. */
+/**
+ * Where a worker keeps what it writes, each kind in a directory of its own. The launcher decides them and names them to the
+ * worker it starts.
+ *
+ * @property logs the logs and the stats
+ * @property cache what can be made again: synced models, lint's cache, the last answer about a newer version and scratch files
+ * @property run the socket and the lock, in a directory only the person can read
+ * @property config the mode, once someone sets it
+ */
+internal class Directories(
+    val logs: Path,
+    val cache: Path,
+    val run: Path,
+    val config: Path
+)
+
+/**
+ * An installation and where its worker keeps its state. Nothing is written under [root].
+ *
+ * An installation is a distribution, with the worker's jars in `lib` beside the launcher's directory, or a source checkout, which
+ * builds that distribution into `build/install/worker`.
+ *
+ * @property port the port the worker listens on for HTTP, which tells the installations of one machine apart
+ */
 internal class Home(
-    val root: Path
+    val root: Path,
+    val port: Int,
+    directories: Directories
 ) {
-    val run: Path = root.resolve("var/run")
+    /** Whether the installation is a source checkout, which is built where it is and updated with git. */
+    val source: Boolean = !root.resolve(WORKER_JAR).exists()
+    private val distribution: Path = if (source) root.resolve("build/install/worker") else root
+    val run: Path = directories.run
     val socket: Path = run.resolve("worker.sock")
     val lock: Path = run.resolve("worker.lock")
-    private val port: Path = root.resolve("var/port")
-    val mode: Path = root.resolve("var/mode")
-    val update: Path = root.resolve("var/update.json")
-    val cache: Path = root.resolve("var/cache")
-    val logs: Path = root.resolve("var/log")
-    val tools: Path = root.resolve("var/tools")
-    val scratch: Path = root.resolve("var/tmp")
-    val sync: Path = root.resolve("var/sync")
-    val syncScript: Path = root.resolve("build/install/worker/sync/model.init.gradle")
-    val syncLogic: Path = root.resolve("build/install/worker/sync/sync.jar")
-    val bridges: Path = root.resolve("build/install/worker/bridges")
+    val mode: Path = directories.config.resolve("mode")
+    val logs: Path = directories.logs
+    val update: Path = directories.cache.resolve("update.json")
+    val cache: Path = directories.cache
+    val scratch: Path = directories.cache.resolve("tmp")
+    val sync: Path = directories.cache.resolve("sync")
+    val syncScript: Path = distribution.resolve("sync/model.init.gradle")
+    val syncLogic: Path = distribution.resolve("sync/sync.jar")
+    val bridges: Path = distribution.resolve("bridges")
     val launcher: Path = root.resolve("bin/entangle")
-
-    /** The port the worker listens on for HTTP: the one `var/port` names, which is written with the usual one when it names none. */
-    fun httpPort(): Int =
-        port.takeIf { it.exists() }?.readText()?.trim()?.toIntOrNull() ?: DEFAULT_PORT.also { port.writeText("$it\n") }
 }
 
-private const val DEFAULT_PORT = 47912
+/**
+ * The installation at [root] with the port and the directories the launcher named in [environment], or null when it names
+ * them not, as when the worker is started by anything else.
+ */
+internal fun homeOf(root: Path, environment: Map<String, String>): Home? {
+    val named = DIRECTORIES.map { environment[it]?.takeIf(String::isNotEmpty)?.let(Path::of) ?: return null }
+    val port = environment[PORT]?.toIntOrNull() ?: return null
+    return Home(root, port, Directories(named[0], named[1], named[2], named[3]))
+}
+
+private const val WORKER_JAR = "lib/worker.jar"
+private const val PORT = "ENTANGLER_PORT"
+private val DIRECTORIES = listOf("ENTANGLER_LOGS", "ENTANGLER_CACHE", "ENTANGLER_RUNTIME", "ENTANGLER_CONFIG")

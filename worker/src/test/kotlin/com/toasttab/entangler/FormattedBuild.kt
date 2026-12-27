@@ -77,6 +77,22 @@ internal val ktlintRepository: Path by lazy {
     repository
 }
 
+internal val DETEKT_VERSION: String = System.getProperty("entangler.detekt")
+
+/**
+ * A Maven repository in a directory of its own that publishes detekt's command line as this build fetched it, each jar under a
+ * name of its own, so that a build resolves the detekt its plugin runs from it without a network.
+ */
+internal val detektRepository: Path by lazy {
+    val repository = Files.createTempDirectory("detekt-repository").toRealPath()
+    val jars = System.getProperty("entangler.detektJars").split(File.pathSeparator).map(Path::of)
+    val cli = jars.first { it.name == "detekt-cli-$DETEKT_VERSION.jar" }
+    val others = jars - cli
+    others.forEachIndexed { index, jar -> publish(repository, "fetched.detekt", "jar$index", "1", jar, emptyList()) }
+    publish(repository, "dev.detekt", "detekt-cli", DETEKT_VERSION, cli, others.indices.map { "fetched.detekt:jar$it:1" })
+    repository
+}
+
 /**
  * A build whose root project is a Kotlin project that runs detekt and, through Spotless, ktlint with [ruleSet], a limit on line
  * length that the build sets and a rule that its `.editorconfig` turns off. A second format tidies text files. Its repositories
@@ -104,6 +120,7 @@ internal class FormattedBuild(
 
             repositories {
                 maven { url = uri('$ktlintRepository') }
+                maven { url = uri('$detektRepository') }
                 maven { url = uri('built') }
             }
 

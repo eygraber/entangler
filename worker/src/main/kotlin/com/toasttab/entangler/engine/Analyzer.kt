@@ -72,10 +72,12 @@ internal sealed interface Plan {
      * A compiler session a run keeps alive for later runs.
      *
      * @property purpose what the session is for, the same for a session and the one that replaces it when its inputs change
+     * @property environments the names the analyzer keeps the run's compiler sessions under, which [Analyzer.release] takes
      */
     class Session(
         val name: String,
-        val purpose: String
+        val purpose: String,
+        val environments: List<String>
     )
 
     /**
@@ -98,6 +100,10 @@ internal interface Analyzer {
     /** Closes what the analyzer keeps alive between requests and has not used for [idle]. */
     fun trim(idle: Duration) {
     }
+
+    /** Closes the compiler sessions kept under the names [environments] that no run is using, and returns how many. */
+    fun release(environments: Collection<String>): Int =
+        0
 
     /** What the analyzer is keeping alive between requests, or null when it keeps nothing. */
     fun kept(): String? =

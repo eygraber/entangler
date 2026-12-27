@@ -5,6 +5,7 @@ import org.codehaus.groovy.ast.builder.AstBuilder
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.attributes.Attribute
+import org.gradle.api.file.FileCollection
 import org.gradle.api.file.FileSystemLocation
 import org.gradle.api.provider.Provider
 import java.io.File
@@ -14,6 +15,12 @@ private const val LINT_TASKS = "com.android.build.gradle.internal.lint."
 private val ANALYZING = setOf("AndroidLintTask", "AndroidLintTextOutputTask", "AndroidLintGlobalTask", "AndroidLintAnalysisTask")
 private val REWRITING = listOf("lintFix", "updateLintBaseline")
 private const val ANALYSIS = "lintAnalyze"
+
+/** The lint tasks that hold the lint tool they run. */
+private val RUNNING = listOf("AndroidLintAnalysisTask", "AndroidLintTask")
+
+/** The configuration the Android Gradle plugin resolves lint through, by the name the plugin gives it. */
+private const val LINT_TOOL = "androidLintTool"
 
 /**
  * A project's Android lint.
@@ -70,7 +77,7 @@ internal fun ProjectReader.lint(): Lint? {
     val kinds = kinds(variants)
     val dsl = dsl()
     val directories = models.sortedWith(compareBy({ it.unusual }, { it.kind }, { it.task })).map { it.directory }.distinct()
-    return Lint(
+    val model =
         entry(
             "agp" to agp(lintTypes.keys.first()),
             "version" to project.providers.gradleProperty("android.experimental.lint.version").orNull,
@@ -80,10 +87,27 @@ internal fun ProjectReader.lint(): Lint? {
             "models" to directories,
             "libraries" to libraries(variants, kinds, directories),
             "groovy" to GROOVY
-        ),
+        )
+    try {
+        model["classpath"] = tool(lintTypes).map(::rel)
+    } catch (failure: Exception) {
+        model["unable"] = unable(failure)
+    }
+    return Lint(
+        model,
         usual,
         lintTypes.filterValues { it.endsWith(".AndroidLintAnalysisTask") }.keys.map { it.removePrefix(ANALYSIS) }.filter { it.isNotEmpty() }
     )
+}
+
+/**
+ * The jars the Android Gradle plugin runs lint from: those the first task that runs lint holds as its lint tool's classpath,
+ * and without such a task those of the configuration the plugin resolves lint through.
+ */
+private fun ProjectReader.tool(lintTypes: Map<String, String>): Set<File> {
+    val running = lintTypes.filterValues { type -> RUNNING.any { type.endsWith(".$it") } }.keys.sorted()
+    val held = running.firstNotNullOfOrNull { name -> task(name).readOrNull<Any>("lintTool")?.read<FileCollection>("classpath") }
+    return (held ?: project.configurations.findByName(LINT_TOOL))?.files.orEmpty()
 }
 
 /**

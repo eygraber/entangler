@@ -25,10 +25,23 @@ internal fun ProjectReader.detektTasks(): List<Entry> =
         )
     }.filter { (it["sources"] as List<*>).isNotEmpty() }
 
-/** The project's detekt: the version and the plugins it runs [tasks] with. */
-internal fun ProjectReader.detekt(tasks: List<Entry>): Entry =
-    entry(
-        "version" to project.extensions.findByName("detekt")?.read<Provider<String>?>("toolVersion")?.orNull,
-        "plugins" to declared(project.configurations.findByName("detektPlugins")),
-        "tasks" to tasks
-    )
+/**
+ * The project's detekt: the version, the plugins it declares and the jars it runs [tasks] with, which are those the first of
+ * them resolves for detekt itself and for its plugins. Jars Gradle cannot resolve are reported as `unable`.
+ */
+internal fun ProjectReader.detekt(tasks: List<Entry>): Entry {
+    val detekt =
+        entry(
+            "version" to project.extensions.findByName("detekt")?.read<Provider<String>?>("toolVersion")?.orNull,
+            "plugins" to declared(project.configurations.findByName("detektPlugins")),
+            "tasks" to tasks
+        )
+    try {
+        val first = task(tasks.first()["name"] as String)
+        detekt["classpath"] = first.read<FileCollection>("detektClasspath").files.map(::rel)
+        detekt["pluginClasspath"] = first.read<FileCollection>("pluginClasspath").files.map(::rel)
+    } catch (failure: Exception) {
+        detekt["unable"] = unable(failure)
+    }
+    return detekt
+}

@@ -87,6 +87,10 @@ internal class DetektTask(
  * which nothing runs unless the build says so.
  *
  * @property plugins rule jars built in the repository, as paths, and published ones, as coordinates
+ * @property classpath the jars the build runs detekt from, as its Gradle resolved them: one built in the repository relative to
+ * the checkout, and one Gradle fetched where its cache holds it
+ * @property pluginClasspath the jars of the rules the build adds to detekt, resolved likewise
+ * @property unable why Gradle could not resolve those jars, or null when it did
  * @property plain the tasks without type resolution that `check` runs, or all of them when it runs none
  * @property typed the tasks with type resolution that `check` runs, and those set up differently from every task without it,
  * which is how a build sets up one that it runs by name
@@ -94,6 +98,9 @@ internal class DetektTask(
 internal class DetektWiring(
     val version: String?,
     val plugins: List<String>,
+    val classpath: List<String>,
+    val pluginClasspath: List<String>,
+    val unable: String?,
     tasks: List<DetektTask>
 ) {
     private val untyped = tasks.filter { !it.typed }.sortedBy { it.name }
@@ -119,6 +126,8 @@ internal class DetektWiring(
  * project has such sources. Each is a jar's path, or `project:<path>` for a project of the build
  * @property variants the variants each of the project's tasks that run nothing but lint runs it for, by the task's name
  * @property groovy the jars of the Groovy the build's Gradle runs on, with which lint reads a Groovy build script
+ * @property classpath the jars the Android Gradle plugin runs lint from, as the build's Gradle resolved them
+ * @property unable why Gradle could not resolve those jars, or null when it did
  */
 internal class LintWiring(
     val agp: String?,
@@ -129,7 +138,25 @@ internal class LintWiring(
     val models: List<String>,
     val libraries: Map<String, List<String>>,
     val variants: Map<String, List<String>>,
-    val groovy: List<String>
+    val groovy: List<String>,
+    val classpath: List<String>,
+    val unable: String?
+) {
+    /** The lint version the project runs: the one its build names, else the one of its Android Gradle plugin. */
+    val runs: String? = version ?: agp?.let(::lintVersion)
+}
+
+/**
+ * An analyzer as a project's build resolved it.
+ *
+ * @property jars the jars it runs from, as the sync reported them
+ * @property unable why Gradle could not resolve them, or null when it did
+ */
+internal data class ResolvedTool(
+    val name: String,
+    val version: String?,
+    val jars: List<String>,
+    val unable: String?
 )
 
 /** One step of a Spotless format, with the id its state has in the build's model. */
@@ -294,14 +321,12 @@ internal class BuildModel(
  *
  * @property unsynced the builds, by directory, that have no model synced from build logic like the worktree's
  * @param scriptHash names the content a file of the worktree has now
- * @param versions what a version catalog of the worktree pins now, by key
  * @param modified when a file of the worktree was last written, which is the epoch for one that is missing
  */
 internal class Wiring(
     val models: List<BuildModel>,
     val unsynced: List<String>,
     private val scriptHash: (String) -> String,
-    private val versions: (String) -> Map<String, String>,
     private val modified: (String) -> Instant,
 ) {
     private val holders = Fresh<String, List<ProjectWiring>>(FRESH)
@@ -375,29 +400,16 @@ internal class Wiring(
     fun at(dir: String): ProjectWiring? =
         models.firstNotNullOfOrNull { current(it, dir) }
 
-    /** [synced] as the worktree's catalog has it now, when a catalog pinned it at the sync. */
-    fun version(tool: Tool, synced: String): String =
-        models.asSequence().flatMap {
-            it.follows
-        }.firstOrNull { it.tool == tool.key && it.version == synced }?.let { versions(it.catalog)[it.key] }
-            ?: synced
-
-    /** The lint version a project runs: the one its build names, else the one of its Android Gradle plugin as the catalog has that now. */
-    fun versionOf(lint: LintWiring): String? =
-        lint.version ?: lint.agp?.let { lintVersion(version(Tool.ANDROID_LINT, it)) }
-
-    /** Every analyzer version the projects run, as the worktree's catalogs have them now. */
-    fun tools(): Set<Pair<Tool, String>> =
-        projects.flatMapTo(sortedSetOf(compareBy({ it.first }, { it.second }))) { project ->
+    /** Every analyzer the projects' builds resolved jars for, each once for each version and set of jars. */
+    fun tools(): List<ResolvedTool> =
+        projects.flatMap { project ->
+            val detekt = project.detekt
             listOfNotNull(
-                project.detekt?.version?.let { Tool.DETEKT to version(Tool.DETEKT, it) },
-                project.lint?.let(::versionOf)?.let { Tool.ANDROID_LINT to it },
-            ) +
-                project.detekt?.plugins.orEmpty().mapNotNull(::composeDetektVersion).map {
-                    Tool.COMPOSE_DETEKT to
-                        version(Tool.COMPOSE_DETEKT, it)
-                }
-        }
+                detekt?.let { ResolvedTool(DETEKT, it.version, it.classpath, it.unable) },
+                detekt?.pluginClasspath?.takeIf { it.isNotEmpty() }?.let { ResolvedTool(DETEKT_RULES, null, it, null) },
+                project.lint?.let { ResolvedTool(LINT, it.runs, it.classpath, it.unable) },
+            )
+        }.distinct().sortedWith(compareBy({ it.name }, { it.version.orEmpty() }))
 
     /** Every rule jar the projects name that is built in the repository. A published one that Gradle fetched is not. */
     fun artifacts(): Set<String> =
@@ -434,6 +446,9 @@ internal val SETTINGS = listOf("settings.gradle", "settings.gradle.kts")
 internal val PROJECT_SCRIPTS = BUILD_SCRIPTS + SETTINGS
 internal const val SPOTLESS = "spotless"
 internal const val DETEKT = "detekt"
+
+/** What the jars of the rules a build adds to detekt are listed as. */
+internal const val DETEKT_RULES = "detekt rules"
 
 /** detekt with type resolution. */
 internal const val DETEKT_TYPED = "detekt-tr"

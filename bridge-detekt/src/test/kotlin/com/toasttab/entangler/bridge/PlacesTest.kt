@@ -74,6 +74,20 @@ class PlacesTest {
     }
 
     @Test
+    fun `releasing disposes the named places that nobody is using, and leaves the others`() {
+        use("a", 9)
+        use("b", 9)
+        val held = places.enter("c") { Place("c") }
+
+        val released = places.release(listOf("a", "c", "absent"))
+
+        assertThat(released).isEqualTo(1)
+        assertThat(disposed).containsExactly("a")
+        assertThat(places.all().map { it.key }).containsExactly("b", "c")
+        places.leave(held, 9)
+    }
+
+    @Test
     fun `trim disposes the places unused for longer than the idle time`() {
         use("a", 9)
         use("b", 9)

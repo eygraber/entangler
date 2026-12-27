@@ -1,6 +1,7 @@
 package com.toasttab.entangler
 
 import java.time.Duration
+import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
@@ -10,7 +11,7 @@ internal enum class Mode {
     OFF,
 }
 
-/** Limits read from the environment at start, and the mode, which a file under `var/` keeps from one worker to the next. */
+/** Limits read from the environment at start, and the mode, which a file keeps from one worker to the next once someone sets it. */
 internal class Settings(
     private val home: Home,
     environment: Map<String, String>
@@ -26,6 +27,15 @@ internal class Settings(
 
     /** How long a compiler session may go unused before it is closed. */
     val sessionIdle: Duration = Duration.ofMinutes(environment["ENTANGLER_SESSION_IDLE_MINUTES"]?.toLongOrNull() ?: 30)
+
+    /**
+     * How long after its last event an agent session keeps the contents and analyses of its files in memory and the compiler
+     * sessions it used alive.
+     */
+    val agentIdle: Duration = Duration.ofMinutes(environment["ENTANGLER_AGENT_IDLE_MINUTES"]?.toLongOrNull() ?: AGENT_IDLE_MINUTES)
+
+    /** How many agent sessions keep the compiler sessions they used alive at once. */
+    val agentLimit: Int = environment["ENTANGLER_AGENT_SESSIONS"]?.toIntOrNull()?.coerceAtLeast(1) ?: AGENT_SESSIONS
 
     /** How many times an analyzer repeats its first run on a Kotlin file, so the JVM compiles its code before the next changes arrive. */
     val warmUpRuns: Int = environment["ENTANGLER_WARM_UP_RUNS"]?.toIntOrNull() ?: 150
@@ -43,6 +53,7 @@ internal class Settings(
     /** Sets the mode to the one [requested] names, in any case, and returns it, or null when it names none. */
     fun mode(requested: String): Mode? {
         val mode = named(requested) ?: return null
+        home.mode.parent.createDirectories()
         home.mode.writeText("${mode.name.lowercase()}\n")
         current = mode
         return mode
@@ -51,3 +62,12 @@ internal class Settings(
     private fun named(text: String): Mode? =
         Mode.entries.firstOrNull { it.name == text.trim().uppercase() }
 }
+
+/**
+ * Longer than an agent waits on one build or a person on one reply, and shorter than the 30 minutes after which an unused
+ * compiler session is closed anyway.
+ */
+private const val AGENT_IDLE_MINUTES = 20L
+
+/** A live session's compiler sessions hold 0.2 to 0.3 GB, so this many hold at most 2.4 GB of the default 4 GB heap. */
+private const val AGENT_SESSIONS = 8

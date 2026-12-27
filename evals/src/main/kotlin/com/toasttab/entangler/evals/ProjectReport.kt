@@ -29,7 +29,7 @@ internal class ProjectReport(
             throw refusal("no results at ${project.results}")
         }
         val rows = ran(records(project.results))
-        val quality = qualityReport(rows, records(project.quality)) { short(it.need("model")) }
+        val quality = qualityReport(rows, records(project.quality))
         echo(projectReport(rows, records(project.grades), project.variable) + quality, trailingNewline = false)
     }
 }
@@ -170,7 +170,8 @@ private fun steps(sessions: List<Session>, log: List<String>, samples: List<Stri
 private fun lines(file: Path): List<String> =
     if (file.exists()) file.toFile().readLines(Charsets.ISO_8859_1) else emptyList()
 
-private fun short(model: String): String =
+/** [model] without what comes before its family and version. */
+internal fun short(model: String): String =
     model.split(Regex("claude-|gpt-")).last()
 
 private fun middle(group: List<Session>, key: (Session) -> Double?): Double? =

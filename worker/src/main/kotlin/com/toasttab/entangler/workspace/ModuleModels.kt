@@ -46,6 +46,8 @@ internal class LintOptions(
  * @property checks the lint checks the libraries on the classpath ship, which lint runs beside the build's own
  * @property modeled whether a lint model covers the sources. Without one the classpath is the main sources' with what a sync
  * found for the source set
+ * @property variant the variant the lint model is of, as the build names it
+ * @property written when the build wrote the lint model, in epoch milliseconds
  */
 internal class ModuleClasspath(
     val module: String,
@@ -64,6 +66,8 @@ internal class ModuleClasspath(
     val uses: List<String>,
     val modeled: Boolean,
     val checks: List<Path>,
+    val variant: String,
+    val written: Long,
 ) {
     /** Names everything a compiler session for this classpath is built from. Equal for worktrees that share build outputs. */
     val identity: String = sha256(listOf(stamp, module, test, android, compileTarget, boot, entries, friends).joinToString("|"))
@@ -190,6 +194,13 @@ internal class ModuleModels(
      */
     fun asked(worktree: Worktree, module: String, sources: String): List<ModuleClasspath> =
         preferred(worktree).mapNotNull { find(worktree, module, sources, it) }.distinctBy { it.origin }
+
+    /**
+     * The classpath [sources] compile against for [variant], from a lint model the build wrote for that variant, or null when it
+     * has written none that covers them.
+     */
+    fun of(worktree: Worktree, module: String, sources: String, variant: String): ModuleClasspath? =
+        find(worktree, module, sources, variant)?.takeIf { it.modeled && it.variant.equals(variant, ignoreCase = true) }
 
     /** The model that covers [sources] now and its classpath with what has been rebuilt since [known] was read. */
     private fun look(sources: Sources, known: Resolved?): Resolved {
@@ -384,6 +395,8 @@ internal class ModuleModels(
             (known + added).toList(),
             beyond == null,
             checks,
+            place.coverage.variant,
+            place.coverage.stamp,
         )
     }
 

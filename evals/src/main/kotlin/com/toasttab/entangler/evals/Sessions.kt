@@ -114,15 +114,7 @@ internal fun harnessHome(directory: Path, harness: String, source: String, arm: 
  * [home]. Claude Code is allowed [tools]. Codex runs in [sandbox], and one that may write only its workspace is also given
  * the network and the build tools' directories under the home.
  */
-internal fun words(
-    harness: Harness,
-    model: String,
-    prompt: String,
-    repo: String,
-    home: String,
-    tools: String = TOOLS,
-    sandbox: String = WORKSPACE,
-): List<String> {
+internal fun words(harness: Harness, model: String, prompt: String, repo: String, home: String, tools: String, sandbox: String): List<String> {
     val goal = harness.name == "claude" && harness.goal && prompt.codePointCount(0, prompt.length) <= GOAL_LIMIT
     val session =
         Headless(
@@ -245,7 +237,7 @@ internal fun inHooks(events: List<JsonObject>): JsonObject {
     }
 }
 
-/** The tools a Claude Code session on the to-do app is allowed. */
+/** The tools every Claude Code session is allowed. */
 internal const val TOOLS = "Bash,Read,Edit,Write,MultiEdit,Glob,Grep"
 
 /** The Codex sandbox that may write only its workspace. */

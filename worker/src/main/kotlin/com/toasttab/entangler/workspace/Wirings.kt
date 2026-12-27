@@ -48,7 +48,7 @@ import kotlin.io.path.writeText
 /**
  * Keeps each worktree's [Wiring] and brings it up to date by asking Gradle.
  *
- * A sync runs `sync/model.init.gradle` in one build of one worktree and stores what every project reported under `var/sync`, in a
+ * A sync runs `sync/model.init.gradle` in one build of one worktree and stores what every project reported in the cache, in a
  * file named for the build logic the worktree had. A worktree whose build logic matches a stored model uses it, whichever
  * worktree it was read in, and within it each project's entry is the one synced with the build script the worktree has now.
  * While there is no such model or entry the newest one answers. A sync in the background, one at a time, follows only when
@@ -239,7 +239,6 @@ internal class Wirings(
             models,
             unsynced,
             { disk.identity(listOf(root.resolve(it))) },
-            { toolchain.versions(root.resolve(it)) },
             { Instant.ofEpochMilli(root.resolve(it).toFile().lastModified()) },
         )
     }
@@ -283,9 +282,9 @@ internal class Wirings(
     /**
      * Names a build's logic as the worktree has it: the content of [files], whatever of it is staged or committed. A settings
      * script counts without the lines that include projects: a new project is known by its build script, and leaves the wiring
-     * of the others as it was. Version catalogs are not part of it, except for the versions a catalog pins for what Spotless
-     * loads and for the buf executable, since a model holds Spotless's steps and the executable as they were with those versions.
-     * The sync script is, so a model read by another version of it is not taken for current.
+     * of the others as it was. Version catalogs are not part of it, except for the versions a catalog pins for the analyzers,
+     * for what Spotless loads and for the buf executable, since a model holds their jars, Spotless's steps and the executable as
+     * they were with those versions. The sync script is, so a model read by another version of it is not taken for current.
      *
      * @param files what [logicFiles] lists for the build
      * @param follows the catalog keys that pinned those versions when the build was last synced
@@ -293,7 +292,7 @@ internal class Wirings(
     private fun logic(root: Path, files: List<String>, follows: List<Follow>): String {
         val contents = files.joinToString("\n") { "$it ${named(root.resolve(it))}" }
         val pinned =
-            follows.filter { it.tool in HELD }.map { "${it.catalog}:${it.key}=${toolchain.versions(root.resolve(it.catalog))[it.key]}" }
+            follows.map { "${it.catalog}:${it.key}=${toolchain.versions(root.resolve(it.catalog))[it.key]}" }
                 .distinct().sorted().joinToString("\n")
         return sha256("$contents\n${disk.identity(listOf(home.syncScript, home.syncLogic))}\n$pinned").take(NAME_LENGTH)
     }
@@ -506,9 +505,9 @@ internal class Wirings(
 
     /**
      * For each tool version the projects name, the catalog key that pins it, when exactly one key that a library of the tool's
-     * group refers to has that version. The worktree's catalog then says what the version is after it changes. The same goes for
-     * each file Gradle fetched for Spotless and its steps, under the name of Spotless, and for the buf executable, under the name
-     * of buf: a model is for the versions those keys pin.
+     * group refers to has that version. The same goes for each file Gradle fetched for Spotless and its steps, under the name of
+     * Spotless, and for the buf executable, under the name of buf. A model is for the versions those keys pin: it holds the
+     * jars Gradle resolved with them.
      */
     private fun follows(root: Path, build: String, projects: List<JsonObject>, states: Collection<JsonObject>): List<Follow> {
         val tools =
@@ -578,9 +577,6 @@ private const val TASK = "entanglerModel"
 internal const val CATALOG = "gradle/libs.versions.toml"
 private const val SYNC_LOG = "sync.log"
 private const val STATES = "states"
-
-/** The tools whose versions a model holds what was made with, so that another version needs a model of its own. */
-private val HELD = setOf(SPOTLESS, BUF)
 
 /** A file in Gradle's cache of fetched modules: its group and its version. */
 private val FETCHED = Regex("/modules-2/files-2\\.1/([^/]+)/[^/]+/([^/]+)/[0-9a-f]+/[^/]+$")

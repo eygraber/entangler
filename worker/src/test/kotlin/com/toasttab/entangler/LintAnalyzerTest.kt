@@ -1,6 +1,8 @@
 package com.toasttab.entangler
 
 import com.google.common.truth.Truth.assertThat
+import com.toasttab.entangler.engine.LintAnalyzer
+import com.toasttab.entangler.engine.Plan
 import com.toasttab.entangler.engine.configurations
 import com.toasttab.entangler.engine.declaredInSources
 import com.toasttab.entangler.engine.resourcesBeside
@@ -18,9 +20,30 @@ private fun resources(root: Path, vararg files: String) {
     files.forEach { root.resolve("$RESOURCES/$it").apply { parent.createDirectories() }.writeText("<merge/>\n") }
 }
 
+private const val ROOT_PROJECT = """{"path": ":", "dir": ""}"""
+
+/** What lint's plan for a Kotlin file says of why it is skipped, in a build whose sync reported [resolved] of the jars lint runs from. */
+private fun skipped(resolved: String): String {
+    val app = """{"path": ":app", "dir": "app", "script": "app/build.gradle", "lint": {"agp": "9.5.1", "models": [], $resolved}}"""
+    val engine = SyncedEngine(ROOT_PROJECT, app)
+    return (LintAnalyzer(engine.host).plan(engine.target("app/src/main/kotlin/A.kt", "class A\n")) as Plan.Skip).reason
+}
+
 class LintAnalyzerTest {
     @TempDir
     lateinit var root: Path
+
+    @Test
+    fun `lint runs from the jars the build resolved, and is skipped when one is gone or Gradle resolved none, and says why`() {
+        val jar = root.resolve("lint-gradle-32.5.1.jar").also { it.writeText("") }
+        val gone = root.resolve("gone.jar")
+
+        assertThat(skipped(""""classpath": ["$jar"]""")).isEqualTo("no worktree has built a lint model that covers app/src/main")
+        assertThat(skipped(""""classpath": ["$jar", "$gone"]""")).isEqualTo("$gone is gone, a jar of lint: sync again")
+        assertThat(skipped(""""unable": "Could not find com.android.tools.lint:lint-gradle:32.5.1.""""))
+            .isEqualTo("Gradle could not resolve lint's jars: Could not find com.android.tools.lint:lint-gradle:32.5.1.")
+        assertThat(skipped(""""classpath": []""")).isEqualTo("the build was synced before a sync reported lint's jars: sync again")
+    }
 
     @Test
     fun `a resource file is given with the other XML resources of its source set and of the main one`() {

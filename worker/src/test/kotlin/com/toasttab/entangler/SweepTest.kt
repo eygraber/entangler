@@ -1,0 +1,66 @@
+package com.toasttab.entangler
+
+import com.google.common.truth.Truth.assertThat
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.FileTime
+import java.time.Duration
+import java.time.Instant
+import kotlin.io.path.createDirectories
+import kotlin.io.path.exists
+import kotlin.io.path.name
+import kotlin.io.path.writeText
+
+private val NOW = Instant.parse("2026-12-27T12:00:00Z")
+private val DAY = Duration.ofDays(1)
+private val OWNED = setOf("shadow", "baseline", "empty")
+
+class SweepTest {
+    @TempDir
+    lateinit var scratch: Path
+
+    /** A file under the scratch directory that, with every directory above it there, was last written so long before [NOW]. */
+    private fun written(relPath: String, ago: Duration): Path {
+        val file = scratch.resolve(relPath)
+        file.parent.createDirectories()
+        file.writeText("")
+        generateSequence(file) { it.parent }.takeWhile { it != scratch }.forEach { Files.setLastModifiedTime(it, FileTime.from(NOW - ago)) }
+        return file
+    }
+
+    @Test
+    fun `what nothing wrote to for a day is deleted, and what the running worker keeps or something still writes to is left`() {
+        val recording = written("load.jfr", DAY + Duration.ofMinutes(1))
+        val recent = written("today.jfr", DAY - Duration.ofMinutes(1))
+        val ended = written("sync/0a1b/%app.json", Duration.ofDays(3))
+        val tree = written("shadow/1-ab/app/lint-project.xml", Duration.ofDays(3))
+        val slice = written("baseline/ab/slice.xml", Duration.ofDays(3))
+        val empty = scratch.resolve("empty").createDirectories()
+        Files.setLastModifiedTime(empty, FileTime.from(NOW - Duration.ofDays(3)))
+
+        val deleted = sweep(scratch, OWNED, DAY) { NOW }
+
+        assertThat(deleted.map { it.name }).containsExactly("load.jfr", "sync")
+        assertThat(listOf(recording, ended).map { it.exists() }).containsExactly(false, false)
+        assertThat(listOf(recent, tree, slice, empty).map { it.exists() }).containsExactly(true, true, true, true)
+    }
+
+    @Test
+    fun `a directory in which a sync is writing is left with what an earlier one left in it`() {
+        val earlier = written("sync/0a1b/%app.json", Duration.ofDays(3))
+        val running = written("sync/2c3d.log", Duration.ofMinutes(5))
+        Files.setLastModifiedTime(scratch.resolve("sync"), FileTime.from(NOW - Duration.ofDays(3)))
+
+        val deleted = sweep(scratch, OWNED, DAY) { NOW }
+
+        assertThat(deleted).isEmpty()
+        assertThat(listOf(earlier, running).map { it.exists() }).containsExactly(true, true)
+    }
+
+    @Test
+    fun `a scratch directory that is not there has nothing to delete`() {
+        assertThat(sweep(scratch.resolve("absent"), OWNED, DAY) { NOW }).isEmpty()
+    }
+}

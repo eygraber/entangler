@@ -12,6 +12,7 @@ import java.security.MessageDigest
 import java.time.Duration
 import java.util.HexFormat
 import java.util.concurrent.TimeUnit
+import java.util.zip.ZipFile
 import kotlin.io.path.isDirectory
 import kotlin.io.path.listDirectoryEntries
 
@@ -36,6 +37,7 @@ internal class Disk(
     private val listings = kept<List<Path>>(unused, now)
     private val hashes = kept<String>(unused, now)
     private val texts = kept<String>(unused, now)
+    private val packages = kept<Set<String>>(unused, now)
 
     /**
      * Names each file's path, modification time and size, and for a directory the names of its entries too: two entries added
@@ -62,6 +64,10 @@ internal class Disk(
         val stamp = stamp(file)
         return if (stamp == MISSING) null else remembered(texts, file, stamp) { Files.readString(file) }
     }
+
+    /** The packages the jar or class directory at [classes] has a class of, by their dotted names. None when it cannot be read. */
+    fun packages(classes: Path): Set<String> =
+        remembered(packages, classes, stamp(classes)) { runCatching { packagesOf(classes) }.getOrDefault(emptySet()) }
 
     /** The jars directly inside [directory], sorted. */
     fun jars(directory: Path): List<Path> =
@@ -94,6 +100,19 @@ internal class Disk(
 }
 
 private const val MISSING = "-"
+private const val CLASS = ".class"
+
+private fun packagesOf(classes: Path): Set<String> {
+    val names =
+        if (classes.isDirectory()) {
+            Files.walk(classes).use { walked ->
+                walked.filter { it.toString().endsWith(CLASS) }.map { classes.relativize(it).toString() }.toList()
+            }
+        } else {
+            ZipFile(classes.toFile()).use { jar -> jar.entries().asSequence().map { it.name }.filter { it.endsWith(CLASS) }.toList() }
+        }
+    return names.filter { '/' in it && !it.startsWith("META-INF/") }.mapTo(mutableSetOf()) { it.substringBeforeLast('/').replace('/', '.') }
+}
 
 internal fun sha256(text: String): String =
     sha256(text.toByteArray())

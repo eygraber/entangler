@@ -32,6 +32,18 @@ class DetektBridgeTest {
     }
 
     @Test
+    fun `a request for the errors alone runs no rules on source that compiles, and says where the errors are in source that does not`() {
+        DetektBridge().use { bridge ->
+            val clean = bridge.analyze(request("shared", directory, jar, "package app\n\nfun f() {\n}\n", errorsOnly = true))
+            val unresolved = bridge.analyze(request("shared", directory, jar, "package app\n\nfun f() {\n    missing()\n}\n", errorsOnly = true))
+
+            assertThat(clean.errors).isEmpty()
+            assertThat(clean.issues).isEmpty()
+            assertThat(unresolved.errors.map { it.line }).containsExactly(4)
+        }
+    }
+
+    @Test
     fun `a file resolves against the files beside it ahead of the classpath, and only its own errors are reported`() {
         DetektBridge().use { bridge ->
             val caller = "package app\n\nfun two(): Int = lib.Api.two() + helper()\n"

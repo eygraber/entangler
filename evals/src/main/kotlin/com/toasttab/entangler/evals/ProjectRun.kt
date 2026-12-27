@@ -259,6 +259,10 @@ internal fun gradePending(
     reset(machine, worktree, project.base)
 }
 
+/** The Gradle tasks that [output] says failed, sorted and each once. */
+internal fun failed(output: String): List<String> =
+    FAILED.findAll(output).map { it.groupValues[1] }.toSortedSet().toList()
+
 private fun verdict(graded: JsonObject): String =
     if (graded.has("passes")) "passes" else "FAILS " + failing(graded).joinToString(",")
 
@@ -288,6 +292,7 @@ private fun sources(worktree: Path, path: String): List<Path> {
 }
 
 private val TEST = Regex("^\\s*@(Test|ParameterizedTest)\\b", RegexOption.MULTILINE)
+private val FAILED = Regex("Execution failed for task '([^']+)'")
 private val WITHHELD = listOf("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN")
 private val SOURCES = setOf("kt", "java")
 private val GRADLE_LIMIT = Duration.ofHours(2)

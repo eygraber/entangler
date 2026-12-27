@@ -16,6 +16,18 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.listDirectoryEntries
 
+/**
+ * The jars a sync reported for an analyzer, as they are now.
+ *
+ * @property stamp names the files as they are
+ * @property missing the first that is gone, as the sync reported it, or null when all are there
+ */
+internal class Jars(
+    val files: List<Path>,
+    val stamp: String,
+    val missing: String?
+)
+
 /** What every analyzer adapter needs from the worker. */
 internal class Host(
     val home: Home,
@@ -29,6 +41,17 @@ internal class Host(
 ) {
     private val differing = Fresh<Path, List<String>>(FRESH)
     private val written = Fresh<Path, Long>(FRESH)
+    private val reported = Fresh<Pair<Worktree, List<String>>, Jars>(FRESH)
+
+    /**
+     * The jars a sync reported as [paths], which the build of [worktree] resolved: one Gradle fetched is where its cache holds
+     * it, and one built in the repository is this worktree's copy, else the most recently built copy among the donors.
+     */
+    fun jars(worktree: Worktree, paths: List<String>): Jars =
+        reported.get(worktree to paths) {
+            val files = paths.map { if (it.startsWith('/')) Path.of(it) else toolchain.built(worktree, it) ?: worktree.root.resolve(it) }
+            Jars(files, disk.stamp(files), paths.zip(files).firstOrNull { (_, file) -> !disk.exists(file) }?.first)
+        }
 
     /** The files of [worktree] that git says differ from its commit and exist, relative to it. Empty when git cannot say. */
     fun differing(worktree: Worktree): List<String> =
@@ -70,6 +93,11 @@ internal class Host(
      */
     fun steady(target: Target, classpath: ModuleClasspath): Boolean =
         classpath.entries.all(disk::exists) && classpath(target) { return false }.stamp == classpath.stamp
+
+    /** Whether [classpath], which the target compiles against for another [variant] than the usual one, is still that and whole. */
+    fun steady(target: Target, classpath: ModuleClasspath, variant: String): Boolean =
+        classpath.entries.all(disk::exists) &&
+            models.of(target.worktree, classpath.module, sourcesOf(target.relPath, classpath.module), variant)?.stamp == classpath.stamp
 
     /**
      * The classpaths to lint the target against: one for each variant the worktree's commands have asked lint for, and the one

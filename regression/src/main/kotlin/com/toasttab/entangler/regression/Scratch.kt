@@ -110,6 +110,17 @@ internal object Scratch {
 
     /** The rules both must report in each scratch layout that breaks any. */
     val LAYOUT_PLANTED = mapOf(LAYOUT_RELATIVE to LAYOUT_RULES, ALONE_RELATIVE to listOf(ALONE_RULE), IDS_RELATIVE to IDS_RULES)
+    const val VARIANT_NAME = NAME + "Variant"
+    const val VARIANT_RELATIVE = "$SOURCE_DIRECTORY/$VARIANT_NAME.kt"
+
+    /** A class that uses what only the app's debug variant compiles against, so it compiles for that variant and not for release. */
+    const val VARIANT =
+        "package $PACKAGE\n\nimport com.example.todo.debugtools.Probe\n\n/** Names the build. */\nclass $VARIANT_NAME {\n" +
+            "    /** What the build calls itself. */\n    fun name(): String = Probe.NAME\n}\n"
+
+    /** The task that compiles the module's main sources for the variant [VARIANT] does not compile for, and that variant's name. */
+    const val VARIANT_TASK = "compileReleaseKotlin"
+    const val VARIANT_TOLD = "release"
     val CHECK_TASKS = listOf("spotlessCheck", "detekt")
 
     /** The analyzers that check a Kotlin file of [MODULE]. */

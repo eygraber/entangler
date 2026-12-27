@@ -22,7 +22,7 @@ internal fun hostOver(home: Home, worktree: Worktree): Host {
         Files.createSymbolicLink(home.bridges.resolve(it.name), it)
     }
     val disk = Disk(Duration.ZERO, UNUSED, ::monotonic)
-    val toolchain = Toolchain(home, Duration.ZERO) {}
+    val toolchain = Toolchain(Duration.ZERO)
     val wirings = Wirings(home, disk, toolchain, Runnable::run) {}
     wirings.sync(worktree)
     return Host(
@@ -39,7 +39,7 @@ internal fun hostOver(home: Home, worktree: Worktree): Host {
 
 /** What the analyzers need from a worker with a home of its own, once it has synced [worktree]. */
 internal fun hostOf(worktree: Worktree): Host {
-    val home = Home(Files.createTempDirectory("home").toRealPath())
+    val home = homeAt(Files.createTempDirectory("home").toRealPath().resolve("tool"))
     listOf(home.logs, home.scratch).forEach { it.createDirectories() }
     return hostOver(home, worktree)
 }

@@ -16,6 +16,7 @@ import org.gradle.api.attributes.Attribute
 import org.gradle.api.file.FileSystemLocation
 import org.gradle.api.provider.Provider
 import org.junit.jupiter.api.Test
+import java.nio.file.Files
 
 /** Stands in for the `android` extension. */
 internal class Android(
@@ -99,9 +100,46 @@ class LintTest {
                 "baseline" to "lint-baseline.xml",
                 "models" to listOf("build/intermediates/lint_model/Release", "build/intermediates/lint_model/Debug"),
                 "libraries" to null,
+                "classpath" to emptyList<String>(),
                 "variants" to FOLLOWED
             )
         )
+    }
+
+    @Test
+    fun `the jars lint runs from are those the first task that runs it holds`() {
+        androidLint(project)
+        val fetched = Files.createTempDirectory("fetched").toRealPath().resolve("lint-gradle-32.5.1.jar").toFile()
+        project.tasks.named("lintAnalyzeDebug", AndroidLintAnalysisTask::class.java) { it.lintTool.classpath.from(fetched) }
+        project.tasks.named("lintRelease", AndroidLintTask::class.java) { it.lintTool.classpath.from(project.file("other.jar")) }
+
+        assertThat(checkout.reported().at("lint")["classpath"]).isEqualTo(listOf(fetched.path))
+    }
+
+    @Test
+    fun `a project with no task that runs lint has the jars of the configuration the plugin resolves lint through`() {
+        project.tasks.register("generateDebugLintModel", LintModelWriterTask::class.java) {
+            it.outputDirectory.set(project.layout.buildDirectory.dir("lint/Debug"))
+        }
+        val fetched = Files.createTempDirectory("fetched").toRealPath().resolve("lint-gradle-32.5.1.jar").toFile()
+        project.configurations.create("androidLintTool")
+        project.dependencies.add("androidLintTool", project.files(fetched))
+
+        assertThat(checkout.reported().at("lint")["classpath"]).isEqualTo(listOf(fetched.path))
+    }
+
+    @Test
+    fun `lint jars Gradle cannot resolve are reported as what it said, with the rest of the project's lint`() {
+        androidLint(project)
+        project.tasks.named("lintAnalyzeDebug", AndroidLintAnalysisTask::class.java) {
+            it.lintTool.classpath.from(project.provider<Any> { error("Could not find com.android.tools.lint:lint-gradle:32.5.1.") })
+        }
+
+        val lint = checkout.reported().at("lint")
+
+        assertThat(lint["unable"] as String).endsWith("Could not find com.android.tools.lint:lint-gradle:32.5.1.")
+        assertThat(lint["classpath"]).isNull()
+        assertThat(lint["agp"]).isEqualTo("9.5.1")
     }
 
     @Test

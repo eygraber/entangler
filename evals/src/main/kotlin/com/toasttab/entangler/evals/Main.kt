@@ -5,17 +5,15 @@ import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.main
 import com.github.ajalt.clikt.core.subcommands
 import com.toasttab.entangler.client.Installation
+import java.nio.file.Path
 
 /** Runs the evals command that [arguments] name. */
 fun main(arguments: Array<String>) =
-    evals(Host, Places(Host.home) { Installation.current() }).main(arguments)
+    evals(Host, Places({ Installation.at(Path.of(Host.home, ".entangler")) }) { Installation.current() }).main(arguments)
 
 /** The evals program, with a command for each thing it does, on [machine] with entangler where [places] says. */
 internal fun evals(machine: Machine, places: Places): CliktCommand =
     Evals().subcommands(
-        Run(machine, places),
-        Report(places),
-        Quality(machine, places),
         InProject().subcommands(
             ProjectRun(machine, places),
             ProjectReport(machine),
@@ -29,7 +27,7 @@ internal fun evals(machine: Machine, places: Places): CliktCommand =
 
 private class Evals : CliktCommand(name = "evals") {
     override fun help(context: Context): String =
-        "Runs coding tasks in real agent sessions, with and without entangler, and reports what entangler changed."
+        "Runs tasks in a Gradle project of your own in real agent sessions, with and without entangler, and reports what entangler changed."
 
     override fun run() =
         Unit
@@ -37,7 +35,7 @@ private class Evals : CliktCommand(name = "evals") {
 
 private class InProject : CliktCommand(name = "project") {
     override fun help(context: Context): String =
-        "The same comparison in a large Gradle project of your own, which a project file outside this repository describes."
+        "The comparison in the project that a project file outside this repository describes."
 
     override fun run() =
         Unit

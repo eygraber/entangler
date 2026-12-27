@@ -7,6 +7,8 @@ import org.gradle.api.tasks.SourceTask
 
 /** Stands in for the detekt plugin's task: what a sync reads of it, under the names the plugin gives them. */
 abstract class Detekt : SourceTask() {
+    abstract val detektClasspath: ConfigurableFileCollection
+    abstract val pluginClasspath: ConfigurableFileCollection
     abstract val libraries: ConfigurableFileCollection
     abstract val config: ConfigurableFileCollection
     abstract val baseline: RegularFileProperty

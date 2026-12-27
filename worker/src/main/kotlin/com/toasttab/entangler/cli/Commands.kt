@@ -75,7 +75,7 @@ internal class Commands(
     }
 
     private fun installer(): Install =
-        Install(home, home.httpPort(), USER_HOME, harnesses)
+        Install(home, home.port, USER_HOME, harnesses)
 
     /** Has the harnesses named, or every one when none is, send the events of every session to this worker. */
     private fun install(words: List<String>): String {

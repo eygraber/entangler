@@ -264,6 +264,18 @@ internal class Shadows(
         }
     }
 
+    /** Deletes the tree kept for [key], unless someone is using it. */
+    fun release(key: String) {
+        val shadow = kept.getIfPresent(key) ?: return
+        if (shadow.turn.tryLock()) {
+            try {
+                kept.invalidate(key)
+            } finally {
+                shadow.turn.unlock()
+            }
+        }
+    }
+
     /** Deletes the kept trees that have gone unused for the idle time. */
     fun trim() {
         kept.cleanUp()

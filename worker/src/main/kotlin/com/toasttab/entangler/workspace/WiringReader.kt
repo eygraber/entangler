@@ -16,6 +16,7 @@ internal class WiringReader {
     private val strings = HashMap<String, String>()
     private val patterns = HashMap<Pair<List<String>, List<String>>, Patterns>()
     private val sets = HashMap<List<String>, Set<String>>()
+    private val classpaths = HashMap<List<String>, List<String>>()
 
     /** The model of the build at [build], relative to the checkout, as stored in [source]. */
     fun build(build: String, source: JsonObject): BuildModel {
@@ -68,6 +69,9 @@ internal class WiringReader {
         DetektWiring(
             version = source.str("version"),
             plugins = shared(source.strings("plugins")),
+            classpath = jars(source.strings("classpath")),
+            pluginClasspath = jars(source.strings("pluginClasspath")),
+            unable = source.str("unable"),
             tasks =
             source.list("tasks").filterIsInstance<JsonObject>().map { task ->
                 DetektTask(
@@ -95,6 +99,8 @@ internal class WiringReader {
             libraries = source.obj("libraries")?.let { reported -> reported.keys.associateWith(reported::strings) }.orEmpty(),
             variants = source.obj("variants")?.let { reported -> reported.keys.associateWith { shared(reported.strings(it)) } }.orEmpty(),
             groovy = shared(source.strings("groovy")),
+            classpath = jars(source.strings("classpath")),
+            unable = source.str("unable"),
         )
 
     private fun spotless(source: JsonObject): SpotlessWiring =
@@ -144,6 +150,10 @@ internal class WiringReader {
 
     private fun shared(texts: List<String>): List<String> =
         texts.map(::shared)
+
+    /** One list for the projects that report the same jars, which the projects of a build mostly do. */
+    private fun jars(paths: List<String>): List<String> =
+        classpaths.getOrPut(paths) { shared(paths) }
 
     private fun sharedSet(names: List<String>): Set<String> =
         sets.getOrPut(names.sorted()) { names.mapTo(mutableSetOf(), ::shared) }
