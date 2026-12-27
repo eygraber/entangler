@@ -1,6 +1,7 @@
 package com.toasttab.entangler.regression
 
 import com.google.common.truth.Truth.assertThat
+import com.toasttab.entangler.client.Installation
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
 import java.nio.file.Path
@@ -19,6 +20,15 @@ private fun sha256(text: String): String =
     HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray()))
 
 class TodoTest {
+    @Test
+    fun `the app and its checkouts are under the installation's home`() {
+        val todo = Todo(Installation(Path.of("/opt/entangler")))
+
+        assertThat(todo.fixture.toString()).isEqualTo("/opt/entangler/regression/todo")
+        assertThat(todo.main.toString()).isEqualTo("/opt/entangler/var/regression/todo")
+        assertThat(todo.worktree.toString()).isEqualTo("/opt/entangler/var/regression/todo-work")
+    }
+
     @Test
     fun `a directory hashes as each file's path and content, in the order of the directories' paths and then the files' names`() {
         val root = tree("b.txt" to "2", "a.txt" to "1", "app/src/Main.kt" to "4", "app-x/y.txt" to "5", "app/build.gradle.kts" to "3")

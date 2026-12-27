@@ -1,0 +1,59 @@
+package com.toasttab.entangler.bench
+
+import com.google.common.truth.Truth.assertThat
+import org.junit.jupiter.api.Test
+
+class JfrSamplesTest {
+    @Test
+    fun `events of the kinds asked for have their fields and their frames from the innermost out`() {
+        val events = events(LISTING.lineSequence(), SAMPLES).toList()
+
+        assertThat(
+            events.map {
+                it.kind
+            }
+        ).containsExactly("jdk.ExecutionSample", NATIVE_SAMPLE, "jdk.ExecutionSample", "jdk.ExecutionSample").inOrder()
+        assertThat(events[0].fields).containsEntry("sampledThread", "\"analysis-1\" (javaThreadId = 12)")
+        assertThat(events[0].fields).containsEntry("state", "\"STATE_RUNNABLE\"")
+        assertThat(events[0].frames)
+            .containsExactly("com.example.lint.checks.ApiDetector.visit", "com.example.LintBridge.analyze", "java.lang.Thread.run")
+            .inOrder()
+        assertThat(events[1].frames.first()).isEqualTo("java.io.FileInputStream.readBytes")
+        assertThat(events[2].frames.first()).isEqualTo("com.example.rules.LongMethod\$Visitor.visit")
+    }
+
+    @Test
+    fun `other kinds and an event that never closes are left out`() {
+        assertThat(events(LISTING.lineSequence(), listOf("jdk.GCPhasePause")).single().fields).containsExactly("name", "\"pause\"")
+        assertThat(events(sequenceOf("jdk.ExecutionSample {", "  state = \"x\""), SAMPLES).toList()).isEmpty()
+        assertThat(events(sequenceOf("  state = \"x\"", "}"), SAMPLES).toList()).isEmpty()
+    }
+
+    @Test
+    fun `a thread field names its thread in quotes`() {
+        assertThat(threadName("\"analysis-1\" (javaThreadId = 12)")).isEqualTo("analysis-1")
+        assertThat(threadName("\"\"")).isEmpty()
+        assertThat(threadName("N/A")).isNull()
+        assertThat(threadName(null)).isNull()
+    }
+
+    @Test
+    fun `stacks are the samples of threads whose whole name matches, from the outermost frame in`() {
+        val stacks = stacks(LISTING.lineSequence(), Regex("analysis-.*")).toList()
+
+        assertThat(stacks).hasSize(3)
+        assertThat(stacks[0])
+            .containsExactly("java.lang.Thread.run", "com.example.LintBridge.analyze", "com.example.lint.checks.ApiDetector.visit")
+            .inOrder()
+        assertThat(stacks(LISTING.lineSequence(), Regex("analysis")).toList()).isEmpty()
+        assertThat(
+            stacks(sequenceOf("jdk.ExecutionSample {", "  sampledThread = \"main\" (javaThreadId = 1)", "}"), Regex("main")).toList()
+        ).isEmpty()
+    }
+
+    @Test
+    fun `a frame's class is what comes before its method`() {
+        assertThat(classOf("com.example.Main.main")).isEqualTo("com.example.Main")
+        assertThat(classOf("(cut)")).isEqualTo("(cut)")
+    }
+}

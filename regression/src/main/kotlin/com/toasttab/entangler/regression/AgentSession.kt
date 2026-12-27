@@ -7,6 +7,13 @@ import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.types.choice
 import com.github.ajalt.clikt.parameters.types.path
+import com.toasttab.entangler.client.Installation
+import com.toasttab.entangler.client.Worker
+import com.toasttab.entangler.client.child
+import com.toasttab.entangler.client.has
+import com.toasttab.entangler.client.items
+import com.toasttab.entangler.client.run
+import com.toasttab.entangler.client.text
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import java.time.Duration

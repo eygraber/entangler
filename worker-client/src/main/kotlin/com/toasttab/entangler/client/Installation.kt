@@ -1,19 +1,16 @@
-package com.toasttab.entangler.regression
+package com.toasttab.entangler.client
 
 import java.nio.file.Path
 import kotlin.io.path.isExecutable
 
-/** The entangler checkout the regression commands run from: the worker's files in it and the to-do app's checkouts. */
-internal class Installation(
+/** An entangler checkout: the worker's files under its [home]. */
+class Installation(
     val home: Path
 ) {
     val socket: Path = home.resolve("var/run/worker.sock")
     val launcher: Path = home.resolve("bin/entangle")
     val events: Path = home.resolve("var/log/events.jsonl")
-    val fixture: Path = home.resolve("regression/todo")
-    val checkouts: Path = home.resolve("var/regression")
-    val main: Path = checkouts.resolve("todo")
-    val worktree: Path = checkouts.resolve("todo-work")
+    val port: Path = home.resolve("var/port")
 
     companion object {
         /** The installation whose launcher is in the closest directory at or above [start]. */

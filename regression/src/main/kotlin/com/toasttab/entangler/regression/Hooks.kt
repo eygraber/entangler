@@ -1,5 +1,8 @@
 package com.toasttab.entangler.regression
 
+import com.toasttab.entangler.client.Worker
+import com.toasttab.entangler.client.child
+import com.toasttab.entangler.client.text
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -58,5 +61,9 @@ internal class HookSession(
         return reply
     }
 }
+
+/** The launcher commands [text] names, in the order it names them. */
+internal fun named(text: String, launcher: String): List<String> =
+    Regex(Regex.escape(launcher) + " ([a-z-]+)").findAll(text).map { it.groupValues[1] }.toList()
 
 private val INTERVENTIONS = listOf("permissionDecision", "updatedInput")

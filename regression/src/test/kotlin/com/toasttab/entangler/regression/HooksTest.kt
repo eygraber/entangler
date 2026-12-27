@@ -5,6 +5,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Test
 
+private const val LAUNCHER = "/opt/entangler (1)/bin/entangle"
+
 private fun reply(json: String): Reply =
     replyOf(Json.parseToJsonElement(json).jsonObject)
 
@@ -48,5 +50,18 @@ class HooksTest {
         ).isEqualTo(Reply(Effect.TOLD, "No.", listOf("permissionDecision", "updatedInput")))
         assertThat(reply("""{"hookSpecificOutput": {"updatedInput": null}}""").intervened).containsExactly("updatedInput")
         assertThat(reply("""{"permissionDecision": "deny"}""").intervened).isEmpty()
+    }
+
+    @Test
+    fun `the launcher commands a text names are in the order it names them`() {
+        val text = "To check: $LAUNCHER check <file>\nTo format: $LAUNCHER format <file>, or $LAUNCHER mode off. Not /bin/entangle sync."
+
+        assertThat(named(text, LAUNCHER)).containsExactly("check", "format", "mode").inOrder()
+    }
+
+    @Test
+    fun `a text that names another launcher names no commands`() {
+        assertThat(named("To check: /opt/entangler/bin/entangle check <file>", LAUNCHER)).isEmpty()
+        assertThat(named("To check: /opt/entangler x1y/bin/entangle check <file>", LAUNCHER)).isEmpty()
     }
 }

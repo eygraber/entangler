@@ -1,4 +1,4 @@
-package com.toasttab.entangler.regression
+package com.toasttab.entangler.client
 
 import com.github.ajalt.clikt.core.PrintMessage
 import kotlinx.serialization.json.Json
@@ -18,7 +18,7 @@ import java.nio.channels.SocketChannel
 import kotlin.io.path.useLines
 
 /** The worker of an [installation], reached over its socket and through its launcher. */
-internal class Worker(
+class Worker(
     private val installation: Installation
 ) {
     /** Sends [request] over the worker's socket and returns its whole reply. */
@@ -59,24 +59,20 @@ internal class Worker(
         }
 }
 
-/** The launcher commands [text] names, in the order it names them. */
-internal fun named(text: String, launcher: String): List<String> =
-    Regex(Regex.escape(launcher) + " ([a-z-]+)").findAll(text).map { it.groupValues[1] }.toList()
-
 /** The string at [key], or null when there is none. */
-internal fun JsonObject.text(key: String): String? =
+fun JsonObject.text(key: String): String? =
     (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
 /** The object at [key], or an empty one when there is none. */
-internal fun JsonObject.child(key: String): JsonObject =
+fun JsonObject.child(key: String): JsonObject =
     this[key] as? JsonObject ?: JsonObject(emptyMap())
 
 /** The elements of the array at [key], or none when there is no array. */
-internal fun JsonObject.items(key: String): List<JsonElement> =
+fun JsonObject.items(key: String): List<JsonElement> =
     this[key] as? JsonArray ?: emptyList()
 
 /** Whether the value at [key] is present and is not null, false, zero or empty. */
-internal fun JsonObject.has(key: String): Boolean =
+fun JsonObject.has(key: String): Boolean =
     when (val value = this[key]) {
         null, JsonNull -> false
         is JsonObject -> value.isNotEmpty()
