@@ -135,7 +135,7 @@ internal class DetektAnalyzer(
     /**
      * The variants other than the usual one that the target is to compile for as well, each with what it compiles against: those
      * the project's tasks that run nothing but lint build, for which a build wrote a lint model that covers the target's source
-     * set and is as current as the usual one, and that lack something on the [usual] classpath that the target names. A file
+     * set and that no change to the build script or the build's logic has followed, and that lack something on the [usual] classpath that the target names. A file
      * that names nothing one classpath has and the other lacks compiles for both alike, so most files have none.
      */
     private fun others(target: Target, wiring: Wiring, usual: ModuleClasspath): List<Pair<String, ModuleClasspath>> {
@@ -148,8 +148,8 @@ internal class DetektAnalyzer(
             .mapNotNull { variant -> host.models.of(worktree, usual.module, sources, variant)?.let { variant to it } }
             .distinctBy { (_, classpath) -> classpath.origin }
             .filter { (_, classpath) ->
-                current(classpath.written, usual.written, script) &&
-                    names(target.content, usual.entries - classpath.entries.toSet(), host.disk::packages)
+                names(target.content, usual.entries - classpath.entries.toSet(), host.disk::packages) &&
+                    current(classpath.written, script, host.wirings.logicWritten(worktree, owner.build))
             }
     }
 

@@ -65,14 +65,11 @@ class VariantsTest {
     }
 
     @Test
-    fun `a variant's lint model is gone by when it is no older than the build script and of the usual model's build or a later one`() {
-        val sameBuild = Duration.ofMinutes(20).toMillis()
-
-        assertThat(current(WRITTEN, usual = WRITTEN + MINUTE, script = WRITTEN - MINUTE)).isTrue()
-        assertThat(current(WRITTEN, usual = WRITTEN - 60 * MINUTE, script = WRITTEN)).isTrue()
-        assertThat(current(WRITTEN, usual = WRITTEN + sameBuild, script = 0)).isTrue()
-        assertThat(current(WRITTEN, usual = WRITTEN + sameBuild + 1, script = 0)).isFalse()
-        assertThat(current(WRITTEN, usual = WRITTEN, script = WRITTEN + 1)).isFalse()
+    fun `a variant's lint model is gone by when neither the build script nor the build's logic was written after it`() {
+        assertThat(current(WRITTEN, script = WRITTEN - MINUTE, logic = WRITTEN - MINUTE)).isTrue()
+        assertThat(current(WRITTEN, script = WRITTEN, logic = 0)).isTrue()
+        assertThat(current(WRITTEN, script = WRITTEN + 1, logic = 0)).isFalse()
+        assertThat(current(WRITTEN, script = 0, logic = WRITTEN + 1)).isFalse()
     }
 
     @Test
