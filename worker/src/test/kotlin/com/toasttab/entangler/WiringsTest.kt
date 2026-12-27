@@ -95,6 +95,26 @@ class WiringsTest {
     }
 
     @Test
+    fun `a build script changed again after its sync is synced again at once, and one left as it was synced is not`() {
+        val synced = SyncedRepository()
+        val wirings = synced.wirings()
+        val script = synced.main.resolve("app/build.gradle")
+        val source = "app/src/main/kotlin/A.kt"
+        wirings.sync(synced.worktree)
+
+        script.writeText("// changed once\n")
+        wirings.need(synced.worktree, source)
+        await { synced.runs(synced.main) == 2 && wirings.of(synced.worktree).outdated(source, "app").isEmpty() }
+        wirings.need(synced.worktree, source)
+        Thread.sleep(300)
+        assertThat(synced.runs(synced.main)).isEqualTo(2)
+
+        script.writeText("// changed twice\n")
+        wirings.need(synced.worktree, source)
+        await { synced.runs(synced.main) == 3 }
+    }
+
+    @Test
     fun `looking at a checkout that was never synced starts no sync, and a file that matters does`() {
         val synced = SyncedRepository()
         val wirings = synced.wirings()
