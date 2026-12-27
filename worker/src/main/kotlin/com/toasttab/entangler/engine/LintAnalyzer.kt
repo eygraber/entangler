@@ -105,10 +105,11 @@ internal class LintAnalyzer(
         val report = run(inputs)
         val issues = report.issues ?: return Verdict(Outcome.FAILED, emptyList(), "lint exit ${report.exit} without a report")
         issues.firstOrNull { it.id == INTERNAL_ERROR }?.let { return Verdict(Outcome.FAILED, emptyList(), it.message.take(300), report.cold) }
+        // A finding at no line comes from a check that looks across the project's files, and here it sees only this one.
         val findings =
             issues.filter {
                 it.id !in ABOUT_THE_RUN && (it.severity == "Error" || it.severity == "Fatal") &&
-                    it.file.endsWith(inputs.target.relPath)
+                    it.file.endsWith(inputs.target.relPath) && it.line > 0
             }
                 .map { Finding(id, it.id, it.message, it.line, it.column) }
         return Verdict(Outcome.OK, findings, cold = report.cold)
