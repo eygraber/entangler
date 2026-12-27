@@ -62,7 +62,11 @@ internal class Survey(
 
 /** Whether the file at [relPath] is one the analyzers read. */
 internal fun isSource(relPath: String): Boolean =
-    SOURCE_SUFFIXES.any(relPath::endsWith)
+    SOURCE_SUFFIXES.any(relPath::endsWith) || isValues(relPath)
+
+/** Whether the file at [relPath] is a values resource file of a source set: strings, dimensions and the like, in any configuration. */
+internal fun isValues(relPath: String): Boolean =
+    VALUES_FILE.containsMatchIn(relPath)
 
 /** What [file] holds, or null when it is no regular file or holds more than an analyzer is given. */
 internal fun readSource(file: Path): String? =
@@ -307,6 +311,7 @@ private const val LINE_FEED: Byte = 10
 private const val UNTRACKED_LIMIT = 5_000
 private const val MAX_DISCOVERED = 40
 private const val MAX_FILE_BYTES = 1_000_000L
+private val VALUES_FILE = Regex("""(^|/)src/[^/]+/res/values[^/]*/[^/]+\.xml$""")
 private val SOURCE_SUFFIXES = listOf(".kt", ".kts", ".java", ".proto", ".toml", ".gradle")
 private const val UNTRACKED = '?'
 private const val COMMIT_HEADER = "# branch.oid "

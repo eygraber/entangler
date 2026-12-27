@@ -513,14 +513,15 @@ internal class TaskTable(
      * source of a rule jar, a formatter step's settings file, what a format of the formatter that could not be read covers, a
      * file of a kind no look takes in that a format covers, buf's settings, and for lint the Java, resource and Gradle files it
      * also checks. A project's own Gradle scripts are not among them: lint is run here on those of a project that runs lint,
-     * and no lint task reads those of one that does not.
+     * and no lint task reads those of one that does not. Nor are values resource files, which lint is run on here.
      */
     fun alsoReads(analyzers: Set<String>, files: List<String>): String? {
         val trees = analyzers.flatMap { reads[it].orEmpty() }
         val suffixes = if ("lint" in analyzers) LINT_ALSO_READS else emptyList()
         val others = if (SPOTLESS in analyzers) formatted else emptyList()
         return files.firstOrNull { file ->
-            (suffixes.any(file::endsWith) && file.substringAfterLast('/') !in PROJECT_SCRIPTS) || trees.any { it.covers(file) } ||
+            (suffixes.any(file::endsWith) && file.substringAfterLast('/') !in PROJECT_SCRIPTS && !isValues(file)) ||
+                trees.any { it.covers(file) } ||
                 (!isSource(file) && others.any { it.covers(file) })
         }
     }
