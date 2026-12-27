@@ -99,7 +99,7 @@ internal class Wirings(
     private val failures = ConcurrentHashMap<String, Failure>()
     private val finishing = ConcurrentHashMap<String, CompletableFuture<Unit>>()
     private val took = ConcurrentHashMap<String, Duration>()
-    private val syncing = Executors.newFixedThreadPool(SYNCS_AT_ONCE, Thread.ofVirtual().name("sync-", 1).factory())
+    private val syncing = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("sync").factory())
 
     /** The worktree's wiring as last looked at. The first call for a worktree does the looking. Starts no sync. */
     fun of(worktree: Worktree): Wiring =
@@ -346,7 +346,7 @@ internal class Wirings(
         val command =
             listOf(root.resolve(WRAPPER).toString(), "-p", root.resolve(build).toString()) +
                 syncArguments(home.syncScript, home.syncLogic, out, root) +
-                listOf("--no-scan", "--max-workers=$SYNC_WORKERS", "--console=plain", "-q") +
+                listOf("--no-scan", "--console=plain", "-q") +
                 listOfNotNull("--offline".takeIf { offline })
         val builder =
             ProcessBuilder(
@@ -525,14 +525,6 @@ internal fun syncArguments(script: Path, logic: Path, out: Path, root: Path): Li
 internal const val WRAPPER = "gradlew"
 private const val TASK = "entanglerModel"
 
-/**
- * How many builds are synced at once. Each session that changes a build file waits for its own checkout's sync, so one at a
- * time makes the last of several wait for all the others.
- */
-private const val SYNCS_AT_ONCE = 3
-
-/** How many workers a sync's Gradle may use: a sync runs beside the builds of the sessions it serves, and is not to crowd them out. */
-private val SYNC_WORKERS = (Runtime.getRuntime().availableProcessors() / SYNCS_AT_ONCE).coerceAtLeast(2)
 private const val CATALOG = "gradle/libs.versions.toml"
 private const val SYNC_LOG = "sync.log"
 private const val STATES = "states"
