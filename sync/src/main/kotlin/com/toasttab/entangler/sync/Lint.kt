@@ -87,7 +87,8 @@ private class LintModel(
  * `test` that is when the build script was written after the lint models in [directories] were, or when none was written: a
  * model says nothing of a dependency added since. For the source sets no lint model is written for, [UNMODELED], it is whenever
  * the project has such a directory. Null when there is nothing to say. A library from a repository is its jars, and another
- * project of the build is `project:<path>`, since what it offers may not be built.
+ * project of the build is `project:<path>`, since what it offers may not be built. The lint checks an Android library ships
+ * are each `lint:<jar>`.
  */
 private fun ProjectReader.libraries(usual: List<String>, directories: List<String>): Entry? {
     val written = directories.maxOfOrNull { File(File(checkout, it), "module.xml").lastModified() } ?: 0
@@ -115,7 +116,17 @@ private fun ProjectReader.libraries(usual: List<String>, directories: List<Strin
                             view.componentFilter { it is ModuleComponentIdentifier }
                             view.attributes { it.attribute(ARTIFACT_TYPE, type) }
                         }.files.files.map { it.path }
-                    projects + jars
+                    val checks =
+                        if (android) {
+                            configuration.incoming.artifactView { view ->
+                                view.isLenient = true
+                                view.componentFilter { it is ModuleComponentIdentifier }
+                                view.attributes { it.attribute(ARTIFACT_TYPE, "android-lint") }
+                            }.files.files.map { "lint:${it.path}" }
+                        } else {
+                            emptyList()
+                        }
+                    projects + jars + checks
                 } catch (_: Exception) {
                     null
                 }
