@@ -198,4 +198,5 @@ A [sync](sync/README.md) asks Gradle which analyzers cover which files. Type-awa
 - [bench](bench/README.md): measurements, profiles and everything tried to make it faster.
 - [evals](evals/README.md): real agent sessions on coding tasks with and without entangler, graded and priced.
 - [regression](regression/README.md): commands that run entangler against a small Android app, and compare its answers with Gradle's.
+- [worker-client](worker-client/README.md): how the bench and regression commands reach a running worker.
 - [buildSrc](buildSrc/README.md): how the build is set up.

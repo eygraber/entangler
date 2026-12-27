@@ -43,26 +43,39 @@ internal class AgainstGradle : CliktCommand(name = "against-gradle") {
         worker.start()
         todo.refuseChanged(worktree)
         val checks = Checks(::println)
+        val comparison = GradleComparison(checks, worktree, { worker.launcher(*it.toTypedArray()) }, { gradle(worktree, it) })
         try {
             path.writeText(Scratch.TYPED_PROBLEMS)
             testPath.parent.createDirectories()
             testPath.writeText(Scratch.PROBLEMS.replace(Scratch.NAME, TEST_NAME))
-            analyzers(checks, worker, worktree)
+            comparison.analyzers()
             testPath.deleteExisting()
-            format(checks, worker, worktree)
+            comparison.format()
         } finally {
             path.deleteIfExists()
             testPath.deleteIfExists()
         }
         throw ProgramResult(checks.finish())
     }
+}
 
-    private fun analyzers(checks: Checks, worker: Worker, worktree: Path) {
+/**
+ * Says through [checks] whether the worker and Gradle agree on the files of the to-do app's [worktree]. [launcher] runs the worker's
+ * launcher with the words it is given and [gradle] runs the module's tasks it is given, and each returns what was printed.
+ */
+internal class GradleComparison(
+    private val checks: Checks,
+    private val worktree: Path,
+    private val launcher: (List<String>) -> String,
+    private val gradle: (List<String>) -> String,
+) {
+    /** Compares what each analyzer of the worker reports in the module's files with what the task that runs that analyzer reports. */
+    fun analyzers() {
         val module = worktree.resolve(MODULE_DIRECTORY)
         val sources = kotlinSources(module.resolve("src/main"))
         val written = TASKS.mapValues { (_, task) -> module.resolve(task.report) }
         written.values.forEach { it.deleteIfExists() }
-        val printed = gradle(worktree, TASKS.values.map { it.name })
+        val printed = gradle(TASKS.values.map { it.name })
         val reports = mutableMapOf<String, Map<String, Set<Finding>>>()
         for ((analyzer, report) in written) {
             if (checks.expect(report.exists(), "Gradle's ${TASKS.getValue(analyzer).name} wrote its report", printed)) {
@@ -71,7 +84,7 @@ internal class AgainstGradle : CliktCommand(name = "against-gradle") {
         }
         val script = module.resolve(BUILD_SCRIPT)
         val files = sources + listOf(worktree.resolve(TEST_RELATIVE), script)
-        val said = checked(worker.launcher("check", *files.map { it.toString() }.toTypedArray()))
+        val said = checked(launcher(listOf("check") + files.map { it.toString() }))
         for ((analyzer, byFile) in reports) {
             val differing =
                 sources.map { worktree.relativize(it).toString() }.mapNotNull { relative ->
@@ -96,13 +109,14 @@ internal class AgainstGradle : CliktCommand(name = "against-gradle") {
         checks.expect(both.all { it }, "and both report ${Scratch.LINT_RULE} in the scratch file among the tests", both)
     }
 
-    private fun format(checks: Checks, worker: Worker, worktree: Path) {
+    /** Compares the unformatted scratch file as the worker's format command leaves it with the file as the module's format task leaves it. */
+    fun format() {
         val path = worktree.resolve(Scratch.RELATIVE)
         path.writeText(Scratch.UNFORMATTED)
-        worker.launcher("format", path.toString())
+        val _ = launcher(listOf("format", path.toString()))
         val formatted = path.readText()
         path.writeText(Scratch.UNFORMATTED)
-        val printed = gradle(worktree, listOf(Scratch.FORMAT_TASK))
+        val printed = gradle(listOf(Scratch.FORMAT_TASK))
         val what = "the format command leaves an unformatted file as Gradle's ${Scratch.FORMAT_TASK} does"
         checks.expect(path.readText() == formatted && formatted != Scratch.UNFORMATTED, what, printed)
     }
@@ -115,7 +129,7 @@ private data class Task(
 )
 
 /** Runs the module's [tasks], all of them even when one fails, as a task that finds a problem does. Returns the end of what Gradle printed. */
-private fun gradle(worktree: Path, tasks: List<String>): String =
+internal fun gradle(worktree: Path, tasks: List<String>): String =
     run(listOf("./gradlew", "--continue", "--console=plain", "-q") + tasks.map { "${Scratch.MODULE}:$it" }, worktree)
         .output
         .takeLast(GRADLE_OUTPUT_KEPT)

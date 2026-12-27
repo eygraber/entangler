@@ -1,5 +1,6 @@
 package com.toasttab.entangler.client
 
+import java.io.IOException
 import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
@@ -14,13 +15,18 @@ data class Ran(
 
 /**
  * Runs [command] in [directory], by default this process's own, with [input] as all it can read, and waits for it to end.
+ * A command may leave input unread.
  * Throws when it takes longer than [limit].
  */
 fun run(command: List<String>, directory: Path? = null, limit: Duration? = null, input: String = ""): Ran {
     val process = ProcessBuilder(command).directory(directory?.toFile()).start()
-    process.outputStream.use { it.write(input.toByteArray()) }
     val output = CompletableFuture.supplyAsync { process.inputStream.readAllBytes().decodeToString() }
     val errors = CompletableFuture.supplyAsync { process.errorStream.readAllBytes().decodeToString() }
+    try {
+        process.outputStream.use { it.write(input.toByteArray()) }
+    } catch (_: IOException) {
+        // The command ended or closed its input before reading all of it.
+    }
     if (limit == null) {
         process.waitFor()
     } else if (!process.waitFor(limit.toMillis(), TimeUnit.MILLISECONDS)) {

@@ -50,11 +50,13 @@ internal class BranchChanges(
  * @property changed the source files a commit made here changed, or that differ from the checkout's commit, and that were
  * modified since they were last taken in, each with the content it had before, or null when it did not exist
  * @property modified when each file in [changed] was last modified
+ * @property differing every file that differs from the checkout's commit and exists
  */
 internal class Survey(
     val commit: String?,
     val changed: Map<String, String?>,
-    val modified: Map<String, FileTime>
+    val modified: Map<String, FileTime>,
+    val differing: Set<String>
 ) {
     /** Whether the look left nothing for the next one: it takes in so many files at most. */
     val whole = changed.size < MAX_DISCOVERED
@@ -166,7 +168,7 @@ internal fun readSurvey(root: Path, since: String?, entered: FileTime, seen: Map
             }
             passed = passed && (floor != null || taken.size == fresh.size)
         }
-        Survey(tree.commit.takeIf { passed } ?: since, changed, modified)
+        Survey(tree.commit.takeIf { passed } ?: since, changed, modified, tree.present.toSet())
     }.getOrNull()
 
 /** The commit the worktree at [root] is at, or null when git names none. */

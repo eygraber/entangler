@@ -11,6 +11,7 @@ import com.toasttab.entangler.client.items
 import com.toasttab.entangler.client.text
 import kotlinx.serialization.json.JsonObject
 import java.nio.file.Path
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import kotlin.io.path.deleteIfExists
@@ -56,7 +57,17 @@ internal class ShellSession : CliktCommand(name = "shell-session") {
         todo.refuseChanged(worktree)
         val id = "regression-${Instant.now().toEpochMilli()}"
         val checks = Checks(::println)
-        val replay = Replay(checks, worker, HookSession(worker, id, todo.mainCheckout(worktree)), id, installation.launcher.toString(), worktree)
+        val replay =
+            Replay(
+                checks = checks,
+                session = HookSession(worker::ask, id, todo.mainCheckout(worktree)),
+                launcher = installation.launcher.toString(),
+                worktree = worktree,
+                launch = { worker.launcher(*it.toTypedArray()) },
+                events = { worker.eventsOf(id) },
+                clock = Clock.systemUTC(),
+                pause = { Thread.sleep(it) },
+            )
         try {
             replay.start()
             replay.conflict()
@@ -72,13 +83,21 @@ internal class ShellSession : CliktCommand(name = "shell-session") {
     }
 }
 
-private class Replay(
+/**
+ * Says through [checks] what the worker does with the events of a [session] whose shell commands change the scratch file of the
+ * to-do app's [worktree]. [launcher] is the launcher's path as the worker's advice names it, [launch] runs it with the words it is
+ * given and returns what it printed, and [events] gives the events the worker logged for the session. Shell commands are a
+ * [pause] of a second apart by the [clock].
+ */
+internal class Replay(
     private val checks: Checks,
-    private val worker: Worker,
     private val session: HookSession,
-    private val id: String,
     private val launcher: String,
     private val worktree: Path,
+    private val launch: (List<String>) -> String,
+    private val events: () -> List<JsonObject>,
+    private val clock: Clock,
+    private val pause: (Duration) -> Unit,
 ) {
     private val path = worktree.resolve(Scratch.RELATIVE)
     private val neighbor = path.parent.listDirectoryEntries().filter { it.name.endsWith(".kt") }.minBy { it.name }
@@ -88,6 +107,7 @@ private class Replay(
             "${Scratch.MODULE}:testDebugUnitTest 2>&1 | tail -5"
     private val apply = "cd $worktree && ./gradlew ${Scratch.MODULE}:${Scratch.FORMAT_TASK}"
 
+    /** The session starts and is told which Gradle tasks the analyzers repeat and which commands stand in for them. */
     fun start() {
         val standing = session.hook("SessionStart")
         val tasks = Scratch.CHECK_TASKS + Scratch.FORMAT_TASK
@@ -98,18 +118,20 @@ private class Replay(
         session.hook("UserPromptSubmit")
     }
 
+    /** A shell command leaves conflict markers in the scratch file, of which nothing is told. */
     fun conflict() {
         shell(Scratch.CONFLICTED)
         var told = ""
         repeat(CONFLICT_LOOKS) {
             told += look()
         }
-        val analyses = worker.eventsOf(id).flatMap { it.items("analyses") }.filterIsInstance<JsonObject>()
+        val analyses = events().flatMap { it.items("analyses") }.filterIsInstance<JsonObject>()
         val analyzed = analyses.filter { it.text("analyzer") == "spotless" }
         val failed = analyzed.any { it.text("outcome") == "FAILED" }
         checks.expect(told.isEmpty() && failed, "nothing is told about a file with conflict markers in it", "$told $analyzed")
     }
 
+    /** A shell command writes the scratch file with problems, which a later command is told and the check command prints. */
     fun problems() {
         shell(Scratch.PROBLEMS)
         val told = lookUntil(Duration.ofSeconds(PROBLEMS_SECONDS)) { Scratch.DETEKT_RULE in it && Scratch.LINT_RULE in it }
@@ -118,11 +140,12 @@ private class Replay(
         val analyses = analyses()
         val both = analyses["detekt"]?.reports(Scratch.DETEKT_RULE) == true && analyses["lint"]?.reports(Scratch.LINT_RULE) == true
         checks.expect(both, "the check command prints the same of it", lines(analyses))
-        val output = worker.launcher("check", path.toString(), neighbor.toString())
+        val output = launch(listOf("check", path.toString(), neighbor.toString()))
         val names = listOf(Scratch.RELATIVE, worktree.relativize(neighbor).toString())
         checks.expect(output.lines().containsAll(names), "and takes more than one file", output)
     }
 
+    /** A command asks Gradle for the tasks the analyzers repeat and is told what they find, once. */
     fun gradleTasks() {
         val answer = session.hook("PreToolUse", gradle)
         val tasks = Scratch.CHECK_TASKS
@@ -134,6 +157,7 @@ private class Replay(
         checks.expect(again.effect == Effect.NOTHING, "the same command again is told nothing, the findings having been told")
     }
 
+    /** A shell command fixes the scratch file, after which the tasks are not needed. */
     fun clean() {
         shell(Scratch.CLEAN)
         val answer = session.hook("PreToolUse", gradle)
@@ -145,6 +169,7 @@ private class Replay(
         checks.expect(passed, "the check command prints no problem in it", lines(analyses))
     }
 
+    /** A shell command leaves the scratch file unformatted, which the format command puts right. */
     fun unformatted() {
         shell(Scratch.UNFORMATTED)
         val told = lookUntil(Duration.ofSeconds(UNFORMATTED_SECONDS)) { SPOTLESS_FORMAT in it }
@@ -156,7 +181,7 @@ private class Replay(
         val what = "${Scratch.FORMAT_TASK} on an unformatted file is told that Spotless would rewrite it"
         checks.expect(answer.effect == Effect.TOLD && rewrite, what, answer)
         checks.expect(command in answer.text, "and the command that formats the file", answer.text)
-        val output = worker.launcher("format", path.toString())
+        val output = launch(listOf("format", path.toString()))
         checks.expect("formatted" in output && path.readText() == Scratch.CLEAN, "which rewrites the file as Spotless would", output)
         session.hook("PostToolUse", apply)
         val after = session.hook("PreToolUse", apply)
@@ -164,11 +189,12 @@ private class Replay(
         checks.expect(after.effect == Effect.TOLD && "found no problems" in after.text, unneeded, after)
     }
 
+    /** The session stops, with nothing refused, changed or blocked along the way. */
     fun stop() {
         val stop = session.hook("Stop")
         checks.expect(stop.effect != Effect.BLOCKED, "a stop is not blocked once the file is clean", stop.text)
         checks.expect(session.intervened.isEmpty(), "no reply refused or changed a command", session.intervened)
-        val verdicts = worker.eventsOf(id).filter { it.has("tasks") }.map { it.child("tasks").text("verdict").orEmpty() }.sorted()
+        val verdicts = events().filter { it.has("tasks") }.map { it.child("tasks").text("verdict").orEmpty() }.sorted()
         val what = "the event log records what the analyzers found at each of the five requests"
         checks.expect(verdicts == VERDICTS, what, verdicts)
     }
@@ -183,21 +209,21 @@ private class Replay(
 
     /** What a shell command that changes nothing is told, before and after it runs a second from now. */
     private fun look(): String {
-        Thread.sleep(Duration.ofSeconds(1))
+        pause(Duration.ofSeconds(1))
         return session.hook("PreToolUse", look).text + session.hook("PostToolUse", look).text
     }
 
     private fun lookUntil(limit: Duration, enough: (String) -> Boolean): String {
-        val deadline = Instant.now() + limit
+        val deadline = clock.instant() + limit
         var told = ""
-        while (Instant.now() < deadline && !enough(told)) {
+        while (clock.instant() < deadline && !enough(told)) {
             told += look()
         }
         return told
     }
 
     private fun analyses(): Map<String, Analysis> =
-        checked(worker.launcher("check", path.toString())).values.firstOrNull().orEmpty()
+        checked(launch(listOf("check", path.toString()))).values.firstOrNull().orEmpty()
 
     private fun lines(analyses: Map<String, Analysis>): String =
         analyses.values.joinToString("\n") { it.line }
