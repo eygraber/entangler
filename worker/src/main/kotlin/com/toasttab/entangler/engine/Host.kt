@@ -1,12 +1,17 @@
 package com.toasttab.entangler.engine
 
 import com.toasttab.entangler.Disk
+import com.toasttab.entangler.FRESH
+import com.toasttab.entangler.Fresh
 import com.toasttab.entangler.Home
 import com.toasttab.entangler.Settings
 import com.toasttab.entangler.workspace.ModuleClasspath
 import com.toasttab.entangler.workspace.ModuleModels
 import com.toasttab.entangler.workspace.Toolchain
 import com.toasttab.entangler.workspace.Wirings
+import com.toasttab.entangler.workspace.Worktree
+import com.toasttab.entangler.workspace.readTreeState
+import java.nio.file.Path
 
 /** What every analyzer adapter needs from the worker. */
 internal class Host(
@@ -19,6 +24,12 @@ internal class Host(
     val shadows: Shadows,
     val disk: Disk,
 ) {
+    private val differing = Fresh<Path, List<String>>(FRESH)
+
+    /** The files of [worktree] that git says differ from its commit and exist, relative to it. Empty when git cannot say. */
+    fun differing(worktree: Worktree): List<String> =
+        differing.get(worktree.root) { readTreeState(it)?.present.orEmpty() }
+
     /** The classpath that the source set of the target's module compiles against. Calls [otherwise] with the reason when there is none. */
     inline fun classpath(target: Target, otherwise: (Plan.Skip) -> Nothing): ModuleClasspath {
         val worktree = target.worktree

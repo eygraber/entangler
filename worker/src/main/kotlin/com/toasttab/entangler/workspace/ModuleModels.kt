@@ -39,6 +39,7 @@ internal class LintOptions(
  * @property stamp changes whenever the model this was read from changes or a module of the repository on the classpath is rebuilt
  * @property sources the module's source directories whose declarations the sources may use
  * @property compiled when the module's own classes were last compiled, in epoch milliseconds, or 0 when they never were
+ * @property uses the other modules of the build on the classpath, by directory
  * @property modeled whether a lint model covers the sources. Without one the classpath is the main sources' with what a sync
  * found for the source set, and lint cannot run
  */
@@ -56,6 +57,7 @@ internal class ModuleClasspath(
     val stamp: String,
     val sources: List<Path>,
     val compiled: Long,
+    val uses: List<String>,
     val modeled: Boolean,
 ) {
     /** Names everything a compiler session for this classpath is built from. Equal for worktrees that share build outputs. */
@@ -336,6 +338,7 @@ internal class ModuleModels(
             stamp,
             visible.map(worktree.root.resolve(module)::resolve),
             compiled,
+            (known + added).toList(),
             beyond == null,
         )
     }
