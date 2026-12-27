@@ -99,6 +99,7 @@ internal class Wirings(
     private val failures = ConcurrentHashMap<String, Failure>()
     private val finishing = ConcurrentHashMap<String, CompletableFuture<Unit>>()
     private val took = ConcurrentHashMap<String, Duration>()
+    private val preferred = ConcurrentHashMap<Path, List<String>>()
     private val syncing = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("sync").factory())
 
     /** The worktree's wiring as last looked at. The first call for a worktree does the looking. Starts no sync. */
@@ -114,6 +115,24 @@ internal class Wirings(
         val module = worktree.moduleOf(relPath)
         of(worktree).outdated(relPath, module).forEach { (build, reason) -> request(worktree, build, reason, asked(worktree, build, module)) }
     }
+
+    /**
+     * Adds the variants the lint [tasks] a command in [worktree] asks for run, in the projects that hold [files], to the ones
+     * that worktree's files are linted for from now on. Tasks that name no variant add nothing.
+     */
+    fun prefer(worktree: Worktree, tasks: Collection<String>, files: List<String>) {
+        val wiring = of(worktree)
+        val variants = files.mapNotNull {
+            wiring.owner(it)?.lint
+        }.distinct().flatMap { lint -> tasks.flatMap { lint.variants[it].orEmpty() } }.distinct()
+        if (variants.isNotEmpty()) {
+            preferred.merge(worktree.root, variants) { before, asked -> (before + asked).distinct() }
+        }
+    }
+
+    /** The variants to lint [worktree]'s files for, when commands there have asked for lint tasks that name some. */
+    fun preferred(worktree: Worktree): List<String> =
+        preferred[worktree.root].orEmpty()
 
     /** The sync under way of a build that analyzing [relPath] waits on, or null when none is. */
     fun syncing(worktree: Worktree, relPath: String): Syncing? =

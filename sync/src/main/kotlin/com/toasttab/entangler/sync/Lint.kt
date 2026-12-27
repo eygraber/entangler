@@ -13,17 +13,29 @@ import java.net.URI
 private const val LINT_TASKS = "com.android.build.gradle.internal.lint."
 private val ANALYZING = setOf("AndroidLintTask", "AndroidLintTextOutputTask", "AndroidLintGlobalTask", "AndroidLintAnalysisTask")
 private val REWRITING = listOf("lintFix", "updateLintBaseline")
+private const val ANALYSIS = "lintAnalyze"
 
 /**
  * A project's Android lint.
  *
  * @property model what the model holds of it
  * @property usual the variants the project's `lint` task runs, which a build's own tasks and classpaths are preferred from
+ * @property variants the variants the project analyzes with lint, as the names of the tasks that do have them
  */
 internal class Lint(
     val model: Entry,
-    val usual: List<String>
-)
+    val usual: List<String>,
+    val variants: List<String>
+) {
+    /**
+     * The variants each task that runs nothing but lint runs it for, by the task's name: those named in the lint tasks [graph]
+     * says it leads to, and for the project's `lint` task the usual ones. A task that names none is left out.
+     */
+    fun followed(graph: TaskGraph): Map<String, List<String>> =
+        graph.tasks.filterValues { it == listOf("lint") }.keys.associateWith { task ->
+            graph.leaves(task).flatMap { leaf -> if (leaf == "lint") usual else variants.filter { leaf.contains(it) } }.distinct()
+        }.filterValues { it.isNotEmpty() }
+}
 
 /** The project's Android lint, or null when the Android Gradle plugin registered no lint task. Notes the tasks that run lint. */
 internal fun ProjectReader.lint(): Lint? {
@@ -69,7 +81,8 @@ internal fun ProjectReader.lint(): Lint? {
             "libraries" to libraries(variants, kinds, directories),
             "groovy" to GROOVY
         ),
-        usual
+        usual,
+        lintTypes.filterValues { it.endsWith(".AndroidLintAnalysisTask") }.keys.map { it.removePrefix(ANALYSIS) }.filter { it.isNotEmpty() }
     )
 }
 

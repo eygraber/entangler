@@ -80,6 +80,7 @@ internal class ModuleModels(
     fresh: Duration,
     layout: Duration,
     refresher: Executor,
+    private val preferred: (Worktree) -> List<String>,
     private val wiring: (Worktree) -> Wiring
 ) {
     private sealed interface Library
@@ -152,7 +153,8 @@ internal class ModuleModels(
     private data class Sources(
         val worktree: Worktree,
         val module: String,
-        val directory: String
+        val directory: String,
+        val variants: List<String>
     )
 
     private class Resolved(
@@ -174,13 +176,23 @@ internal class ModuleModels(
      * @param sources a source set's directory relative to the module, such as `src/testFixtures`
      */
     fun find(worktree: Worktree, module: String, sources: String): ModuleClasspath? =
-        Sources(worktree, module, sources).let { key -> resolved.get(key).classpath ?: resolved.again(key).classpath }
+        find(worktree, module, sources, emptyList())
+
+    private fun find(worktree: Worktree, module: String, sources: String, variants: List<String>): ModuleClasspath? =
+        Sources(worktree, module, sources, variants).let { key -> resolved.get(key).classpath ?: resolved.again(key).classpath }
+
+    /**
+     * The classpaths [sources] compile against for the variants the worktree's commands have asked lint for, one for each. A
+     * variant whose model is not written stands on the model [find] uses. None when no command has asked for a variant.
+     */
+    fun asked(worktree: Worktree, module: String, sources: String): List<ModuleClasspath> =
+        preferred(worktree).mapNotNull { find(worktree, module, sources, listOf(it)) }.distinctBy { it.origin }
 
     /** The model that covers [sources] now and its classpath with what has been rebuilt since [known] was read. */
     private fun look(sources: Sources, known: Resolved?): Resolved {
-        val covering = locate(sources.worktree, sources.module, sources.directory)
+        val covering = locate(sources, sources.directory)
         val beyond = if (covering == null) beyond(sources) else null
-        val place = covering ?: beyond?.let { locate(sources.worktree, sources.module, MAIN) }
+        val place = covering ?: beyond?.let { locate(sources, MAIN) }
         val model = place?.let { known?.model?.takeIf { last -> last.place.stamp == it.stamp } ?: parse(it, sources.module) }
         return Resolved(model, model?.let { assemble(sources.worktree, sources.module, it, known?.classpath, beyond) })
     }
@@ -194,17 +206,25 @@ internal class ModuleModels(
         }?.let { Beyond(sources.directory, it.value) }
     }
 
-    /** The model that covers [sources] in this worktree, the usual variant first, else the one most recently written in another checkout. */
-    private fun locate(worktree: Worktree, module: String, sources: String): Located? {
-        val models = wiring(worktree).at(module)?.lint?.models ?: return null
+    /**
+     * The model that covers [directory] of the module of [sources] in its worktree, else the one most recently written in another
+     * checkout. A model of the variant the sources are wanted for comes first, then one of the usual variant.
+     */
+    private fun locate(sources: Sources, directory: String): Located? {
+        val worktree = sources.worktree
+        val written = wiring(worktree).at(sources.module)?.lint?.models ?: return null
+        val asked = written.filter { location -> sources.variants.any { location.contains(it, ignoreCase = true) } }
 
-        fun under(root: Path): List<Located> =
-            models.mapNotNull { location ->
-                val directory = root.resolve(location)
-                coverage(directory)?.let { covered -> covered.test(sources)?.let { Located(root, directory, covered, it) } }
+        fun under(root: Path, locations: List<String>): List<Located> =
+            locations.mapNotNull { location ->
+                val place = root.resolve(location)
+                coverage(place)?.let { covered -> covered.test(directory)?.let { Located(root, place, covered, it) } }
             }
-        return under(worktree.root).firstOrNull()
-            ?: worktree.repo.checkouts().filter { it != worktree.root }.flatMap(::under).maxByOrNull { it.coverage.stamp }
+        val elsewhere = worktree.repo.checkouts().filter { it != worktree.root }
+        return under(worktree.root, asked).firstOrNull()
+            ?: elsewhere.flatMap { under(it, asked) }.maxByOrNull { it.coverage.stamp }
+            ?: under(worktree.root, written - asked.toSet()).firstOrNull()
+            ?: elsewhere.flatMap { under(it, written - asked.toSet()) }.maxByOrNull { it.coverage.stamp }
     }
 
     private fun coverage(directory: Path): Coverage? {

@@ -11,7 +11,9 @@ import com.toasttab.entangler.workspace.Toolchain
 import com.toasttab.entangler.workspace.Wirings
 import com.toasttab.entangler.workspace.Worktree
 import com.toasttab.entangler.workspace.readTreeState
+import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.io.path.listDirectoryEntries
 
 /** What every analyzer adapter needs from the worker. */
 internal class Host(
@@ -25,10 +27,26 @@ internal class Host(
     val disk: Disk,
 ) {
     private val differing = Fresh<Path, List<String>>(FRESH)
+    private val written = Fresh<Path, Long>(FRESH)
 
     /** The files of [worktree] that git says differ from its commit and exist, relative to it. Empty when git cannot say. */
     fun differing(worktree: Worktree): List<String> =
         differing.get(worktree.root) { readTreeState(it)?.present.orEmpty() }
+
+    /**
+     * When something a build generates code from was last written in the module at [directory]: the newest of its build
+     * scripts and of the files and directories under its `src` that are not Kotlin, in epoch milliseconds, or 0 when there are
+     * none.
+     */
+    fun generatedFrom(directory: Path): Long =
+        written.get(directory) { module ->
+            val scripts = runCatching { module.listDirectoryEntries("*.gradle*") }.getOrDefault(emptyList())
+            val sources =
+                runCatching {
+                    Files.walk(module.resolve("src")).use { walked -> walked.filter { !it.toString().endsWith(".kt") }.toList() }
+                }.getOrDefault(emptyList())
+            (scripts + sources).maxOfOrNull { it.toFile().lastModified() } ?: 0
+        }
 
     /** The classpath that the source set of the target's module compiles against. Calls [otherwise] with the reason when there is none. */
     inline fun classpath(target: Target, otherwise: (Plan.Skip) -> Nothing): ModuleClasspath {
@@ -44,5 +62,23 @@ internal class Host(
                 "no worktree has built a lint model that covers $module/$sources"
             }
         return models.find(worktree, module, sources) ?: otherwise(Plan.Skip("classpath", missing))
+    }
+
+    /**
+     * Whether [classpath] is still what the target compiles against and all of it is there. While a build is rewriting a
+     * module's models and classes it is not, and what was compiled against it in the meantime says nothing.
+     */
+    fun steady(target: Target, classpath: ModuleClasspath): Boolean =
+        classpath.entries.all(disk::exists) && classpath(target) { return false }.stamp == classpath.stamp
+
+    /**
+     * The classpaths to lint the target against: one for each variant the worktree's commands have asked lint for, and the one
+     * [classpath] gives while none has.
+     */
+    inline fun classpaths(target: Target, otherwise: (Plan.Skip) -> Nothing): List<ModuleClasspath> {
+        val usual = classpath(target, otherwise)
+        val inside = target.relPath.removePrefix("${usual.module}/")
+        val sources = if (inside.startsWith("src/")) inside.split('/').take(2).joinToString("/") else inside.substringBefore('/')
+        return models.asked(target.worktree, usual.module, sources).ifEmpty { listOf(usual) }
     }
 }

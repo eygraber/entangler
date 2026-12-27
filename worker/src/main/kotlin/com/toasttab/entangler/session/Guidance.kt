@@ -238,11 +238,13 @@ internal class Guidance(
     /**
      * Folds every analysis that finishes by [deadline], a [monotonic] reading, and returns findings not yet told to the agent, as
      * many as a reply holds. The rest stay untold and go out with later replies. Nothing is told about a file that no longer
-     * holds what was analyzed: it is taken in as it is now.
+     * holds what was analyzed: it is taken in as it is now. A compiler error waits while a look at a checkout is under way: a
+     * shell command may have changed the file it is about another file's use of.
      */
     private fun gather(session: Session, deadline: Duration, record: Record): List<Told> {
         val fresh = mutableListOf<Told>()
         val alone = alone(session)
+        val unsettled = session.checkouts.values.any { it.survey != null }
         for (state in session.files.values.filter { it.edited }) {
             val current = state.current ?: continue
             val lines by lazy { current.content.lines() }
@@ -261,7 +263,7 @@ internal class Guidance(
                     Reading.Pending -> Unit
                 }
             }
-            val room = current.untold.subList(0, minOf(current.untold.size, MAX_TOLD - fresh.size))
+            val room = current.untold.filter { !unsettled || it.first.analyzer != COMPILER }.take(MAX_TOLD - fresh.size)
             if (room.isNotEmpty() && readSource(state.worktree.root.resolve(state.relPath)) != current.content) {
                 refresh(state)
                 continue
@@ -270,7 +272,7 @@ internal class Guidance(
                 state.delivered += key
                 fresh += told(state, finding)
             }
-            room.clear()
+            current.untold -= room.toSet()
             record.later += current.untold.size
         }
         return fresh
@@ -446,3 +448,6 @@ internal class Guidance(
 
 /** How long after an event arrives its reply is still read. The shortest hook timeout a harness is given is five seconds. */
 private val HEARD_WITHIN = Duration.ofSeconds(4)
+
+/** The analyzer name compiler errors are told under. */
+private const val COMPILER = "kotlin"

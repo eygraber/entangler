@@ -112,6 +112,18 @@ internal class TaskGraph(
         return edge.names.flatMapTo(linkedSetOf()) { reach(it, seen) }
     }
 
+    /** The tasks that run an analyzer themselves which [name] leads to, itself among them when it is one. */
+    fun leaves(name: String): Set<String> =
+        linkedSetOf<String>().also { leaves(name, mutableSetOf(), it) }
+
+    private fun leaves(name: String, seen: MutableSet<String>, found: MutableSet<String>) {
+        if (name in analysis) {
+            found += name
+        } else if (seen.add(name)) {
+            edges[name]?.names?.forEach { leaves(it, seen, found) }
+        }
+    }
+
     /** Whether [name] runs analyzers and nothing else. [following] holds the tasks that led here, which a cycle leads back to. */
     private fun only(name: String, following: MutableSet<String>): Boolean {
         if (name in analysis) {

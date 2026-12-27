@@ -123,6 +123,7 @@ internal class DetektWiring(
  * @property libraries what the project's sources compile against now where a lint model does not say, by kind of source set:
  * `main` and `test` when its build script was written after those models, and `androidTest` and `screenshotTest` when the
  * project has such sources. Each is a jar's path, or `project:<path>` for a project of the build
+ * @property variants the variants each of the project's tasks that run nothing but lint runs it for, by the task's name
  * @property groovy the jars of the Groovy the build's Gradle runs on, with which lint reads a Groovy build script
  */
 internal class LintWiring(
@@ -133,6 +134,7 @@ internal class LintWiring(
     val baseline: String?,
     val models: List<String>,
     val libraries: Map<String, List<String>>,
+    val variants: Map<String, List<String>>,
     val groovy: List<String>
 )
 
@@ -374,6 +376,7 @@ internal class WiringReader {
             baseline = source.str("baseline")?.let(::shared),
             models = source.strings("models"),
             libraries = source.obj("libraries")?.let { reported -> reported.keys.associateWith(reported::strings) }.orEmpty(),
+            variants = source.obj("variants")?.let { reported -> reported.keys.associateWith { shared(reported.strings(it)) } }.orEmpty(),
             groovy = shared(source.strings("groovy")),
         )
 
@@ -579,9 +582,10 @@ internal class Wiring(
 
     /**
      * The builds that were not synced as the worktree is now, as far as analyzing [relPath] depends on them, each with the reason:
-     * its build logic differs, the build script of the file's project changed, the file is in a source set the project did not
-     * have, or the file's module is no synced project and its build script or the build's settings script was written since the
-     * sync, which could have made it one.
+     * its build logic differs, the build script of the file's project changed, a build made the project's lint model from a
+     * build script that has been written again since, the file is in a source set the project did not have, or the file's
+     * module is no synced project and its build script or the build's settings script was written since the sync, which could
+     * have made it one.
      *
      * @param nearest the closest directory above the file that has a build script
      */
@@ -592,6 +596,12 @@ internal class Wiring(
         val owner = owner(relPath)
         if (owner != null && owner.scriptHash != hashOf(owner)) {
             reasons += owner.build to "${owner.script ?: owner.dir} changed since it was synced"
+        }
+        if (owner?.script != null && owner.lint != null) {
+            val script = modified(owner.script)
+            if (owner.lint.models.any { modified("$it/$MODEL_MARKER").let { written -> written > owner.synced && script > written } }) {
+                reasons += owner.build to "${owner.script} was written again after a build made its lint model"
+            }
         }
         val set = owner?.let { sourceSet(relPath, it.dir) }
         if (owner?.sets != null && set != null && set !in owner.sets) {
@@ -682,3 +692,6 @@ private val LINT_ALSO_READS = listOf(".java", ".xml", ".toml", ".gradle", ".grad
 /** The source set of the project at [dir] that holds the file at [relPath]: the directory under the project's `src`, or null. */
 internal fun sourceSet(relPath: String, dir: String): String? =
     relPath.removePrefix(if (dir.isEmpty()) "" else "$dir/").split('/').takeIf { it.size > 2 && it.first() == "src" }?.get(1)
+
+/** The file every lint model has, whose time is when a build wrote the model. */
+internal const val MODEL_MARKER = "module.xml"
