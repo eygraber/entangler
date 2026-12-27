@@ -1,0 +1,89 @@
+package com.toasttab.entangler.evals
+
+import com.github.ajalt.clikt.core.PrintMessage
+import com.google.common.truth.Truth.assertThat
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+
+class ProjectFileTest {
+    @Test
+    fun `a project's files are beside the project file unless it says otherwise`() {
+        val directory = temporary()
+        val project = project(directory, "")
+
+        assertThat(project.base).isEqualTo("abc")
+        assertThat(project.variable).isEqualTo(directory.resolve("var"))
+        assertThat(project.results).isEqualTo(directory.resolve("var/results.jsonl"))
+        assertThat(project.grades).isEqualTo(directory.resolve("var/grades.jsonl"))
+        assertThat(project.runs).isEqualTo(directory.resolve("var/runs"))
+        assertThat(project.closing).isEqualTo("\n\nClose.")
+        assertThat(project.tasks.map { it.need("id") }).containsExactly("a", "b").inOrder()
+        assertThat(project(temporary(), ", \"var\": \"~/out\"").variable.toString()).endsWith("/out")
+    }
+
+    @Test
+    fun `paths are taken from the project file's directory, with a tilde as the home`() {
+        val directory = temporary()
+        val project = project(directory, "")
+
+        assertThat(project.path("gradle/ro")).isEqualTo(directory.resolve("gradle/ro"))
+        assertThat(project.path("~/x")).isEqualTo(directory.resolve("x"))
+        assertThat(project.path("/opt/x").toString()).isEqualTo("/opt/x")
+    }
+
+    @Test
+    fun `streams are known by name, in the file's order, each with its checkout`() {
+        val directory = temporary()
+        val project = project(directory, "")
+
+        assertThat(project.streams.keys).containsExactly("one", "two").inOrder()
+        assertThat(project.worktree(project.stream("two"))).isEqualTo(directory.resolve("two"))
+        assertThat(assertThrows<PrintMessage> { project.stream("three") }).hasMessageThat().endsWith("has no stream named three")
+    }
+
+    @Test
+    fun `a stream with a Gradle home of its own points Gradle at it and at the shared cache`() {
+        val directory = temporary()
+        val project = project(directory, "")
+
+        assertThat(project.gradle(project.stream("one"))).containsExactly(
+            "GRADLE_USER_HOME",
+            directory.resolve("gradle/home-1").toString(),
+            "GRADLE_RO_DEP_CACHE",
+            directory.resolve("gradle/ro").toString(),
+        )
+        assertThat(project.gradle(project.stream("two"))).isEmpty()
+        assertThat(project.gradleHomes()).containsExactly(directory.resolve("gradle/home-1"))
+    }
+
+    @Test
+    fun `a task's checks are the project's Gradle tasks for each of its modules`() {
+        val project = project(temporary(), "")
+
+        assertThat(project.checks(project.tasks[0])).containsExactly(
+            "unit_tests" to listOf(":m:test", ":n:test"),
+            "lint" to listOf(":m:lint", ":n:lint")
+        ).inOrder()
+        assertThat(
+            project.checks(project.tasks[1])
+        ).containsExactly("unit_tests" to emptyList<String>(), "lint" to emptyList<String>()).inOrder()
+    }
+
+    @Test
+    fun `a project that compiles callers adds a check for the modules a task names for it`() {
+        val project = project(temporary(), ", \"callers_compile\": \"{module}:compileKotlin\"")
+
+        assertThat(project.checks(project.tasks[0]).last()).isEqualTo("callers_compile" to listOf(":c:compileKotlin"))
+        assertThat(project.checks(project.tasks[1]).last()).isEqualTo("callers_compile" to emptyList<String>())
+    }
+
+    @Test
+    fun `a stream's harness has the project's goal and cap, and the stream's executable`() {
+        val usual = project(temporary(), "")
+        val changed = project(temporary(), ", \"goal\": false, \"session_cap\": 7.5")
+
+        assertThat(usual.harness(usual.stream("one"))).isEqualTo(Harness("claude", null, true, "40"))
+        assertThat(usual.harness(usual.stream("two"))).isEqualTo(Harness("codex", "/opt/codex", true, "40"))
+        assertThat(changed.harness(changed.stream("one"))).isEqualTo(Harness("claude", null, false, "7.5"))
+    }
+}

@@ -1,10 +1,13 @@
-package com.toasttab.entangler.regression
+package com.toasttab.entangler.client
 
+import kotlinx.serialization.json.JsonObject
 import java.nio.file.Path
+import kotlin.io.path.exists
 import kotlin.io.path.isExecutable
+import kotlin.io.path.useLines
 
-/** The entangler checkout the regression commands run from: the worker's files in it and the to-do app's checkouts. */
-internal class Installation(
+/** An entangler checkout: the worker's files in it and the to-do app's checkouts. */
+class Installation(
     val home: Path
 ) {
     val socket: Path = home.resolve("var/run/worker.sock")
@@ -15,6 +18,10 @@ internal class Installation(
     val main: Path = checkouts.resolve("todo")
     val worktree: Path = checkouts.resolve("todo-work")
 
+    /** The events the worker logged that name [session], oldest first, and none when it has no log. */
+    fun eventsOf(session: String): List<JsonObject> =
+        if (events.exists()) events.useLines { lines -> objects(lines.filter { session in it }) } else emptyList()
+
     companion object {
         /** The installation whose launcher is in the closest directory at or above [start]. */
         fun above(start: Path): Installation =
@@ -23,7 +30,7 @@ internal class Installation(
                 ?.let { Installation(it.toRealPath()) }
                 ?: error("no entangler checkout at or above $start")
 
-        /** The installation this program was built in. */
+        /** The installation the running program was built in. */
         fun current(): Installation =
             above(Path.of(Installation::class.java.protectionDomain.codeSource.location.toURI()))
     }
