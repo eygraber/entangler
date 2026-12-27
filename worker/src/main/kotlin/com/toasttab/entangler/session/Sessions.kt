@@ -102,11 +102,15 @@ internal class Snapshot(
 /**
  * The compiler errors type resolution vouches for in [this] snapshot, as what the change from [baseline] introduced. They are
  * believed when the file is new or its content before compiled against the same classes, which shows those classes are whole.
- * Null when there are none to believe.
+ * Null when there are none to believe, as in content the formatter could not work on, which is not source yet.
  */
 private fun Snapshot.uncompiled(baseline: Snapshot?, deadline: Duration): Reading? {
     val errors = analyses[TYPED]?.getNow(null)?.errors.orEmpty()
     if (errors.isEmpty()) {
+        return null
+    }
+    val formatted = analyses[SPOTLESS]?.let { await(it, deadline) ?: return Reading.Pending }
+    if (formatted?.outcome == Outcome.FAILED) {
         return null
     }
     val before = baseline?.let { await(it.analyses[TYPED] ?: return null, deadline) ?: return Reading.Pending }

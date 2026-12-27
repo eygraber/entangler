@@ -13,6 +13,9 @@ internal class Places(
 
     /** The checkout that holds the evals' tasks, rates and results. */
     val checkout: Installation by lazy(checkout)
+
+    /** The to-do app every session's workspace is copied from. */
+    val fixture: Path by lazy { this.checkout.home.resolve("regression/todo") }
     val evals: Path by lazy { this.checkout.home.resolve("evals") }
     val tasks: Path by lazy { evals.resolve("tasks.json") }
     val rates: Path by lazy { evals.resolve("rates.json") }
