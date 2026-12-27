@@ -65,11 +65,15 @@ internal class Survey(
 
 /** Whether the file at [relPath] is one the analyzers read. */
 internal fun isSource(relPath: String): Boolean =
-    SOURCE_SUFFIXES.any(relPath::endsWith) || isValues(relPath)
+    SOURCE_SUFFIXES.any(relPath::endsWith) || isResource(relPath)
 
-/** Whether the file at [relPath] is a values resource file of a source set: strings, dimensions and the like, in any configuration. */
-internal fun isValues(relPath: String): Boolean =
-    VALUES_FILE.containsMatchIn(relPath)
+/** Whether the file at [relPath] is an XML resource file of a source set: values, a layout, a drawable and the like, in any configuration. */
+internal fun isResource(relPath: String): Boolean =
+    RESOURCE_FILE.containsMatchIn(relPath)
+
+/** Whether the file at [relPath] is a resource file of a source set that is not XML, such as an image or a font. */
+internal fun isBinaryResource(relPath: String): Boolean =
+    IN_RESOURCES.containsMatchIn(relPath) && !relPath.endsWith(".xml")
 
 /** What [file] holds, or null when it is no regular file or holds more than an analyzer is given. */
 internal fun readSource(file: Path): String? =
@@ -357,7 +361,8 @@ private const val LINE_FEED: Byte = 10
 private const val UNTRACKED_LIMIT = 5_000
 private const val MAX_DISCOVERED = 40
 private const val MAX_FILE_BYTES = 1_000_000L
-private val VALUES_FILE = Regex("""(^|/)src/[^/]+/res/values[^/]*/[^/]+\.xml$""")
+private val RESOURCE_FILE = Regex("""(^|/)src/[^/]+/res/[^/]+/[^/]+\.xml$""")
+private val IN_RESOURCES = Regex("""(^|/)src/[^/]+/res/[^/]+/[^/]+$""")
 private val SOURCE_SUFFIXES = listOf(KOTLIN, ".kts", ".java", ".proto", ".toml", ".gradle")
 private const val UNTRACKED = '?'
 private const val COMMIT_HEADER = "# branch.oid "

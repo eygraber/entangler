@@ -66,6 +66,13 @@ private const val TYPED_PROJECT =
     """{"path": ":app", "dir": "app", "script": "app/build.gradle", "lint": {"agp": "9.5.1", "models": []}, "tasks": {"detektMain": ["detekt-tr"]}}"""
 private const val TYPED_GRADLE = ""","tool_name":"Bash","tool_input":{"command":"./gradlew detektMain"}"""
 private const val LINTED = """"lint": {"agp": "9.5.1", "models": []}, "tasks": {"lint": ["lint"], """
+private const val LINT_GRADLE = ""","tool_name":"Bash","tool_input":{"command":"./gradlew lint"}"""
+private const val LAYOUT = "app/src/main/res/layout/screen.xml"
+private const val OLD_LAYOUT = "app/src/main/res/layout/old.xml"
+private const val IMAGE = "app/src/main/res/drawable-hdpi/icon.png"
+private const val MARKED_LAYOUT = "<merge>\n    <!-- name!! -->\n</merge>\n"
+private const val CLEAN_LAYOUT = "<merge/>\n"
+private const val WIDE_LAYOUT = "app/src/main/res/layout-land/old.xml"
 
 /** The lines of the findings [said] lists, in its order. */
 private fun lines(said: String): List<Int> =
@@ -108,6 +115,21 @@ private class Marked(
                 )
             }
         }
+}
+
+/** Stands in for lint: reports a layout for another configuration that has none in `layout` beside it. */
+private class Defaults : Analyzer {
+    override val id = "lint"
+
+    override fun plan(target: Target): Plan {
+        if ("/res/layout-" !in target.relPath) {
+            return Plan.NotApplicable
+        }
+        val usual = target.worktree.root.resolve(target.relPath).let { it.parent.resolveSibling("layout").resolve(it.fileName) }
+        return Plan.Run("defaults ${usual.exists()}", null) {
+            Verdict(Outcome.OK, listOfNotNull(Finding("lint", "MissingDefaultResource", "has no default", 1, 1).takeIf { !usual.exists() }))
+        }
+    }
 }
 
 /**
@@ -164,7 +186,7 @@ class GuidanceTest {
     private val typed = Typed(wirings)
     private val scheduler =
         Scheduler(
-            analyzers = listOf(marked, typed),
+            analyzers = listOf(marked, typed, Defaults()),
             cache = ResultCache(100),
             warmUpRuns = 0,
             stats = stats,
@@ -449,6 +471,21 @@ class GuidanceTest {
 
         assertThat(reason).contains("$OTHER\n  2:1 detekt Marked")
         assertThat(hook("UserPromptSubmit")).isEqualTo(NOTHING)
+    }
+
+    @Test
+    fun `a layout a shell command writes is the session's, and an image is not`() {
+        sync()
+        hook("SessionStart")
+        listOf(LAYOUT, IMAGE).forEach { synced.main.resolve(it).parent.createDirectories() }
+        synced.main.resolve(LAYOUT).writeText(MARKED_LAYOUT)
+        synced.main.resolve(IMAGE).writeText(MARKED_LAYOUT)
+
+        hook("PostToolUse", SHELL)
+        val reason = held()
+
+        assertThat(reason).contains("$LAYOUT\n  2:1 detekt Marked")
+        assertThat(reason).doesNotContain(IMAGE)
     }
 
     @Test
@@ -780,6 +817,49 @@ class GuidanceTest {
     }
 
     @Test
+    fun `a lint task is answered for a branch that changes and deletes XML resources, and not for one that changes an image`() {
+        synced.report(synced.main, ROOT_PROJECT, APP_PROJECT.replace(""""tasks": {""", LINTED), emptyMap())
+        listOf(LAYOUT, IMAGE).forEach { synced.main.resolve(it).parent.createDirectories() }
+        synced.main.resolve(OLD_LAYOUT).writeText(CLEAN_LAYOUT)
+        synced.git("add", ".")
+        synced.git("commit", "--quiet", "-m", "layout")
+        sync()
+        branchFromHere()
+        synced.main.resolve(OLD_LAYOUT).deleteExisting()
+        synced.main.resolve(LAYOUT).writeText(CLEAN_LAYOUT)
+
+        val advised = said(hook("PreToolUse", LINT_GRADLE))
+        synced.main.resolve(IMAGE).writeText("not XML")
+        val withImage = hook("PreToolUse", LINT_GRADLE)
+
+        assertThat(advised).contains("lint in that command repeats analyzers that had already checked the 1 source file this branch changes")
+        assertThat(withImage).isEqualTo(NOTHING)
+        assertThat(
+            parseObject(events.file.readLines().last())!!.obj("tasks")!!.str("verdict")
+        ).isEqualTo("not checked, the branch changes $IMAGE")
+    }
+
+    @Test
+    fun `a lint task is answered with what lint finds in the other configurations a deleted resource file leaves behind`() {
+        synced.report(synced.main, ROOT_PROJECT, APP_PROJECT.replace(""""tasks": {""", LINTED), emptyMap())
+        listOf(OLD_LAYOUT, WIDE_LAYOUT).forEach {
+            synced.main.resolve(it).also { file -> file.parent.createDirectories() }.writeText(CLEAN_LAYOUT)
+        }
+        synced.git("add", ".")
+        synced.git("commit", "--quiet", "-m", "layouts")
+        sync()
+        branchFromHere()
+
+        val whole = hook("PreToolUse", LINT_GRADLE)
+        synced.main.resolve(OLD_LAYOUT).deleteExisting()
+        val advised = said(hook("PreToolUse", LINT_GRADLE))
+
+        assertThat(said(whole)).contains("found no problems")
+        assertThat(advised).startsWith("entangler: the analyzers behind lint report these problems")
+        assertThat(advised).endsWith("$WIDE_LAYOUT\n  1:1 lint MissingDefaultResource: has no default\n")
+    }
+
+    @Test
     fun `nothing is said about gradle tasks when a file the branch changes cannot be read`() {
         sync()
         branchFromHere()
@@ -860,7 +940,7 @@ class GuidanceTest {
 
         assertThat(
             said(hook("SessionStart"))
-        ).contains("One exception: lint here reads Kotlin files, a module's own build scripts and its values resources")
+        ).contains("One exception: lint here reads Kotlin files, a module's own build scripts and its XML resources")
     }
 
     @Test

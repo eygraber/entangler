@@ -86,16 +86,18 @@ internal class TaskTable(
     /**
      * The first of [files] that a task running [analyzers] reads and no analyzer here does: rule configuration, a baseline, the
      * source of a rule jar, a formatter step's settings file, what a format of the formatter that could not be read covers, a
-     * file of a kind no look takes in that a format covers, buf's settings, and for lint the Java, resource and Gradle files it
-     * also checks. A project's own Gradle scripts are not among them: lint is run here on those of a project that runs lint,
-     * and no lint task reads those of one that does not. Nor are values resource files, which lint is run on here.
+     * file of a kind no look takes in that a format covers, buf's settings, and for lint the Java, manifest, Gradle and other
+     * XML files it also checks and the resource files that are not XML. A project's own Gradle scripts are not among them:
+     * lint is run here on those of a project that runs lint, and no lint task reads those of one that does not. Nor are the
+     * XML resource files of a source set, which lint is run on here.
      */
     fun alsoReads(analyzers: Set<String>, files: List<String>): String? {
         val trees = analyzers.flatMap { reads[it].orEmpty() }
         val suffixes = if (LINT in analyzers) LINT_ALSO_READS else emptyList()
         val others = if (SPOTLESS in analyzers) formatted else emptyList()
         return files.firstOrNull { file ->
-            (suffixes.any(file::endsWith) && file.substringAfterLast('/') !in PROJECT_SCRIPTS && !isValues(file)) ||
+            (suffixes.any(file::endsWith) && file.substringAfterLast('/') !in PROJECT_SCRIPTS && !isResource(file)) ||
+                (LINT in analyzers && isBinaryResource(file)) ||
                 trees.any { it.covers(file) } ||
                 (!isSource(file) && others.any { it.covers(file) })
         }

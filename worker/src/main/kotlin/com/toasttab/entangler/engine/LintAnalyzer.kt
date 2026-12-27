@@ -11,7 +11,7 @@ import com.toasttab.entangler.workspace.MAIN_SOURCES
 import com.toasttab.entangler.workspace.ModuleClasspath
 import com.toasttab.entangler.workspace.PROJECT_SCRIPTS
 import com.toasttab.entangler.workspace.Tool
-import com.toasttab.entangler.workspace.isValues
+import com.toasttab.entangler.workspace.isResource
 import java.nio.file.Path
 import java.time.Duration
 import kotlin.io.path.createDirectories
@@ -20,9 +20,10 @@ import kotlin.io.path.exists
 import kotlin.io.path.listDirectoryEntries
 
 /**
- * Android lint on one Kotlin file, one of a module's own Gradle scripts or one of its values resource files, described as a
- * one-module project. A values file is given with the files of its name for other configurations, which lint compares it with. Its version, configuration, baseline and custom checks are
- * the ones the module's build names. The module's lint options, classpath and SDK come from the lint model the build wrote.
+ * Android lint on one Kotlin file, one of a module's own Gradle scripts or one of its XML resource files, described as a
+ * one-module project. A resource file is given with the files of its name for other configurations, which lint compares it with.
+ * Its version, configuration, baseline and custom checks are the ones the module's build names. The module's lint options,
+ * classpath and SDK come from the lint model the build wrote.
  *
  * It runs in a bridge loaded next to the lint jars that keeps the compiler environment for a classpath alive between requests.
  */
@@ -36,7 +37,7 @@ internal class LintAnalyzer(
      *
      * @property config the build's lint configuration, relative to the checkout
      * @property around the other files of the checkout the run reads where they are, relative to it
-     * @property beside the files lint compares a values file with, relative to the checkout
+     * @property beside the files lint compares a resource file with, relative to the checkout
      */
     private class Inputs(
         val target: Target,
@@ -51,11 +52,14 @@ internal class LintAnalyzer(
         val beside: List<String>,
     )
 
-    /** What kind of file lint is run on: only a Kotlin file is compiled, against the module's classpath. */
+    /**
+     * What kind of file lint is run on. A Kotlin file is compiled against the module's classpath, and the classes a resource file
+     * names are looked up in it.
+     */
     private enum class Kind {
         KOTLIN,
         SCRIPT,
-        VALUES,
+        RESOURCE,
     }
 
     /** One issue of a lint report, with [file] relative to the analyzed tree. */
@@ -86,7 +90,7 @@ internal class LintAnalyzer(
             when {
                 target.relPath.endsWith(KOTLIN) -> Kind.KOTLIN
                 target.relPath.substringAfterLast('/') in PROJECT_SCRIPTS -> Kind.SCRIPT
-                isValues(target.relPath) -> Kind.VALUES
+                isResource(target.relPath) -> Kind.RESOURCE
                 else -> return Plan.NotApplicable
             }
         val wiring = host.wirings.of(worktree)
@@ -112,7 +116,7 @@ internal class LintAnalyzer(
         val bridge = host.home.bridges.resolve("bridge-lint.jar")
         val toolClasspath = disk.jars(tool) + groovy + listOf(bridge)
         val toolStamp = disk.stamp(listOf(tool, bridge) + groovy)
-        val beside = if (kind == Kind.VALUES) translations(worktree.root, target.relPath) else emptyList()
+        val beside = if (kind == Kind.RESOURCE) configurations(worktree.root, target.relPath, disk::exists) else emptyList()
         val around = directoryConfigs(target) + listOfNotNull(CATALOG.takeIf { kind == Kind.SCRIPT })
         val runs =
             classpaths.map { classpath ->
@@ -134,7 +138,7 @@ internal class LintAnalyzer(
 
     /**
      * The main sources' classpath of the [module] that a Gradle script or a resource file is in, for the lint options and the
-     * kind of module it names. Lint reads such a file's own lines and nothing the module compiles against.
+     * kind of module it names. Lint reads a script's own lines and nothing the module compiles against.
      */
     private inline fun uncompiled(target: Target, module: String, groovy: List<Path>, otherwise: (Plan.Skip) -> Nothing): ModuleClasspath {
         if (module.isEmpty()) {
@@ -147,23 +151,9 @@ internal class LintAnalyzer(
             ?: otherwise(Plan.Skip("classpath", "no worktree has built a lint model for $module"))
     }
 
-    /**
-     * The files that hold the same resources as the values file at [relPath] for other configurations, such as its translations:
-     * those of its name in the other `values` directories beside its own. Lint compares them with it.
-     */
-    private fun translations(root: Path, relPath: String): List<String> {
-        val directory = relPath.substringBeforeLast('/')
-        val resources = directory.substringBeforeLast('/')
-        val name = relPath.substringAfterLast('/')
-        return runCatching { root.resolve(resources).listDirectoryEntries("$VALUES*") }.getOrDefault(emptyList())
-            .map { "$resources/${it.fileName}/$name" }
-            .filter { it != relPath && host.disk.exists(root.resolve(it)) }
-            .sorted()
-    }
-
-    /** Names what a run's compiler environment is built from. Only a Kotlin file's has a classpath. */
+    /** Names what a run's compiler environment is built from. A Gradle script's has no classpath. */
     private fun environment(inputs: Inputs): String =
-        if (inputs.kind == Kind.KOTLIN) inputs.classpath.identity else "${inputs.classpath.identity}:${inputs.kind}"
+        if (inputs.kind == Kind.SCRIPT) "${inputs.classpath.identity}:${inputs.kind}" else inputs.classpath.identity
 
     override fun trim(idle: Duration) {
         loaders.askCreated { it.trim(idle) }
@@ -190,10 +180,22 @@ internal class LintAnalyzer(
         val findings =
             issues.filter {
                 it.id !in ABOUT_THE_RUN && (it.severity == "Error" || it.severity == "Fatal") &&
-                    it.file.endsWith(inputs.target.relPath) && it.line > 0
+                    it.file.endsWith(inputs.target.relPath) && it.line > 0 && !beyond(inputs, it)
             }
                 .map { Finding(id, it.id, it.message, it.line, it.column) }
         return Verdict(Outcome.OK, findings, cold = report.cold)
+    }
+
+    /**
+     * Whether [issue], found in a resource file, is one a run on that file alone cannot tell: it turns on the module's other
+     * files, or says a class is missing that the module's sources declare and the build has yet to compile.
+     */
+    private fun beyond(inputs: Inputs, issue: Issue): Boolean {
+        if (inputs.kind != Kind.RESOURCE) {
+            return false
+        }
+        val module = inputs.target.worktree.root.resolve(inputs.classpath.module)
+        return issue.id in BEYOND_THE_FILE || (issue.id == MISSING_CLASS && declaredInSources(module, issue.message, host.disk::exists))
     }
 
     /** Runs lint in the tree kept for the classpath, which one run holds at a time, as it does the classpath's compiler environment. */
@@ -273,6 +275,7 @@ internal class LintAnalyzer(
         buildString {
             val classpath = inputs.classpath
             val compiled = inputs.kind == Kind.KOTLIN
+            val resolved = inputs.kind != Kind.SCRIPT
             append("<project incomplete=\"true\">\n")
             append("<root dir=\"${escape(shadow.root.toString())}\"/>\n")
             classpath.boot.firstOrNull {
@@ -284,7 +287,7 @@ internal class LintAnalyzer(
             if (classpath.compileTarget.isNotEmpty()) {
                 append(" compile-sdk-version=\"${escape(classpath.compileTarget)}\"")
             }
-            if (inputs.kind == Kind.VALUES) {
+            if (inputs.kind == Kind.RESOURCE) {
                 (listOf(shadow.file) + beside).forEach { append(">\n<resource file=\"${escape(it.toString())}\"/") }
                 append(">\n")
             } else {
@@ -298,7 +301,7 @@ internal class LintAnalyzer(
                 append("<manifest file=\"${escape(manifest.toString())}\"/>\n")
             }
             classpath.manifest?.merged?.let { append("<merged-manifest file=\"${escape(it.toString())}\"/>\n") }
-            if (compiled) {
+            if (resolved) {
                 classpath.entries.forEach { append("<classpath jar=\"${escape(it.toString())}\"/>\n") }
             }
             inputs.checks.forEach { append("<lint-checks jar=\"${escape(it.toString())}\"/>\n") }
@@ -309,10 +312,49 @@ internal class LintAnalyzer(
         text.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;")
 }
 
+/**
+ * The files that hold the same resources as the resource file at [relPath] under [root] for other configurations, such as the
+ * translations of a values file or a layout's landscape form: those of its name in the other directories of its resource type
+ * beside its own, of which [exists] says whether a file is there. Lint compares them with it.
+ */
+internal fun configurations(root: Path, relPath: String, exists: (Path) -> Boolean): List<String> {
+    val directory = relPath.substringBeforeLast('/')
+    val resources = directory.substringBeforeLast('/')
+    val type = directory.substringAfterLast('/').substringBefore('-')
+    val name = relPath.substringAfterLast('/')
+    return runCatching { root.resolve(resources).listDirectoryEntries("{$type,$type-*}") }.getOrDefault(emptyList())
+        .map { "$resources/${it.fileName}/$name" }
+        .filter { it != relPath && exists(root.resolve(it)) }
+        .sorted()
+}
+
+/**
+ * Whether a source file of the module at [module] is named after the class that [message] says is missing, of which [exists]
+ * says whether a file is there. Lint looks a class up among the compiled ones, where one the build has yet to compile is not.
+ */
+internal fun declaredInSources(module: Path, message: String, exists: (Path) -> Boolean): Boolean {
+    val parts = CLASS_NAME.find(message)?.groupValues?.get(1)?.split('.', '$').orEmpty()
+    val packages = parts.takeWhile { it.firstOrNull()?.isLowerCase() == true }
+    val outer = parts.getOrNull(packages.size) ?: return false
+    val file = (packages + outer).joinToString("/")
+    return runCatching { module.resolve("src").listDirectoryEntries() }.getOrDefault(emptyList()).any { sourceSet ->
+        SOURCE_DIRECTORIES.any { directory -> SOURCE_KINDS.any { exists(sourceSet.resolve("$directory/$file$it")) } }
+    }
+}
+
 private val SEVERITY_FLAGS = listOf("--fatal" to "FATAL", "--error" to "ERROR", "--warning" to "WARNING", "--info" to "INFORMATIONAL")
 private const val INTERNAL_ERROR = "LintError"
 private const val GROOVY_SCRIPT = ".gradle"
-private const val VALUES = "values"
 
 /** Issues lint raises about the baseline and the checks it loaded, not about the file. */
 private val ABOUT_THE_RUN = setOf("LintBaseline", "LintBaselineFixed", "ObsoleteLintCustomCheck")
+
+/**
+ * Issues in a resource file that turn on the rest of its module: an id another layout may give a view, a click handler its
+ * sources may declare, and whether it depends on a library, which a project described by hand tells by the names of its jars.
+ */
+private val BEYOND_THE_FILE = setOf("UnknownId", "UnknownIdInLayout", "OnClick", "AppCompatResource")
+private const val MISSING_CLASS = "MissingClass"
+private val CLASS_NAME = Regex("`([\\w.$]+)`")
+private val SOURCE_DIRECTORIES = listOf("java", "kotlin")
+private val SOURCE_KINDS = listOf(KOTLIN, ".java")

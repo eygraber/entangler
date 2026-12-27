@@ -24,7 +24,8 @@ import java.lang.reflect.Method
 /**
  * Lint's command-line entry point with one difference: the compiler environment for a classpath is built once, kept in its
  * [seat] and reused by later runs, and the one Kotlin file under analysis comes from memory instead of the environment's source
- * index. A build script is read from disk in an environment of its own, as lint's entry point does. Argument parsing,
+ * index. A resource file is read from disk, and the classes it names are looked up in the kept environment. A build script is
+ * read from disk in an environment of its own, as lint's entry point does. Argument parsing,
  * configuration, detectors, baseline and reporting are lint's own code.
  *
  * It lives in lint's package because the client it extends is package-private.
@@ -89,6 +90,8 @@ class PooledMain(
         override fun initializeProjects(driver: LintDriver?, knownProjects: Collection<Project>) {
             if (!file.name.endsWith(KOTLIN)) {
                 served = true
+            }
+            if (!file.name.endsWith(KOTLIN) && !file.name.endsWith(XML)) {
                 super.initializeProjects(driver, knownProjects)
                 return
             }
@@ -164,6 +167,7 @@ class PooledMain(
 }
 
 private const val KOTLIN = ".kt"
+private const val XML = ".xml"
 
 private class Folders(
     val main: List<File>,

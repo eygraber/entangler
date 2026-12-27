@@ -4,6 +4,7 @@ import com.toasttab.entangler.Settings
 import com.toasttab.entangler.Stats
 import com.toasttab.entangler.engine.Scheduler
 import com.toasttab.entangler.engine.Target
+import com.toasttab.entangler.engine.configurations
 import com.toasttab.entangler.harness.Event
 import com.toasttab.entangler.monotonic
 import com.toasttab.entangler.workspace.BranchChanges
@@ -15,6 +16,7 @@ import com.toasttab.entangler.workspace.TaskTable
 import com.toasttab.entangler.workspace.Wirings
 import com.toasttab.entangler.workspace.Worktree
 import com.toasttab.entangler.workspace.Worktrees
+import com.toasttab.entangler.workspace.isResource
 import com.toasttab.entangler.workspace.isSource
 import com.toasttab.entangler.workspace.operationUnderWay
 import com.toasttab.entangler.workspace.readBaselineChanges
@@ -26,6 +28,7 @@ import com.toasttab.entangler.workspace.readTreeState
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.nio.file.Files
 import java.nio.file.Path
 
 /**
@@ -118,8 +121,10 @@ internal class GradleAdvice(
      * Runs the analyzers behind [covered], Gradle tasks with the analyzers each runs, on the source files the branch changes. A
      * task is left out of the answer when the branch changes something it reads and its analyzers do not, when the branch changes
      * more files than its analyzers are asked to take at once, or when one of them could not check a file. The compiler errors
-     * type resolution vouches for are findings of the tasks that run it, which a build would fail on too. Nothing is answered
-     * when not every changed file is known, a source file cannot be read, or one's build is not synced as the checkout is now.
+     * type resolution vouches for are findings of the tasks that run it, which a build would fail on too. Lint is also run on
+     * what a deleted resource file leaves behind for other configurations, where everything it finds counts as the branch's.
+     * Nothing is answered when not every changed file is known, a source file cannot be read, or one's build is not synced as
+     * the checkout is now.
      */
     private fun review(worktree: Worktree, table: TaskTable, covered: Map<String, Set<String>>): Review {
         val root = worktree.root
@@ -158,12 +163,22 @@ internal class GradleAdvice(
             }
             return unchecked(NOT_SYNCED, sources.size)
         }
-        val runs =
+        val changed =
             sources.map { relPath ->
                 val content = readSource(root.resolve(relPath)) ?: return unchecked("$relPath could not be read", sources.size)
                 val then = before[relPath]?.let { Snapshot(it, wiring, scheduler.submit(Target(worktree, relPath, it), started)) }
                 Triple(relPath, Snapshot(content, wiring, scheduler.submit(Target(worktree, relPath, content), started)), then)
             }
+        val left =
+            if (LINT in asked) {
+                leftBehind(root, changes).filter { it !in sources }.map { relPath ->
+                    val content = readSource(root.resolve(relPath)) ?: return unchecked("$relPath could not be read", sources.size)
+                    Triple(relPath, Snapshot(content, wiring, scheduler.submit(Target(worktree, relPath, content), listOf(LINT))), null)
+                }
+            } else {
+                emptyList()
+            }
+        val runs = changed + left
         val deadline = monotonic() + settings.taskWait
         val failed = mutableMapOf<String, String>()
         val findings = mutableListOf<Pair<String, Told>>()
@@ -196,6 +211,13 @@ internal class GradleAdvice(
             answered.keys.toList()
         )
     }
+
+    /**
+     * The resource files that the ones the branch deletes leave behind for other configurations, such as a layout for a wide
+     * screen whose default is gone. The branch does not change them, and lint may now find in them what it did not.
+     */
+    private fun leftBehind(root: Path, changes: BranchChanges): List<String> =
+        readDeleted(root, changes.base).orEmpty().filter(::isResource).flatMap { configurations(root, it, Files::exists) }.distinct()
 
     /**
      * The baselines the branch changes only in entries about files it also changes or deletes. The analyzers read a baseline as

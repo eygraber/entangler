@@ -42,4 +42,30 @@ class ScratchTest {
 
         assertThat(Scratch.CONFLICTED).isEqualTo(expected)
     }
+
+    @Test
+    fun `the scratch layouts are one with the planted problems, the same for a wide screen, and one for a wide screen alone`() {
+        val names = Scratch.LAYOUTS.keys.map { it.substringAfter("/res/") }
+
+        assertThat(
+            names
+        ).containsExactly(
+            "layout/entangler_regression.xml",
+            "layout-land/entangler_regression.xml",
+            "layout-land/entangler_regression_alone.xml"
+        )
+        assertThat(Scratch.LAYOUTS.filterValues { it == Scratch.LAYOUT_PROBLEMS }.keys).containsExactly(Scratch.LAYOUT_RELATIVE)
+        assertThat(Scratch.LAYOUT_PLANTED.keys).containsExactly(Scratch.LAYOUT_RELATIVE, Scratch.ALONE_RELATIVE)
+    }
+
+    @Test
+    fun `the planted layout gives one id to two views, hardcodes a text and has an image without a description`() {
+        val lines = Scratch.LAYOUT_PROBLEMS.lines()
+
+        assertThat(lines.filter { "android:id=\"@+id/entangler_regression\"" in it }).hasSize(2)
+        assertThat(lines[16].trim()).isEqualTo("android:text=\"Planted\"")
+        assertThat(lines[6].trim()).isEqualTo("<ImageView")
+        assertThat(Scratch.LAYOUT_PROBLEMS).doesNotContain("contentDescription")
+        assertThat(Scratch.LAYOUT_CLEAN).doesNotContain("android:id")
+    }
 }
