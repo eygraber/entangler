@@ -123,8 +123,8 @@ internal class DetektWiring(
  * @property libraries what the project's sources compile against now where a lint model does not say, by kind of source set:
  * `main` and `test` when its build script was written after those models, and `androidTest` and `screenshotTest` when the
  * project has such sources. Each is a jar's path, or `project:<path>` for a project of the build
- * @property unread the kinds of source set the project has that none of its lint tasks is for, by the start of their directory's
- * name, such as `screenshotTest`. The build's lint reads nothing in them
+ * @property unread the kinds of source set the project has that none of its lint tasks is named for, by the start of their
+ * directory's name, such as `screenshotTest`. The build's lint reads nothing in one unless a lint model covers it
  * @property groovy the jars of the Groovy the build's Gradle runs on, with which lint reads a Groovy build script
  */
 internal class LintWiring(
@@ -238,6 +238,8 @@ internal class BufWiring(
  * @property build the directory of the project's build, relative to the checkout, and empty for the build at its root
  * @property dir the project's directory, relative to the checkout, and empty for a project at its root
  * @property scriptHash names the content its build script had when it reported
+ * @property sets the source sets the project had when it reported, by the name of each directory under its `src`, or null when
+ * it did not say. A build may give a project tasks for a source set only once it has one
  * @property offers the jars the project builds for the projects that compile against it, per variant, the usual variant first
  * @property classes where a JVM project compiles its main classes to
  * @property tasks the project's tasks that do nothing but run analyzers, each with the analyzers it runs
@@ -249,6 +251,7 @@ internal class ProjectWiring(
     val dir: String,
     val script: String?,
     val scriptHash: String,
+    val sets: List<String>?,
     val synced: Instant,
     val included: List<String>,
     val detekt: DetektWiring?,
@@ -332,6 +335,7 @@ internal class WiringReader {
             dir = shared(source.str("dir").orEmpty()),
             script = source.str("script"),
             scriptHash = source.str("scriptHash") ?: NO_SCRIPT,
+            sets = if ("sets" in source) shared(source.strings("sets")) else null,
             synced = Instant.ofEpochMilli(source.long("synced") ?: 0),
             included = source.strings("included"),
             detekt = source.obj("detekt")?.let(::detekt),
@@ -579,8 +583,9 @@ internal class Wiring(
 
     /**
      * The builds that were not synced as the worktree is now, as far as analyzing [relPath] depends on them, each with the reason:
-     * its build logic differs, the build script of the file's project changed, or the file's module is no synced project and its
-     * build script or the build's settings script was written since the sync, which could have made it one.
+     * its build logic differs, the build script of the file's project changed, the file is in a source set the project did not
+     * have, or the file's module is no synced project and its build script or the build's settings script was written since the
+     * sync, which could have made it one.
      *
      * @param nearest the closest directory above the file that has a build script
      */
@@ -591,6 +596,10 @@ internal class Wiring(
         val owner = owner(relPath)
         if (owner != null && owner.scriptHash != hashOf(owner)) {
             reasons += owner.build to "${owner.script ?: owner.dir} changed since it was synced"
+        }
+        val set = owner?.let { sourceSet(relPath, it.dir) }
+        if (owner?.sets != null && set != null && set !in owner.sets) {
+            reasons += owner.build to "${owner.dir}/src/$set was added since it was synced"
         }
         if (owner != null && nearest != null && nearest != owner.dir) {
             val decide = BUILD_SCRIPTS.map { "$nearest/$it" } + SETTINGS.map { if (owner.build.isEmpty()) it else "${owner.build}/$it" }
@@ -673,3 +682,7 @@ private const val COMMON_PER_ANALYZER = 4
 
 /** What Android lint checks besides Kotlin sources, which the lint analyzer here does not. */
 private val LINT_ALSO_READS = listOf(".java", ".xml", ".toml", ".gradle", ".gradle.kts")
+
+/** The source set of the project at [dir] that holds the file at [relPath]: the directory under the project's `src`, or null. */
+internal fun sourceSet(relPath: String, dir: String): String? =
+    relPath.removePrefix(if (dir.isEmpty()) "" else "$dir/").split('/').takeIf { it.size > 2 && it.first() == "src" }?.get(1)

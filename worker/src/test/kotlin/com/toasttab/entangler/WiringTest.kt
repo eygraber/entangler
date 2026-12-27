@@ -214,6 +214,16 @@ class WiringTest {
     }
 
     @Test
+    fun `a file in a source set its project did not have when it was synced is outdated`() {
+        val before = Synced(BUILD.replace(""""path": ":app",""", """"path": ":app", "sets": ["main", "test"],""")).wiring
+
+        assertThat(before.outdated("app/src/androidTest/kotlin/OnDevice.kt", "app"))
+            .containsExactly("" to "app/src/androidTest was added since it was synced")
+        assertThat(before.outdated(SOURCE, "app")).isEmpty()
+        assertThat(Synced().wiring.outdated("app/src/androidTest/kotlin/OnDevice.kt", "app")).isEmpty()
+    }
+
+    @Test
     fun `a build without a model for the worktree's build logic is outdated for the files it holds`() {
         val wiring = Synced(unsynced = listOf("", "tools")).wiring
 

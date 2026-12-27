@@ -42,7 +42,7 @@ internal class LintOptions(
  * @property uses the other modules of the build on the classpath, by directory
  * @property checks the lint checks the libraries on the classpath ship, which lint runs beside the build's own
  * @property modeled whether a lint model covers the sources. Without one the classpath is the main sources' with what a sync
- * found for the source set, and lint cannot run
+ * found for the source set
  */
 internal class ModuleClasspath(
     val module: String,
