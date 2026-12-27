@@ -2,6 +2,7 @@ package com.toasttab.entangler.session
 
 import com.toasttab.entangler.engine.Finding
 import com.toasttab.entangler.engine.UNFORMATTED
+import com.toasttab.entangler.workspace.Wirings
 import java.nio.file.Path
 
 /** A finding as an agent is told it: under [relPath], with [file] as the path a command takes. */
@@ -41,6 +42,17 @@ internal class Wording(
             findings,
             later
         )
+
+    /**
+     * That what the Gradle [tasks] a command asks for would find cannot be said until a sync ends, how long that sync has run
+     * and how long the last one took, and the command that waits for it and then says, for the [files] the branch changes.
+     */
+    fun syncing(tasks: List<String>, syncing: Wirings.Syncing, files: List<Path>): String {
+        val usual = syncing.usual?.let { "That took ${it.toSeconds()} s the last time and has" } ?: "It has"
+        return "entangler: a build file changed, and Gradle is being asked how the build is set up now. Until it answers, nothing can " +
+            "be said of what ${tasks.joinToString(", ")} would find. $usual run for ${syncing.elapsed.toSeconds()} s. This waits for it " +
+            "and then says in seconds what those tasks would: $command check ${files.joinToString(" ") { word(it.toString()) }}\n"
+    }
 
     /** That Gradle could not read the build as the checkout has it, with what Gradle [said] went wrong. */
     fun unconfigured(said: String): String =

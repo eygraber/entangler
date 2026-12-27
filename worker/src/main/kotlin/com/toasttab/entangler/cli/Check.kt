@@ -23,11 +23,12 @@ internal class Check(
     private val wirings: Wirings,
     private val scheduler: Scheduler,
 ) {
-    /** Prints what each analyzer finds in [file]. */
+    /** Prints what each analyzer finds in [file], once a sync under way of the build it is in has ended. */
     fun print(file: Path): String {
         val (worktree, relPath) = worktrees.find(file) ?: return outside(file)
         val content = runCatching { file.readText() }.getOrElse { return "$file: unreadable\n" }
         wirings.need(worktree, relPath)
+        wirings.settle(worktree, relPath, LIMIT)
         val analyses = scheduler.submit(Target(worktree, relPath, content))
         return buildString {
             append(relPath).append('\n')
