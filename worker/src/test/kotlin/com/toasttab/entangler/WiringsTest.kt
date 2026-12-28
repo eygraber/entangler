@@ -112,6 +112,35 @@ class WiringsTest {
     }
 
     @Test
+    fun `a model an earlier worker stored in another layout is read once for as long as it stays as it is`() {
+        val synced = SyncedRepository()
+        synced.wirings().sync(synced.worktree)
+        val stored = synced.models().single()
+        val current = stored.readText()
+        val written = stored.toFile().lastModified()
+        stored.writeText(current.replace("\"format\":2", "\"format\":1"))
+        stored.toFile().setLastModified(written)
+        val wirings = synced.wirings()
+        val earlier = wirings.describe(synced.worktree)
+        stored.writeText(current)
+        stored.toFile().setLastModified(written)
+
+        assertThat(earlier.single()).contains("not synced")
+        assertThat(wirings.describe(synced.worktree)).isEqualTo(earlier)
+    }
+
+    @Test
+    fun `a sync keeps what it shares for a section the worker has no parser of`() {
+        val synced = SyncedRepository()
+        synced.main.resolve("reported/shared/sample").createDirectories().resolve("x.json").writeText("""{"kept": true}""")
+
+        synced.wirings().sync(synced.worktree)
+        synced.wirings().sync(synced.worktree)
+
+        assertThat(synced.models().single().readText()).contains(""""sample":{"x":{"kept":true}}""")
+    }
+
+    @Test
     fun `a model read by another version of the sync's script or logic answers until the next sync, and is not taken for current`() {
         for (part in listOf(Home::syncScript, { home: Home -> home.syncLogic.resolve("sync.jar") })) {
             val synced = SyncedRepository()

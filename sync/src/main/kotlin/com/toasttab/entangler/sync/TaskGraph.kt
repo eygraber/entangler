@@ -27,12 +27,12 @@ import org.gradle.api.tasks.TaskProvider
  * @property opaque whether running the task does more than run those: a dependency is a task of another project or names no
  * task, or, in a [TaskGraph], the task has work of its own
  */
-class Needs(
+internal class Needs(
     val names: List<String>,
     val opaque: Boolean
 )
 
-fun ProjectReader.needs(owner: Task): Needs {
+internal fun ProjectReader.needs(owner: Task): Needs {
     val wanted = mutableListOf<String>()
     var opaque = false
 

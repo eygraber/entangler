@@ -18,6 +18,7 @@ package com.toasttab.entangler
 import java.nio.file.Path
 import kotlin.io.path.exists
 import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.name
 
 /**
  * Where a worker keeps what it writes, each kind in a directory of its own. The launcher decides them and names them to the
@@ -68,14 +69,20 @@ internal class Home(
     val tools: Path = distribution.resolve("tools")
     val launcher: Path = root.resolve("bin/entangle")
 
-    /** The jars in [extensions], in the order of their names. */
-    fun extensionJars(): List<Path> =
-        jarsIn(extensions)
+    /**
+     * The jars in [extensions] as they were when this was made, in the order of their names: the ones the launcher put on the
+     * classpath of a worker it started then.
+     */
+    val extensionJars: List<Path> =
+        runCatching { extensions.listDirectoryEntries().filter { JAR_ENDINGS.any(it.name::endsWith) }.sorted() }.getOrDefault(emptyList())
 
     /** The jars a sync loads into the build it reads: the sync's own, the analyzers' readers and the extensions. */
     fun syncJars(): List<Path> =
-        jarsIn(syncLogic) + extensionJars()
+        jarsIn(syncLogic) + extensionJars
 }
+
+/** The endings the JVM takes a file in a classpath wildcard by. */
+private val JAR_ENDINGS = listOf(".jar", ".JAR")
 
 private fun jarsIn(directory: Path): List<Path> =
     runCatching { directory.listDirectoryEntries("*.jar").sorted() }.getOrDefault(emptyList())

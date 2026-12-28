@@ -300,6 +300,18 @@ class WiringTest {
     }
 
     @Test
+    fun `a task that runs an analyzer the worker does not host repeats nothing here`() {
+        val tasks = Synced(
+            build = BUILD.replace(
+                """"bufLint": ["buf"]""",
+                """"bufLint": ["buf"], "sampleCheck": ["sample"], "bothCheck": ["detekt", "sample"]"""
+            )
+        ).wiring.tasks
+
+        assertThat(tasks.covered.keys).containsExactly("detekt", "detektDebug", "lint", "lintDebug", "spotlessCheck", "bufLint")
+    }
+
+    @Test
     fun `a typed detekt task repeats no analyzer in a project nothing says the compile classpath of`() {
         val compile = BUILD.lines().single { it.trim().startsWith("\"compile\": {\"models\": [\"app/") }
 
