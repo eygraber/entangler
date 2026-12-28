@@ -50,8 +50,10 @@ class LintSource(
 /**
  * @property exit lint's exit code
  * @property reused whether an earlier run built the environment
+ * @property leftOut the issues of error severity not checked because their checks list the module's files, of which the run has one
  */
 class LintReply(
     val exit: Int,
     val reused: Boolean,
+    val leftOut: List<String>,
 )

@@ -59,7 +59,7 @@ class LintBridge :
                     )
                 val exit = main.run(request.args.toTypedArray())
                 check(main.served) { "lint did not analyze the in-memory content" }
-                LintReply(exit, main.reused)
+                LintReply(exit, main.reused, main.leftOut)
             }
         } finally {
             seats.leave(seat, request.limit)

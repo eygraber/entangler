@@ -78,11 +78,15 @@ internal class LintAnalyzer(
         val column: Int
     )
 
-    /** What one lint run produced. [issues] is null when it wrote no report. [cold] says the run built its compiler environment. */
+    /**
+     * What one lint run produced. [issues] is null when it wrote no report. [cold] says the run built its compiler environment.
+     * [leftOut] are the issues it did not check because their checks list the module's files.
+     */
     private class Report(
         val exit: Int,
         val issues: List<Issue>?,
-        val cold: Boolean
+        val cold: Boolean,
+        val leftOut: List<String>
     )
 
     private val loaders = Loaders(LintProtocol::class.java, "com.toasttab.entangler.bridge.lint.LintBridge")
@@ -150,7 +154,7 @@ internal class LintAnalyzer(
     /** What lint finds for every variant the file is linted for: each finding once, or the first run that did not come out whole. */
     private fun together(verdicts: List<Verdict>): Verdict =
         verdicts.firstOrNull { it.outcome != Outcome.OK }
-            ?: Verdict(Outcome.OK, verdicts.flatMap { it.findings }.distinct(), cold = verdicts.any { it.cold })
+            ?: Verdict(Outcome.OK, verdicts.flatMap { it.findings }.distinct(), verdicts.firstNotNullOfOrNull { it.note }, verdicts.any { it.cold })
 
     /**
      * The main sources' classpath of the [module] that a Gradle script or a resource file is in, for the lint options and the
@@ -205,7 +209,8 @@ internal class LintAnalyzer(
                     it.file.endsWith(inputs.target.relPath) && it.line > 0 && !beyond(inputs, it)
             }
                 .map { Finding(id, it.id, it.message, it.line, it.column) }
-        return Verdict(Outcome.OK, findings, cold = report.cold)
+        val note = report.leftOut.takeIf { it.isNotEmpty() }?.let { "not checked, because they list the module's files: ${it.joinToString(", ")}" }
+        return Verdict(Outcome.OK, findings, note, report.cold)
     }
 
     /**
@@ -280,7 +285,7 @@ internal class LintAnalyzer(
                     everyResource = inputs.kind == Kind.RESOURCE,
                 )
             val reply = loaders.ask(inputs.toolStamp, inputs.toolClasspath) { it.analyze(request) }
-            Report(reply.exit, if (report.exists()) issues(report, shadow) else null, !reply.reused)
+            Report(reply.exit, if (report.exists()) issues(report, shadow) else null, !reply.reused, reply.leftOut)
         }
 
     private fun issues(report: Path, shadow: Shadow): List<Issue> {
