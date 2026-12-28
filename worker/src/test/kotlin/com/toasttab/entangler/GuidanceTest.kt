@@ -1137,6 +1137,13 @@ class GuidanceTest {
     }
 
     @Test
+    fun `the check command says of a path that names nothing that there is no such file`() {
+        val missing = synced.main.resolve("Gone.kt")
+
+        assertThat(Check(Worktrees(), wirings, scheduler).print(missing)).isEqualTo("$missing: no such file\n")
+    }
+
+    @Test
     fun `nothing is said about gradle tasks when the checkout has more new files than are listed`() {
         sync()
         branchFromHere()

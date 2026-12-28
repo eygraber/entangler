@@ -34,6 +34,7 @@ import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 import kotlin.io.path.readText
 
@@ -45,9 +46,12 @@ internal class Check(
 ) {
     /**
      * Prints what each analyzer finds in [file], once a sync under way of the build it is in has ended. A directory stands for
-     * the source files under it that its checkout's branch changes.
+     * the source files under it that its checkout's branch changes. A path that names nothing gets one line that says so.
      */
     fun print(file: Path): String {
+        if (!file.exists()) {
+            return "$file: no such file\n"
+        }
         if (file.isDirectory()) {
             val changed = changed(file) ?: return outside(file)
             return changed.joinToString("") { print(it) }.ifEmpty { "$file: the branch changes no source file here\n" }

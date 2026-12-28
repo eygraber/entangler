@@ -272,11 +272,25 @@ class LauncherTest {
     fun `an answer that says nothing is an answer`() {
         said = ""
         listen()
+        Files.writeString(elsewhere.resolve("A.kt"), "")
 
         val ran = run("", "check", "A.kt")
 
         assertThat(ran.output + ran.errors).isEmpty()
         assertThat(ran.exit).isEqualTo(0)
+    }
+
+    @Test
+    fun `a check of a path that names nothing prints the worker's answer and fails`() {
+        said = "$elsewhere/Gone.kt: no such file\n"
+        listen()
+        Files.writeString(elsewhere.resolve("A.kt"), "")
+
+        val ran = run("", "check", "A.kt", "Gone.kt")
+
+        assertThat(ran.output).isEqualTo(said)
+        assertThat(ran.exit).isEqualTo(1)
+        assertThat(commands).containsExactly(listOf("check", "$elsewhere/A.kt", "$elsewhere/Gone.kt"))
     }
 
     @Test
