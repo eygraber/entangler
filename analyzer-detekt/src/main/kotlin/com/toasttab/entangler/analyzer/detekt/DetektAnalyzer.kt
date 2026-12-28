@@ -30,6 +30,7 @@ import com.toasttab.entangler.analyzer.api.SHOWN_LENGTH
 import com.toasttab.entangler.analyzer.api.Synced
 import com.toasttab.entangler.analyzer.api.Target
 import com.toasttab.entangler.analyzer.api.ToolPool
+import com.toasttab.entangler.analyzer.api.Unbuilt
 import com.toasttab.entangler.analyzer.api.Verdict
 import com.toasttab.entangler.analyzer.api.classpath
 import com.toasttab.entangler.analyzer.api.named
@@ -55,9 +56,10 @@ import java.time.Duration
  * one configuration and classpath, not to one worktree, so worktrees with equal rules and build outputs share it.
  *
  * The classpath holds the module's own classes as they were last compiled, and those of the modules it uses. With type
- * resolution, the module's Kotlin files written since then go along with the file, and the main sources the checkout has
- * changed in the modules it uses, so a declaration changed in one of them is seen as it is now. The module's files that the
- * file names go along too while there is room, so a rule that reads a declaration's source finds it.
+ * resolution, the module's files that the file names go along with it, so a rule that reads a declaration's source finds it.
+ * So does a source set whose classes no worktree has built, whole, when the file names something of it and it fits. While
+ * there is room the module's Kotlin files written since its classes were compiled go along too, and the main sources the
+ * checkout has changed in the modules it uses, so a declaration changed in one of them is seen as it is now.
  *
  * @param tools shared by both detekt analyzers, so they run in one class loader
  */
@@ -80,6 +82,15 @@ internal class DetektAnalyzer(
         val jvmTarget: String?,
         val compiler: DetektCompiler,
         val setup: String,
+    )
+
+    /**
+     * What a plan does about the source sets whose classes a classpath lacks: the files of those small enough to be compiled
+     * [beside] the target whole, and those left [unbuilt].
+     */
+    private class Lacking(
+        val beside: List<Path>,
+        val unbuilt: List<Unbuilt>
     )
 
     /** Another variant than the usual one that a file is compiled for, by the name the build gives it. */
@@ -133,7 +144,10 @@ internal class DetektAnalyzer(
         val setup = sha256("$rest|${classpath?.identity}")
         val behind = classpath?.let { uncompiled(target, it) }.orEmpty()
         val named = classpath?.let { named(target, it) }.orEmpty()
-        val beside = (behind.take(MAX_BESIDE) + named).distinctBy { it.relPath }.take(MAX_BESIDE).sortedBy { it.relPath }
+        val own = checkout.root.resolve(target.relPath)
+        val lacking = classpath?.let { lacking(target, it, MAX_BESIDE - named.size) } ?: Lacking(emptyList(), emptyList())
+        val whole = (lacking.beside + classpath?.stale.orEmpty()).filter { it != own }.mapNotNull { source(checkout.root, it) }
+        val beside = (named + whole + behind.take(MAX_BESIDE)).distinctBy { it.relPath }.take(MAX_BESIDE).sortedBy { it.relPath }
         val generating = classpath?.takeIf { behind.size <= MAX_BESIDE }?.let { generating(target, it) }
         val inputs =
             Inputs(
@@ -238,7 +252,31 @@ internal class DetektAnalyzer(
         return (unbuilt(own, target.content, classpath.sources, classpath.friends) + newest)
             .distinct()
             .take(MAX_BESIDE + 1)
-            .mapNotNull { file -> host.files.source(file)?.let { DetektSource(root.relativize(file).toString(), it) } }
+            .mapNotNull { source(root, it) }
+    }
+
+    private fun source(root: Path, file: Path): DetektSource? =
+        host.files.source(file)?.let { DetektSource(root.relativize(file).toString(), it) }
+
+    /**
+     * What to do about the source sets whose classes [classpath] lacks. One that declares something [target] names is compiled
+     * beside it whole when it is all Kotlin and fits in [room] with those taken before it. Another is left unbuilt, and of it
+     * only the files the target names go along, when the classpath's own sources hold it.
+     */
+    private fun lacking(target: Target, classpath: ModuleClasspath, room: Int): Lacking {
+        val own = target.checkout.root.resolve(target.relPath)
+        val names = { file: Path -> host.files.names(file, ::topLevelNames) }
+        val beside = mutableListOf<Path>()
+        val left =
+            classpath.unbuilt.filter { set ->
+                if (named(own, target.content, set.sources, names).isEmpty()) {
+                    return@filter true
+                }
+                val files = wholeOf(set.sources, room - beside.size) ?: return@filter true
+                beside += files
+                false
+            }
+        return Lacking(beside, left)
     }
 
     /** The module's Kotlin files that the target names, each as it is on disk, which the rules read as source and not as classes. */

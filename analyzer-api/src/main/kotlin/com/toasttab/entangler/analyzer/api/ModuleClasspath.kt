@@ -94,6 +94,30 @@ class TestFolders(
 }
 
 /**
+ * A source set whose classes a classpath lacks: no worktree of the repository has built them for a variant the sources can
+ * compile against.
+ *
+ * @property module the directory of the module that has the source set
+ * @property classes what the build calls its classes, such as `debug test fixtures`
+ * @property sources the source set's directories that exist
+ * @property task the path of the Gradle task that compiles it, or null when a sync named none
+ * @property build the directory of the Gradle build the task is in, relative to the checkout and empty for the checkout's own
+ */
+data class Unbuilt(
+    val module: String,
+    val classes: String,
+    val sources: List<Path>,
+    val task: String?,
+    val build: String,
+) {
+    /** The source set as a sentence names it. */
+    val named: String = "the $classes of ${module.ifEmpty { "the root project" }}"
+
+    /** The task that builds the classes as a sentence names it, with its build when that is not the checkout's own, or null without one. */
+    val builder: String? = task?.let { if (build.isEmpty()) it else "$it in the build at $build" }
+}
+
+/**
  * What a module's sources compile against, read from the lint model the Android Gradle plugin writes during a build.
  *
  * @property entries dependency classes and the module's own compiled classes, in classpath order
@@ -109,6 +133,9 @@ class TestFolders(
  * @property library whether the build makes a library of the module, and not an application or another module that is built
  * into one
  * @property facts what else the lint model says the Gradle lint task gives lint for the sources
+ * @property unbuilt the source sets the sources compile against whose classes are not among [entries]
+ * @property stale the Kotlin files of the source sets whose classes among [entries] another variant or another worktree built
+ * that were written after those classes and, for another worktree's, differ from its copy
  */
 data class ModuleClasspath(
     val module: String,
@@ -130,6 +157,8 @@ data class ModuleClasspath(
     val variant: String,
     val library: Boolean,
     val facts: SourceFacts,
+    val unbuilt: List<Unbuilt>,
+    val stale: List<Path>,
 ) {
     /** Names everything a compiler session for this classpath is built from. Equal for worktrees that share build outputs. */
     val identity: String = sha256(listOf(stamp, module, test, android, compileTarget, boot, entries, friends).joinToString("|"))
