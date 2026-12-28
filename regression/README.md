@@ -1,6 +1,6 @@
 # Local regression commands
 
-The `regression` module runs entangler against [todo](todo), a small Android app with Android lint, detekt, detekt with type resolution and Spotless, each with a baseline where the tool has one. Its `debugtools` module is on the app's debug classpath alone. Its commands are separate from the modules' test tasks, and `todo` is a Gradle build of its own, not part of entangler's.
+The `regression` module runs entangler against [todo](todo), a small Android app with Android lint, detekt, detekt with type resolution and Spotless, each with a baseline where the tool has one. The app compiles with the parcelize compiler plugin and an opt-in for the whole module. Its `debugtools` module is on the app's debug classpath alone. Its commands are separate from the modules' test tasks, and `todo` is a Gradle build of its own, not part of entangler's.
 
 Build and run:
 
@@ -41,7 +41,7 @@ Fixture setup:
 
 Coverage:
 
-- Main Kotlin sources: planted findings and baseline filtering for detekt and lint, and a lint finding told from what a reference to the file's own property resolves to.
+- Main Kotlin sources: planted findings and baseline filtering for detekt and lint, and a lint finding told from what a reference to the file's own property resolves to. One file compiles only with the module's compiler plugin and opt-in.
 - Test Kotlin sources: the planted lint error.
 - Module build script: lint findings.
 - XML resources: error severity, warning exclusion, resource variants, missing defaults and references across layouts.

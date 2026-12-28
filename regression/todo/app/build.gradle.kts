@@ -1,5 +1,6 @@
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.parcelize")
     id("dev.detekt")
     id("com.diffplug.spotless")
 }
@@ -27,6 +28,12 @@ android {
         warningsAsErrors = false
         abortOnError = true
         error += setOf("HardcodedText", "ContentDescription")
+    }
+}
+
+kotlin {
+    compilerOptions {
+        optIn.add("kotlin.contracts.ExperimentalContracts")
     }
 }
 
