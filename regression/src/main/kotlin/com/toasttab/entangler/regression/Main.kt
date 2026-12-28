@@ -26,7 +26,7 @@ fun main(arguments: Array<String>) =
 
 /** The program: a command with each regression command under it. */
 internal fun regression(): CliktCommand =
-    Regression().subcommands(AgainstGradle(), ShellSession(), AgentSession())
+    Regression().subcommands(AgainstGradle(), ShellSession(), AgentSession(), Extension())
 
 private class Regression : CliktCommand(name = "regression") {
     override fun help(context: Context): String =

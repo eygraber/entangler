@@ -51,6 +51,7 @@ class StatusTest {
         )
     private val sessions = Sessions(Duration.ofHours(12), settings.agentIdle, { now }, scheduler::released)
     private val fronts = Fronts(emptyList(), { Answer() }, { "" }, { _, _ -> "" }) { _, failure -> throw failure }
+    private val extensions = mutableListOf<String>()
     private val status =
         Status(
             home,
@@ -63,12 +64,22 @@ class StatusTest {
             Worktrees(),
             synced.wirings(),
             Toolchain(Duration.ZERO),
+            extensions,
         )
 
     /** Has the agent session [id] send an event and ask for an analysis of a file in the directory [module]. */
     private fun works(id: String, module: String) {
         sessions.get(id)
         scheduler.submit(Target(synced.worktree, "$module/$id.kt", "class A"), holder = id).getValue("keeping").join()
+    }
+
+    @Test
+    fun `status lists the extension jars the worker was started with, and says nothing of them when there are none`() {
+        assertThat(status.render().lines().filter { it.startsWith("extensions") }).isEmpty()
+
+        extensions += listOf("one.jar", "two.jar")
+
+        assertThat(status.render().lines()).contains("extensions one.jar, two.jar")
     }
 
     @Test

@@ -34,7 +34,11 @@ import java.time.Duration
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 
-/** The `status` command: the process and what it keeps, then each repository's builds, analyzer versions and built rule artifacts. */
+/**
+ * The `status` command: the process and what it keeps, then each repository's builds, analyzer versions and built rule artifacts.
+ *
+ * @param extensions the names of the extension jars the worker was started with
+ */
 internal class Status(
     private val home: Home,
     private val settings: Settings,
@@ -46,6 +50,7 @@ internal class Status(
     private val worktrees: Worktrees,
     private val wirings: Wirings,
     private val toolchain: Toolchain,
+    private val extensions: List<String>,
 ) {
     fun render(): String {
         val runtime = Runtime.getRuntime()
@@ -59,6 +64,9 @@ internal class Status(
             append("java ${System.getProperty("java.vm.vendor")} ${Runtime.version()}, ${gc()}\n")
             append("sessions ${sessions.size}, MCP connections ${fronts.mcpConnections.get()}, analyzers ${scheduler.ids}, ")
             append("${scheduler.underWay()} jobs under way\n")
+            if (extensions.isNotEmpty()) {
+                append("extensions ${extensions.joinToString(", ")}\n")
+            }
             append(kept())
             append(
                 "heap ${(runtime.totalMemory() - runtime.freeMemory()) / MEGABYTE} MB used of ${runtime.totalMemory() / MEGABYTE} MB committed, "
