@@ -16,12 +16,8 @@
 package com.toasttab.entangler.client
 
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 
@@ -44,20 +40,3 @@ fun JsonObject.number(key: String): Double? =
 /** The object at [key], or an empty one when there is none. */
 fun JsonObject.child(key: String): JsonObject =
     this[key] as? JsonObject ?: JsonObject(emptyMap())
-
-/** The elements of the array at [key], or none when there is no array. */
-fun JsonObject.items(key: String): List<JsonElement> =
-    this[key] as? JsonArray ?: emptyList()
-
-/** The strings in the array at [key], or none when there is no array. */
-fun JsonObject.texts(key: String): List<String> =
-    items(key).mapNotNull { (it as? JsonPrimitive)?.takeIf { text -> text.isString }?.contentOrNull }
-
-/** Whether the value at [key] is present and is not null, false, zero or empty. */
-fun JsonObject.has(key: String): Boolean =
-    when (val value = this[key]) {
-        null, JsonNull -> false
-        is JsonObject -> value.isNotEmpty()
-        is JsonArray -> value.isNotEmpty()
-        is JsonPrimitive -> if (value.isString) value.content.isNotEmpty() else value.booleanOrNull ?: (value.doubleOrNull != 0.0)
-    }
