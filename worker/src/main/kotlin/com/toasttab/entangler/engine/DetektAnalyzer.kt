@@ -114,7 +114,15 @@ internal class DetektAnalyzer(
                 compiler.pluginsWhole,
             )
         val rest =
-            (listOf(full, disk.identity(plugins), disk.identity(configs), task.buildUponDefaultConfig, task.jvmTarget) + compiled).joinToString("|")
+            (
+                listOf(
+                    full,
+                    disk.identity(plugins),
+                    disk.identity(configs),
+                    task.buildUponDefaultConfig,
+                    task.jvmTarget
+                ) + compiled
+                ).joinToString("|")
         val setup = sha256("$rest|${classpath?.identity}")
         val behind = classpath?.let { uncompiled(target, it) }.orEmpty()
         val beside = behind.take(MAX_BESIDE).sortedBy { it.relPath }

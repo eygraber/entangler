@@ -148,6 +148,22 @@ class DetektTest {
     }
 
     @Test
+    fun `a compile task whose only plugin is the scripting plugin every compilation is given has no plugins, and none is resolved`() {
+        val plugins = project.configurations.create("plugins")
+        project.dependencies.add("plugins", "org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:2.5.0")
+        project.tasks.register("compileKotlin", KotlinCompile::class.java) { it.pluginClasspath.from(plugins) }
+        project.tasks.register("detektMain", Detekt::class.java) {
+            it.source("src/main/kotlin")
+            it.libraries.from("build/classes")
+        }
+
+        val compiler = checkout.reported().at("detekt").all("tasks").single { it["name"] == "detektMain" }.at("compiler")
+
+        assertThat(compiler["plugins"]).isEqualTo(emptyList<String>())
+        assertThat(compiler["unable"]).isNull()
+    }
+
+    @Test
     fun `compiler plugins Gradle cannot resolve are reported as what it said, with the rest of what the sources are compiled with`() {
         project.tasks.register("compileKotlin", KotlinCompile::class.java) {
             it.pluginClasspath.from(project.provider<Any> { error("Could not find app:plugin:1.0.") })

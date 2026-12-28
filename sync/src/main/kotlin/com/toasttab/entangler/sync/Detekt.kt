@@ -12,6 +12,7 @@ import org.gradle.api.tasks.util.PatternFilterable
 private const val DETEKT_TASK = "dev.detekt.gradle.Detekt"
 private const val KOTLIN_COMPILE = "org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile"
 private val COMPILE_NAME = Regex("compile(.*)Kotlin(.*)")
+private const val SCRIPTING = "org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:"
 
 /** Each detekt task that has sources, with what it is configured to run on and with. */
 internal fun ProjectReader.detektTasks(): List<Entry> =
@@ -69,7 +70,8 @@ private fun ProjectReader.compiler(detekt: Task, compile: Task?): Entry {
 
 /**
  * The jars [classpath] holds. Compile tasks of one project mostly take their plugins from configurations that declare the same
- * dependencies, which are resolved once, whether or not Gradle can.
+ * dependencies, which are resolved once, whether or not Gradle can. Nothing is resolved for configurations that declare only
+ * the scripting plugin, which the Kotlin plugin gives every JVM compilation and which does nothing for a source file.
  */
 private fun ProjectReader.pluginJars(classpath: ConfigurableFileCollection): List<String> {
     val declared =
@@ -80,7 +82,11 @@ private fun ProjectReader.pluginJars(classpath: ConfigurableFileCollection): Lis
     if (declared.any { it == null }) {
         return classpath.files.map(::rel)
     }
-    return pluginJars.getOrPut(declared.filterNotNull()) { runCatching { classpath.files.map(::rel) } }.getOrThrow()
+    val known = declared.filterNotNull()
+    if (known.flatten().all { it.startsWith(SCRIPTING) }) {
+        return emptyList()
+    }
+    return pluginJars.getOrPut(known) { runCatching { classpath.files.map(::rel) } }.getOrThrow()
 }
 
 /**

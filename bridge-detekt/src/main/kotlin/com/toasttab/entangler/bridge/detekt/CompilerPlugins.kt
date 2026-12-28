@@ -35,7 +35,8 @@ internal class CompilerPlugins(
     load: Boolean
 ) : KotlinCompilerPluginsProvider,
     AutoCloseable {
-    private val loader = CompilerPluginLoader(jars.map { Path.of(it).toUri().toURL() }.toTypedArray(), CompilerPluginRegistrar::class.java.classLoader)
+    private val loader =
+        CompilerPluginLoader(jars.map { Path.of(it).toUri().toURL() }.toTypedArray(), CompilerPluginRegistrar::class.java.classLoader)
     private val extensions = mutableListOf<FirExtensionRegistrarAdapter>()
     private val disposables = mutableListOf<CompilerPluginRegistrar.PluginDisposable>()
 
@@ -105,7 +106,6 @@ internal class CompilerPlugins(
         } catch (_: Throwable) {
             null
         }
-
 }
 
 /**

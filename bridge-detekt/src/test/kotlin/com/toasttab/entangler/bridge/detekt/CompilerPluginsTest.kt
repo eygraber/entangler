@@ -44,7 +44,7 @@ private fun plugin(name: String, id: String, registers: String, extra: String = 
                 public class Plugin extends CompilerPluginRegistrar {
                     public String getPluginId() { return "$id"; }
                     public boolean getSupportsK2() { return true; }
-                    public void registerExtensions(CompilerPluginRegistrar.ExtensionStorage storage, CompilerConfiguration configuration) {
+                    public void registerExtensions(ExtensionStorage storage, CompilerConfiguration configuration) {
                         $registers
                     }
                     $extra
@@ -58,8 +58,8 @@ private fun plugin(name: String, id: String, registers: String, extra: String = 
         }
     val output = work.resolve("classes").createDirectories()
     val classpath = System.getProperty("java.class.path")
-    val exit =
-        ToolProvider.getSystemJavaCompiler().run(null, null, null, "-cp", classpath, "-d", output.toString(), source.toString(), bundled.toString())
+    val sources = arrayOf(source.toString(), bundled.toString())
+    val exit = ToolProvider.getSystemJavaCompiler().run(null, null, null, "-cp", classpath, "-d", output.toString(), *sources)
     check(exit == 0) { "javac failed" }
     val made = work.resolve("plugin.jar")
     JarOutputStream(made.outputStream()).use { out ->
@@ -96,8 +96,8 @@ class CompilerPluginsTest {
         DetektBridge().use { bridge ->
             val plain = bridge.analyze(request("plain", OPENED, DetektCompiler.PLAIN))
             val unset = bridge.analyze(request("unset", OPENED, compiler(listOf(allOpen))))
-            val opened =
-                bridge.analyze(request("opened", OPENED, compiler(listOf(allOpen), listOf("plugin:org.jetbrains.kotlin.allopen:annotation=lib.Open"))))
+            val option = "plugin:org.jetbrains.kotlin.allopen:annotation=lib.Open"
+            val opened = bridge.analyze(request("opened", OPENED, compiler(listOf(allOpen), listOf(option))))
 
             assertThat(plain.errors.map { it.kind }).containsExactly("FINAL_SUPERTYPE")
             assertThat(unset.errors.map { it.kind }).containsExactly("FINAL_SUPERTYPE")
@@ -114,7 +114,8 @@ class CompilerPluginsTest {
 
             val plain = bridge.analyze(request("no opt-in", marked, DetektCompiler.PLAIN))
             val opted = bridge.analyze(request("opt-in", marked, compiler(emptyList(), arguments = listOf("-opt-in", "app.Risky,app.Other"))))
-            val explicit = bridge.analyze(request("explicit", "package app\n\nfun f(): Int = 1\n", compiler(emptyList(), arguments = listOf("-Xexplicit-api=strict"))))
+            val strict = compiler(emptyList(), arguments = listOf("-Xexplicit-api=strict"))
+            val explicit = bridge.analyze(request("explicit", "package app\n\nfun f(): Int = 1\n", strict))
 
             assertThat(plain.errors.map { it.kind }).containsExactly("OPT_IN_USAGE_ERROR")
             assertThat(opted.errors).isEmpty()
@@ -196,7 +197,8 @@ class CompilerPluginsTest {
     fun `a failure that no plugin had a part in is the request's`() {
         val broken = Files.writeString(directory.resolve("baseline.xml"), "not a baseline").toString()
         DetektBridge().use { bridge ->
-            val failed = runCatching { bridge.analyze(request("fails", directory, jar, UNRESOLVED, baseline = broken, compiler = compiler(listOf(allOpen)))) }
+            val asked = request("fails", directory, jar, UNRESOLVED, baseline = broken, compiler = compiler(listOf(allOpen)))
+            val failed = runCatching { bridge.analyze(asked) }
 
             assertThat(failed.isFailure).isTrue()
             assertThat(bridge.analyze(request("fails", UNRESOLVED, compiler(listOf(allOpen)))).errors).hasSize(1)
