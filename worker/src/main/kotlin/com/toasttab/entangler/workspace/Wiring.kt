@@ -81,11 +81,10 @@ internal class Wiring(
         holding(relPath).firstOrNull()
 
     /**
-     * The builds that were not synced as the worktree is now, as far as analyzing [relPath] depends on them, each with the reason:
-     * its build logic differs, the build script of the file's project changed, a build made the project's lint model from a
-     * build script that has been written again since, the file is in a source set the project did not have, or the file's
-     * module is no synced project and its build script or the build's settings script was written since the sync, which could
-     * have made it one.
+     * The builds whose sync is out of date for analyzing [relPath], each with the reason: its build logic differs, the build
+     * script of the file's project changed, the project's lint model was built from a build script written again since, the
+     * file is in a source set the project did not have, or the file's module is not a synced project and its build script or
+     * the build's settings script was written after the sync, which could have made it one.
      *
      * @param nearest the closest directory above the file that has a build script
      */

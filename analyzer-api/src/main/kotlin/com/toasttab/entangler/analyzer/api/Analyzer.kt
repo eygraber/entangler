@@ -118,8 +118,8 @@ interface AnalyzerProvider {
 /**
  * What one analyzer run concluded.
  *
- * @property errors the compiler errors that kept an analyzer that resolves types from its rules, as far as it vouches for them:
- * a build would report them too
+ * @property errors the compiler errors that stopped a type-resolving analyzer from running its rules, limited to those a build
+ * would also report
  */
 class Verdict(
     val outcome: Outcome,

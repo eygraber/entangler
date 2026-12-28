@@ -149,9 +149,9 @@ internal object Scratch {
     const val MANIFEST_RELATIVE = "$SOURCE_DIRECTORY/$MANIFEST_NAME.kt"
 
     /**
-     * A class that calls what needs a permission the app's manifest does not ask for, and posts a notification, which lint
-     * forbids in an application that does not ask to. Lint tells the first from the manifest a build merges and the second
-     * only of a module that is an application.
+     * A class that calls an API needing a permission the app's manifest does not request, and posts a notification, which lint
+     * forbids in an application that does not request the notification permission. Lint tells the first from the manifest a
+     * build merges and the second only of a module that is an application.
      */
     const val MANIFEST_USES =
         "package $PACKAGE\n\nimport android.app.Notification\nimport android.app.NotificationManager\nimport android.os.Vibrator\n\n" +
@@ -171,8 +171,8 @@ internal object Scratch {
     const val SIBLINGS_RELATIVE = "$SOURCE_DIRECTORY/$SIBLINGS_NAME.kt"
 
     /**
-     * A fragment the platform cannot recreate, which lint forbids and tells only by following the class to the base declared
-     * beside it in the file, and a call to what the app's oldest Android does not have behind a version check that another
+     * A fragment the platform cannot recreate, which lint reports only by following the class to the base class declared in the
+     * same file, and a call to an API newer than the app's minimum Android version, guarded by a version check that another
      * file of the module declares, which lint allows only when it reads that function's body.
      */
     const val SIBLINGS =
@@ -185,10 +185,10 @@ internal object Scratch {
     const val GIVEN_RELATIVE = "$SOURCE_DIRECTORY/$GIVEN_NAME.kt"
 
     /**
-     * A class that fills a string of the app's that takes two numbers with one, reads a picture from a kind of stream its
-     * library has no name for, and inflates a layout of the platform's with no parent. Lint tells the first from the module's
-     * resources and the second from the library's annotation archive, both of which a build gives it beside the file. It says
-     * nothing of the third, which it reports only for a layout it has read among the module's own.
+     * A class that passes one number to an app string that takes two, reads a picture from a stream type the library does not
+     * define, and inflates a platform layout with no parent. Lint tells the first from the module's resources and the second
+     * from the library's annotation archive, both of which a build gives it beside the file. It says nothing of the third,
+     * which it reports only for a layout it has read among the module's own.
      */
     const val GIVEN =
         "package $PACKAGE\n\nimport android.content.Context\nimport android.view.LayoutInflater\nimport android.view.View\n" +

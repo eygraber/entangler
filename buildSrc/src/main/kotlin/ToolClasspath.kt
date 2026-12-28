@@ -7,7 +7,7 @@ import org.gradle.api.attributes.Usage
 import org.gradle.api.attributes.java.TargetJvmEnvironment
 import org.gradle.kotlin.dsl.named
 
-/** A configuration named [name] that resolves what is added to it to the jars it runs with. */
+/** A configuration named [name] that resolves the dependencies added to it to their runtime jars. */
 fun Project.toolClasspath(name: String): Configuration =
     configurations.create(name) {
         isCanBeConsumed = false

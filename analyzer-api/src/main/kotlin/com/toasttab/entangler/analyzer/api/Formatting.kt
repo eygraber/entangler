@@ -29,7 +29,7 @@ sealed interface Formatting {
     }
 }
 
-/** What formatting comes to when the formatter could not be set up and this is the plan that says why. */
+/** The formatting result for a plan that set up no formatter: [Formatting.Unable] with a skip's reason, else [Formatting.NotCovered]. */
 fun Plan.formatting(): Formatting =
     (this as? Plan.Skip)?.let { Formatting.Unable(it.reason) } ?: Formatting.NotCovered
 

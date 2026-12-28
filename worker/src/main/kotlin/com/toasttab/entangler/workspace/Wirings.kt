@@ -254,9 +254,9 @@ internal class Wirings(
         BUILD_SCRIPTS.map { listOfNotNull(module, it).joinToString("/") } + SETTINGS.map { inBuild(build, it) }
 
     /**
-     * Whether what a sync of the build would read for the module, which [found] and [asked] tell of as the worktree has it now,
-     * is no longer what [running] began with: a file of the build logic is gone, a file of it, a version catalog or one of the
-     * module's own scripts was written since, or the module is not as the first to ask while it ran named it.
+     * Whether the module's sync inputs, as [found] and [asked] give them for the worktree now, differ from those [running]
+     * began with: a build logic file is gone, a build logic file, a version catalog or one of the module's own scripts was
+     * written since, or the module is not as the first request during the sync named it.
      */
     private fun changed(running: Running, root: Path, found: Found, asked: Asked, build: String, module: String?): Boolean {
         val named = running.own.putIfAbsent(module.orEmpty(), asked.own)
@@ -503,8 +503,8 @@ internal class Wirings(
     }
 
     /**
-     * Ends the sync that runs of the build: asks again for what was asked for while it ran, when that is still to be synced, and
-     * lets those who wait for the build go on when no sync of it waits.
+     * Finishes the build's running sync. Requests again what was requested while it ran, when that still needs a sync, and
+     * releases those waiting for the build when no sync of it is queued.
      *
      * @param kept whether [attempt] says how the sync ended, which it does not when the sync stored nothing of a build that changed
      */
@@ -687,8 +687,8 @@ internal class Wirings(
 }
 
 /**
- * What has Gradle read a build's wiring: the sync [script], which loads [logic] and has each project report into [out], with
- * paths inside the checkout at [root] reported relative to it. The two are named by what they hold as well, so that Gradle
+ * The Gradle arguments for a sync: the sync [script], which loads [logic] and has each project report into [out], with paths
+ * inside the checkout at [root] reported relative to it. A hash of the script and the logic is passed as well, so that Gradle
  * configures the build again for another version of them.
  */
 internal fun syncArguments(script: Path, logic: Path, out: Path, root: Path): List<String> =

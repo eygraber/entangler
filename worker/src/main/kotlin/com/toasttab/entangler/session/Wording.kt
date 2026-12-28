@@ -55,8 +55,9 @@ internal class Wording(
         )
 
     /**
-     * That what the Gradle [tasks] a command asks for would find cannot be said until a sync ends, how long that sync has run
-     * and how long the last one took, and the command that waits for it and then says, for what the branch changes in [checkout].
+     * The message that the findings of the Gradle [tasks] a command asks for are unknown until a sync ends, with how long that
+     * sync has run, how long the last one took, and the command that waits for it and then checks what the branch changes in
+     * [checkout].
      */
     fun syncing(tasks: List<String>, syncing: Wirings.Syncing, checkout: Path): String {
         val usual = syncing.usual?.let { "That took ${it.toSeconds()} s the last time and has" } ?: "It has"
@@ -68,8 +69,9 @@ internal class Wording(
     }
 
     /**
-     * That whether [files] compile as their build is set up now cannot be said until a sync ends, how long that sync has run and
-     * how long the last one took, and the command that waits for it and then says. A turn that is [finishing] is told to run it.
+     * The message that whether [files] compile with the build's current setup is unknown until a sync ends, with how long that
+     * sync has run, how long the last one took, and the command that waits for it and then checks them. A turn that is
+     * [finishing] is told to run it.
      * A file under [cwd], the directory the session runs in, is named from there. Past [MAX_NAMED] files the command is given
      * [checkouts], the checkouts the files are in.
      */

@@ -137,7 +137,7 @@ class SpotlessTool :
         return ToolReply(if (failed.isEmpty()) ToolOutcome.TOLD else ToolOutcome.UNSURE, null, lints + failed, emptyList(), rewrite, false)
     }
 
-    /** What [step] throws for [content], which is where the steps after it left what it first saw. */
+    /** What [step] throws for [content], the text as the later steps left it, or null when it throws nothing. */
     private fun again(step: FormatterStep, content: String, file: File): Throwable? =
         try {
             step.format(content, file)

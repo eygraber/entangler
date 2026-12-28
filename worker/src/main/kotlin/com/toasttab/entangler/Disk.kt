@@ -71,7 +71,7 @@ internal class Disk(
     override fun source(file: Path): String? =
         readSource(file)
 
-    /** What [told] makes of the text of [file], which is asked of a file for one thing only. Nothing when it cannot be read. */
+    /** The result of [told] on the text of [file]. A file must always be given the same [told]. Empty when it cannot be read. */
     override fun names(file: Path, told: (String) -> Set<String>): Set<String> =
         remembered(names, file, stamp(file)) { runCatching { told(Files.readString(file)) }.getOrDefault(emptySet()) }
 

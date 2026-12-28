@@ -28,8 +28,9 @@ internal class Model(
 
 /**
  * Reads how one project's build wires its static analysis from what its configured tasks, extensions and configurations hold.
- * Nothing is compiled or run, and the only dependencies resolved are those of the Spotless steps, which Spotless resolves as it
- * does for its own tasks, and the buf executable and configuration of the buf plugin.
+ * Project sources are neither compiled nor run. Dependencies are resolved for the analyzers' jars, rule jars, compiler plugins,
+ * compile classpaths, the Spotless steps, which Spotless resolves as it does for its own tasks, and the buf plugin's executable
+ * and configuration.
  *
  * @param root the checkout the build is in, which paths inside it are reported relative to
  */

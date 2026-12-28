@@ -180,8 +180,8 @@ internal class GradleComparison(
         }
 
     /**
-     * Compares the compiler errors the worker says the scratch file that uses what only the debug variant has does not compile
-     * for release with, and the errors Gradle's task that compiles the module for release reports in it.
+     * Compares the worker's release compiler errors for the scratch file that uses a class only the debug variant compiles
+     * against with the errors Gradle's release compile task reports in that file.
      */
     fun variant() {
         worktree.resolve(Scratch.VARIANT_RELATIVE).writeText(Scratch.VARIANT)

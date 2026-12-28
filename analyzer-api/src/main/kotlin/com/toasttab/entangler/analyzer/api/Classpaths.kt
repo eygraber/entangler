@@ -16,13 +16,16 @@ inline fun Host.classpath(target: Target, otherwise: (Plan.Skip) -> Nothing): Mo
 }
 
 /**
- * Whether [classpath] is still what the target compiles against and all of it is there. While a build is rewriting a
- * module's models and classes it is not, and what was compiled against it in the meantime says nothing.
+ * Whether [classpath] is still what the target compiles against and all its entries exist. It is false while a build is
+ * rewriting a module's models and classes, and results compiled against the classpath in the meantime are unreliable.
  */
 fun Host.steady(target: Target, classpath: ModuleClasspath): Boolean =
     classpath.entries.all(files::exists) && classpath(target) { return false }.stamp == classpath.stamp
 
-/** Whether [classpath], which the target compiles against for another [variant] than the usual one, is still that and whole. */
+/**
+ * Whether [classpath] is still what the target compiles against for [variant], a variant other than the usual one, and all its
+ * entries exist.
+ */
 fun Host.steady(target: Target, classpath: ModuleClasspath, variant: String): Boolean =
     classpath.entries.all(files::exists) &&
         build.classpath(target.checkout, classpath.module, sourcesOf(target.relPath, classpath.module), variant)?.stamp == classpath.stamp

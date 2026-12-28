@@ -90,8 +90,8 @@ private fun ProjectReader.pluginJars(classpath: ConfigurableFileCollection): Lis
 }
 
 /**
- * The Kotlin compile task of the sources the detekt task [name] reads, which the Kotlin plugin names after the compilation the
- * detekt plugin names its task after, or null without one.
+ * The Kotlin compile task for the sources the detekt task [name] reads, or null when there is none. The Kotlin plugin and the
+ * detekt plugin name their tasks after the same compilation.
  */
 private fun ProjectReader.compileTask(name: String): Task? {
     val compilation = name.removePrefix("detekt").lowercase()

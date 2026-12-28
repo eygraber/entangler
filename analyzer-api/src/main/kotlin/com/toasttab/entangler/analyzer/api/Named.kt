@@ -5,9 +5,9 @@ import kotlin.io.path.isDirectory
 import kotlin.io.path.listDirectoryEntries
 
 /**
- * The Kotlin files among [sources], other than [own], that declare at the top level something [content] names: first those
- * in the directory of an import's package that declare what it imports, in the order of the imports, then those in the
- * directories of the content's own package and of the packages it imports whole that declare a word of the content.
+ * The Kotlin files among [sources], other than [own], that declare at the top level a name [content] uses. First, in import
+ * order, the files in the directory of an import's package that declare the imported name. Then the files in the directories
+ * of the content's own package and of its wildcard-imported packages that declare a word of the content.
  *
  * A class file leaves out what an analyzer reads of such a declaration in source: a function's body, the initializer of a
  * property that is no constant and the annotations the compiler does not keep. A declaration in a directory that is not named

@@ -9,8 +9,8 @@ import com.android.tools.lint.detector.api.Issue
 import com.android.tools.lint.detector.api.Scope
 
 /**
- * Notes which resources a check asked a module's resources for the items of and was given none, and tells the findings such a
- * check then made about code that names one of them.
+ * Records each lookup a check made of a module's resources that returned no items, and identifies the findings such a check
+ * then made about code that names one of those resources.
  *
  * A build's lint task hands a check the module's resource files, and a check that reads them there concludes nothing about a
  * resource whose file it was not handed. A run on one Kotlin file hands it none, so the check asks the module's resources
@@ -25,7 +25,7 @@ internal class Unanswered {
 
     private val asked = mutableSetOf<Asked>()
 
-    /** [resources], noting each resource a check asks them the items of when they have none. */
+    /** [resources], recording each lookup by a check that returns no items. */
     fun noting(resources: ResourceRepository): ResourceRepository =
         object : ResourceRepository by resources {
             override fun getResources(namespace: ResourceNamespace, resourceType: ResourceType, resourceName: String): List<ResourceItem> {
@@ -38,9 +38,9 @@ internal class Unanswered {
         }
 
     /**
-     * Whether a finding of [issue] is about a resource its check read nothing of: the issue is one whose check reads resource
-     * files when a run has them, and the check asked for the items of one of the resources the finding's code names, which
-     * [named] lists, and was given none.
+     * Whether a finding of [issue] is about a resource its check read nothing of: the issue's check reads resource files when a
+     * run has them, and a lookup by that check returned no items for one of the resources the finding's code names, which
+     * [named] lists.
      */
     fun explains(issue: Issue, named: () -> Collection<Pair<ResourceType, String>>): Boolean {
         val implementation = issue.implementation

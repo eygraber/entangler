@@ -40,7 +40,7 @@ interface FileFacts {
     /** What [file] holds, or null when it is no regular file or holds more than an analyzer is given. */
     fun source(file: Path): String?
 
-    /** What [told] makes of the text of [file], which is asked of a file for one thing only. Nothing when it cannot be read. */
+    /** The result of [told] on the text of [file]. A file must always be given the same [told]. Empty when it cannot be read. */
     fun names(file: Path, told: (String) -> Set<String>): Set<String>
 
     /** The packages the jar or class directory at [classes] has a class of, by their dotted names. None when it cannot be read. */
@@ -96,16 +96,15 @@ interface Build {
     fun differing(checkout: Checkout): List<String>
 
     /**
-     * When something a build generates code from was last written in the module at [directory]: the newest of its build
-     * scripts and of the files and directories under its `src` that are not Kotlin, in epoch milliseconds, or 0 when there are
-     * none.
+     * The latest modification time among the code-generation inputs of the module at [directory]: its build scripts and the
+     * files and directories under its `src` that are not Kotlin, in epoch milliseconds, or 0 when there are none.
      */
     fun generatedFrom(directory: Path): Long
 }
 
 /** A checkout's static analysis wiring as one sync left it. Files are named relative to the checkout. */
 interface Synced {
-    /** What [pick] makes of the nearest synced project whose directory holds [relPath] and of which it makes anything. */
+    /** The first non-null result of [pick] among the synced projects whose directories hold [relPath], nearest first. */
     fun <T : Any> nearest(relPath: String, pick: (ProjectWiring) -> T?): T?
 
     /** The nearest synced project whose directory holds [relPath]. */
@@ -134,12 +133,12 @@ interface ToolHalves {
  */
 interface ToolPool<S : Any> {
     /**
-     * What [call] makes of the tool half of [user] in the loader of [classpath] under [name], which names the jars as they are
-     * now. The loader stays open while [call] runs.
+     * The result of [call] on the tool half of [user] in the loader for [classpath]. The loader is keyed by [name], which
+     * identifies the jars as they are now, and stays open while [call] runs.
      */
     fun <T> ask(user: String, name: String, classpath: List<Path>, call: (ToolHalf<S>) -> T): T
 
-    /** What [call] makes of each tool half a request of [user] has created, least recently used loader first. */
+    /** The results of [call] on each tool half a request of [user] has created, least recently used loader first. */
     fun <T : Any> askCreated(user: String, call: (ToolHalf<S>) -> T): List<T>
 }
 

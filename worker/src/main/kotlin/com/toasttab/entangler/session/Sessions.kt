@@ -201,9 +201,9 @@ internal class Checkout(
     var survey: CompletableFuture<Survey?>? = null
 
     /**
-     * Whether a look at the checkout started after every tool call of the session that could have changed a file in it unseen,
-     * which is any call but an edit or a read, and left nothing for the next. Another look then has nothing of the session's to
-     * find.
+     * Whether a look at the checkout left nothing for the next look and started after every tool call of the session that could
+     * have changed a file in it unseen, which is any call but an edit or a read. Another look then has nothing of the session's
+     * to find.
      */
     var looked = false
 
@@ -402,7 +402,7 @@ internal fun signature(finding: Finding, lines: List<String>): String =
 
 /**
  * One key per finding, numbering repeats of the same signature so each is tracked on its own. A key begins with [by], the
- * analyzer whose analysis the findings come from, which for a compiler error is not the one the finding is told under.
+ * analyzer that produced the findings. For a compiler error, [by] differs from the finding's own analyzer.
  */
 internal fun keys(by: String, findings: List<Finding>, lines: List<String>): List<String> {
     val seen = mutableMapOf<String, Int>()

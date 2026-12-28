@@ -151,8 +151,8 @@ private const val OPTION = "plugin:"
 private val UNUSED = setOf("kotlin.scripting", "androidx.compose.compiler.plugins.kotlin")
 
 /**
- * The compiler errors source has without a plugin that compiles with it, by the plugin's id. A plugin not listed can be needed
- * against any: it may declare what the source names.
+ * The kinds of compiler error a missing plugin can cause, by the plugin's id. A plugin not listed can cause any kind: it may
+ * declare what the source names.
  */
 private val NEEDED_AGAINST =
     mapOf(

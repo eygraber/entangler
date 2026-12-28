@@ -163,8 +163,8 @@ internal class ModuleModels(
         seen(Sources(worktree, module, sources, variant)).classpath
 
     /**
-     * What was last seen of [sources], looked at again now when that held no classpath or the worktree's wiring has changed
-     * since, as a sync changes it: what the sync found the sources to compile against is then part of the answer at once.
+     * The cached resolution of [sources], resolved again when it has no classpath or a sync has changed the worktree's wiring
+     * since, so that the classpath the sync found for the sources is used at once.
      */
     private fun seen(sources: Sources): Resolved =
         resolved.get(sources).takeIf { it.classpath != null && it.wiring === wiring(sources.worktree) } ?: resolved.again(sources)
@@ -177,11 +177,11 @@ internal class ModuleModels(
         preferred(worktree).mapNotNull { find(worktree, module, sources, it) }.distinctBy { it.origin }
 
     /**
-     * The classpath [sources] compile against for [variant], another one than the usual: the usual variant's without what a sync
-     * found only that one to compile against, and with what it found only [variant] to. Null when the sync found nothing that
-     * tells the two apart, when [sources] are neither the main sources nor the unit tests, which every variant compiles, when
-     * the usual classpath is not that of a lint model of the variant the sync told the others apart from, or when a jar only
-     * [variant] compiles against is gone.
+     * The classpath [sources] compile against for [variant], a variant other than the usual one: the usual variant's classpath
+     * without the dependencies a sync found only the usual variant to have, and with those it found only [variant] to have.
+     * Null when the sync found nothing that tells the two apart, when [sources] are neither the main sources nor the unit
+     * tests, which every variant compiles, when the usual classpath is not that of a lint model of the variant the sync told
+     * the others apart from, or when a jar only [variant] compiles against is gone.
      */
     fun of(worktree: Worktree, module: String, sources: String, variant: String): ModuleClasspath? {
         val kind = KINDS[sources] ?: return null

@@ -203,10 +203,10 @@ private fun ProjectReader.libraries(variants: List<String>, kinds: List<String>,
 }
 
 /**
- * What tells the compile classpaths of an Android project's variants apart, for the main sources as `main` and the unit tests as
- * `test`: for each variant the project lints besides the first of [variants] that has a compile classpath, which is named as
- * `from`, what that first one compiles against and the other does not as `lacks`, and the reverse as `has`. A library from a
- * repository is `library:<group>:<name>` and then its jars, and another project of the build is `project:<path>`.
+ * The differences between the compile classpaths of an Android project's variants, for the main sources as `main` and the unit
+ * tests as `test`. `from` names the first of [variants] that has a compile classpath. Each other variant the project lints
+ * lists what `from` compiles against and it does not as `lacks`, and the reverse as `has`. A library from a repository is
+ * `library:<group>:<name>` and then its jars, and another project of the build is `project:<path>`.
  *
  * Only a variant whose classpath is declared otherwise than the first one's is resolved, and one that Gradle cannot resolve
  * whole is left out, as is one that compiles against the same. Null when nothing is left.

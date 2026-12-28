@@ -49,7 +49,7 @@ fun main(args: Array<String>) {
     Worker(home).serve()
 }
 
-/** The one process per machine that keeps the analyzers warm and answers every harness. */
+/** The process, one per port, that keeps the analyzers warm and answers every harness. */
 internal class Worker(
     private val home: Home
 ) {

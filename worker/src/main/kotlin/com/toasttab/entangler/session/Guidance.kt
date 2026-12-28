@@ -209,7 +209,7 @@ internal class Guidance(
 
     /**
      * Notes that the subagent [actor] has a shell command in [concerned] that [ended] then, or is under way when that is null.
-     * A command of the session's own agent changes nothing about whose doing a look's finds are.
+     * A command of the session's own agent leaves the attribution of the files a look finds unchanged.
      */
     private fun commands(concerned: List<Checkout>, actor: String?, ended: Duration?) {
         if (actor != null) {
@@ -277,10 +277,9 @@ internal class Guidance(
             ?.also { session.greeted = true }
 
     /**
-     * Has what was analyzed of [states] before a sync changed what their checkouts' builds are known to wire analyzed again,
-     * off the event's thread: a file that no analyzer covered then may be covered now, as it was before the session changed it
-     * and as it is. The wiring of [concerned] and of their checkouts is looked at with the session let go, so that what follows
-     * need not wait for it.
+     * Plans again, off the event's thread, the analyses of each of [states] whose baseline or current snapshot was planned with
+     * wiring that a sync has since replaced: a file that no analyzer covered then may be covered now. The wiring of [concerned]
+     * and of their checkouts is read with the session let go, so that what follows need not wait for it.
      */
     private fun recheck(session: Session, concerned: List<Worktree>, states: () -> Collection<FileState>) {
         val checkouts = (concerned + states().map { it.worktree }).distinct()
@@ -342,7 +341,7 @@ internal class Guidance(
     }
 
     /**
-     * What to refuse the end of the turn, or of the subagent [event] names, with: the files that hold findings it introduced
+     * The reason to refuse the end of the turn, or of the subagent [event] names: the files that hold findings it introduced
      * and left in place. Each checkout is looked at first, unless a look at it started after the session's last tool call that
      * could have changed a file unseen. That is known only of a harness that tells of every tool call. A subagent's end looks
      * only at a checkout its own shell command may have changed since the last look. A file of a subagent that has not stopped
@@ -446,8 +445,7 @@ internal class Guidance(
      * returns findings in the files of [actor], a subagent or with null the session's own agent, that it has not been told, as
      * many as a reply holds. The rest stay untold and go out with later replies. Nothing is told about a file that no longer
      * holds what was analyzed: it is taken in as it is now. Nor about one another session has edited itself since. A compiler
-     * error waits while a look at a checkout is under way: a shell command may have changed the file it is about another file's
-     * use of.
+     * error waits while a look at a checkout is under way: a shell command may have changed a file that the error's file uses.
      */
     private fun gather(session: Session, actor: String?, deadline: Duration, record: Record, awaited: () -> Collection<FileState>): List<Told> {
         finish(session, deadline, analyses = true, awaited)
@@ -693,8 +691,8 @@ internal class Guidance(
     }
 
     /**
-     * Has the analyses of the session's files planned again that are in a checkout of the ones that just [changed], other than
-     * those, off the event's thread: an analyzer that reads other files of a module answers anew once one of them has changed.
+     * Plans again, off the event's thread, the analyses of the session's other files in the checkouts of [changed]: an analyzer
+     * that reads other files of a module gives a new result once one of them has changed.
      */
     private fun replan(session: Session, changed: Set<FileState>) {
         val roots = changed.mapTo(mutableSetOf()) { it.worktree.root }
