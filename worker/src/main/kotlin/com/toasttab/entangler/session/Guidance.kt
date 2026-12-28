@@ -583,7 +583,7 @@ internal class Guidance(
     /** Waits for the planning under way off the events' threads. */
     fun settle() {
         while (true) {
-            val under = pending.toList().ifEmpty { return }
+            val under = pending.toTypedArray().ifEmpty { return }
             under.forEach { it.handle { _, _ -> }.join() }
         }
     }
