@@ -1,0 +1,126 @@
+package com.toasttab.entangler.bridge.detekt
+
+import org.jetbrains.kotlin.analysis.api.KaPlatformInterface
+import org.jetbrains.kotlin.analysis.api.platform.projectStructure.KotlinCompilerPluginsProvider
+import org.jetbrains.kotlin.analysis.api.platform.projectStructure.KotlinCompilerPluginsProvider.CompilerPluginType
+import org.jetbrains.kotlin.analysis.api.projectStructure.KaModule
+import org.jetbrains.kotlin.compiler.plugin.CommandLineProcessor
+import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
+import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
+import org.jetbrains.kotlin.config.CompilerConfiguration
+import org.jetbrains.kotlin.extensions.ExtensionPointDescriptor
+import org.jetbrains.kotlin.fir.extensions.FirExtensionRegistrarAdapter
+import java.net.URLClassLoader
+import java.nio.file.Path
+import java.util.ServiceLoader
+
+/**
+ * The compiler plugins a compile task loads, loaded from [jars] beside the compiler detekt runs on and given their [options],
+ * each a `plugin:<plugin id>:<key>=<value>`. An analysis session asks this for what they add to a module.
+ *
+ * A plugin is made for one compiler version, so one may not load here, or may fail when the compiler first calls it. With
+ * [load] false none is loaded. [excuses] says which compiler errors may be there only because a plugin is not.
+ */
+@OptIn(ExperimentalCompilerApi::class, KaPlatformInterface::class)
+internal class CompilerPlugins(
+    jars: List<String>,
+    options: List<String>,
+    configuration: CompilerConfiguration,
+    load: Boolean
+) : KotlinCompilerPluginsProvider,
+    AutoCloseable {
+    private val loader =
+        URLClassLoader(LOADER, jars.map { Path.of(it).toUri().toURL() }.toTypedArray(), CompilerPluginRegistrar::class.java.classLoader)
+    private val extensions = mutableListOf<FirExtensionRegistrarAdapter>()
+    private val disposables = mutableListOf<CompilerPluginRegistrar.PluginDisposable>()
+
+    /** The id of each plugin that is not loaded, or null for one that could not say. */
+    private val absent = mutableListOf<String?>()
+
+    init {
+        val registrars = if (load) services(CompilerPluginRegistrar::class.java) else null
+        val settings = configuration.copy()
+        if (registrars == null || !configure(settings, options)) {
+            absent += null
+        } else {
+            registrars.filter { it.pluginId !in UNUSED }.forEach { register(it, settings) }
+        }
+    }
+
+    /** Whether a compiler error of this [kind] may be there only because a plugin of the compile task is not loaded. */
+    fun excuses(kind: String): Boolean =
+        absent.any { plugin -> NEEDED_AGAINST[plugin]?.let { kind in it } ?: true }
+
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : Any> getRegisteredExtensions(module: KaModule, extensionType: ExtensionPointDescriptor<T>): List<T> =
+        if (extensionType == FirExtensionRegistrarAdapter) extensions as List<T> else emptyList()
+
+    override fun isPluginOfTypeRegistered(module: KaModule, pluginType: CompilerPluginType): Boolean =
+        false
+
+    override fun close() {
+        try {
+            for (disposable in disposables) {
+                try {
+                    disposable.dispose()
+                } catch (_: Throwable) {
+                }
+            }
+        } finally {
+            loader.close()
+        }
+    }
+
+    private fun register(registrar: CompilerPluginRegistrar, settings: CompilerConfiguration) {
+        try {
+            val storage = CompilerPluginRegistrar.ExtensionStorage()
+            with(registrar) { storage.registerExtensions(settings) }
+            extensions += storage[FirExtensionRegistrarAdapter]
+            disposables += storage.disposables
+        } catch (_: Throwable) {
+            absent += runCatching { registrar.pluginId }.getOrNull()
+        }
+    }
+
+    /** Gives each plugin its [options] in [settings]. False when a plugin could not take one. */
+    private fun configure(settings: CompilerConfiguration, options: List<String>): Boolean {
+        val processors = services(CommandLineProcessor::class.java) ?: return false
+        return options.all { stated ->
+            val (plugin, option) = stated.removePrefix(OPTION).split(':', limit = 2).takeIf { it.size == 2 } ?: return@all false
+            val processor = processors.firstOrNull { it.pluginId == plugin && plugin !in UNUSED } ?: return@all true
+            val declared = processor.pluginOptions.firstOrNull { it.optionName == option.substringBefore('=') } ?: return@all true
+            runCatching { processor.processOption(declared, option.substringAfter('=', ""), settings) }.isSuccess
+        }
+    }
+
+    /** The services of [type] that the plugins' jars name, or null when one of them could not be made. */
+    private fun <T : Any> services(type: Class<T>): List<T>? =
+        try {
+            ServiceLoader.load(type, loader).filter { it.javaClass.classLoader === loader }
+        } catch (_: Throwable) {
+            null
+        }
+
+    companion object {
+        /** Whether [failure] or what caused it passed through code of a compiler plugin. */
+        fun threw(failure: Throwable): Boolean =
+            generateSequence(failure) { it.cause }.take(CAUSES).any { cause -> cause.stackTrace.any { it.classLoaderName == LOADER } }
+    }
+}
+
+private const val LOADER = "compiler plugins"
+private const val OPTION = "plugin:"
+private const val CAUSES = 20
+
+/** Plugins a compile task loads that do nothing for a Kotlin source file, which are left out. */
+private val UNUSED = setOf("kotlin.scripting")
+
+/**
+ * The compiler errors source has without a plugin that compiles with it, by the plugin's id. A plugin not listed can be needed
+ * against any: it may declare what the source names.
+ */
+private val NEEDED_AGAINST =
+    mapOf(
+        "org.jetbrains.kotlin.parcelize" to setOf("ABSTRACT_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED"),
+        "androidx.compose.compiler.plugins.kotlin" to emptySet()
+    )

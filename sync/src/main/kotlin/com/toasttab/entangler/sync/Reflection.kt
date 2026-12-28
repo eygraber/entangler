@@ -41,6 +41,10 @@ internal fun Any.field(name: String): Any? {
     return null
 }
 
+/** Whether [type] or one above it is, or implements, the class or interface named [name]. */
+internal fun implements(type: Class<*>?, name: String): Boolean =
+    type != null && (type.name == name || implements(type.superclass, name) || type.interfaces.any { implements(it, name) })
+
 /** What [method] returns on [owner], or for a static method on null. A failure inside it is thrown as itself. */
 internal fun call(method: Method, owner: Any?, vararg arguments: Any?): Any? {
     method.isAccessible = true

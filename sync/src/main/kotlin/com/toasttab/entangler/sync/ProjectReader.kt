@@ -48,6 +48,9 @@ internal class ProjectReader(
     /** The analyzer each task that only runs one analyzer runs, by the task's name. */
     val analysis = linkedMapOf<String, String>()
 
+    /** The compiler plugin jars resolved so far, or why they could not be, by what the configurations they came from declare. */
+    val pluginJars = hashMapOf<List<List<String>>, Result<List<String>>>()
+
     fun read(): Model {
         val detektTasks = detektTasks()
         detektTasks.forEach { analysis[it["name"] as String] = if (it["typed"] == true) "detekt-tr" else "detekt" }
