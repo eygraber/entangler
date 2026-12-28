@@ -10,16 +10,22 @@ import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.extensions.ExtensionPointDescriptor
 import org.jetbrains.kotlin.fir.extensions.FirExtensionRegistrarAdapter
+import org.jetbrains.org.objectweb.asm.ClassReader
+import org.jetbrains.org.objectweb.asm.ClassWriter
+import org.jetbrains.org.objectweb.asm.commons.ClassRemapper
+import org.jetbrains.org.objectweb.asm.commons.Remapper
+import java.net.URL
 import java.net.URLClassLoader
 import java.nio.file.Path
 import java.util.ServiceLoader
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The compiler plugins a compile task loads, loaded from [jars] beside the compiler detekt runs on and given their [options],
  * each a `plugin:<plugin id>:<key>=<value>`. An analysis session asks this for what they add to a module.
  *
- * A plugin is made for one compiler version, so one may not load here, or may fail when the compiler first calls it. With
- * [load] false none is loaded. [excuses] says which compiler errors may be there only because a plugin is not.
+ * A plugin is made for one compiler version, so one may not load here. With [load] false none is loaded. [excuses] says which
+ * compiler errors may be there only because a plugin is not.
  */
 @OptIn(ExperimentalCompilerApi::class, KaPlatformInterface::class)
 internal class CompilerPlugins(
@@ -29,8 +35,7 @@ internal class CompilerPlugins(
     load: Boolean
 ) : KotlinCompilerPluginsProvider,
     AutoCloseable {
-    private val loader =
-        URLClassLoader(LOADER, jars.map { Path.of(it).toUri().toURL() }.toTypedArray(), CompilerPluginRegistrar::class.java.classLoader)
+    private val loader = CompilerPluginLoader(jars.map { Path.of(it).toUri().toURL() }.toTypedArray(), CompilerPluginRegistrar::class.java.classLoader)
     private val extensions = mutableListOf<FirExtensionRegistrarAdapter>()
     private val disposables = mutableListOf<CompilerPluginRegistrar.PluginDisposable>()
 
@@ -101,16 +106,42 @@ internal class CompilerPlugins(
             null
         }
 
-    companion object {
-        /** Whether [failure] or what caused it passed through code of a compiler plugin. */
-        fun threw(failure: Throwable): Boolean =
-            generateSequence(failure) { it.cause }.take(CAUSES).any { cause -> cause.stackTrace.any { it.classLoaderName == LOADER } }
+}
+
+/**
+ * Loads the classes of compiler plugins. Plugins a build tool loads are made for a compiler that holds the libraries it bundles
+ * under its own package, such as `org.jetbrains.kotlin.com.intellij`. Where the compiler [parent] loads has such a library under
+ * the library's own name, a plugin class that names it is loaded naming that.
+ */
+private class CompilerPluginLoader(
+    jars: Array<URL>,
+    parent: ClassLoader
+) : URLClassLoader(jars, parent) {
+    private val renamed = ConcurrentHashMap<String, String>()
+    private val names =
+        object : Remapper() {
+            override fun map(internalName: String): String =
+                renamed.computeIfAbsent(internalName, ::own)
+        }
+
+    override fun findClass(name: String): Class<*> {
+        val found = findResource("${name.replace('.', '/')}.class") ?: throw ClassNotFoundException(name)
+        val writer = ClassWriter(0)
+        ClassReader(found.openStream().use { it.readBytes() }).accept(ClassRemapper(writer, names), 0)
+        val bytes = writer.toByteArray()
+        return defineClass(name, bytes, 0, bytes.size)
+    }
+
+    private fun own(name: String): String {
+        val bare = name.removePrefix(BUNDLED)
+        val bundled = bare != name && parent.getResource("$name.class") == null && parent.getResource("$bare.class") != null
+        return if (bundled) bare else name
     }
 }
 
-private const val LOADER = "compiler plugins"
+/** The package, as a path, under which a compiler made for build tools holds the libraries it bundles. */
+private const val BUNDLED = "org/jetbrains/kotlin/"
 private const val OPTION = "plugin:"
-private const val CAUSES = 20
 
 /** Plugins a compile task loads that do nothing for a Kotlin source file, which are left out. */
 private val UNUSED = setOf("kotlin.scripting")

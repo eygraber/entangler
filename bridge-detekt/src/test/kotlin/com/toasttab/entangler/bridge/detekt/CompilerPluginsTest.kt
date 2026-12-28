@@ -8,6 +8,7 @@ import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
 import javax.tools.ToolProvider
 import kotlin.io.path.createDirectories
+import kotlin.io.path.isRegularFile
 import kotlin.io.path.outputStream
 import kotlin.io.path.readBytes
 import kotlin.io.path.writeText
@@ -25,7 +26,10 @@ private const val UNIMPLEMENTED = "package app\n\ninterface Stored {\n    fun st
 
 private const val REGISTRAR = "org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar"
 
-/** A plugin with the id [id] whose registrar does what [registers] says when the compiler asks it for its extensions. */
+/**
+ * A plugin with the id [id] whose registrar does what [registers] says when the compiler asks it for its extensions. It is
+ * compiled against a `PsiElement` under the name a compiler made for build tools has it by, which its jar leaves out.
+ */
 private fun plugin(name: String, id: String, registers: String, extra: String = ""): String {
     val work = directory.resolve(name).createDirectories()
     val source =
@@ -48,13 +52,18 @@ private fun plugin(name: String, id: String, registers: String, extra: String = 
                 """.trimIndent()
             )
         }
+    val bundled =
+        work.resolve("PsiElement.java").also {
+            it.writeText("package org.jetbrains.kotlin.com.intellij.psi;\npublic interface PsiElement {}\n")
+        }
     val output = work.resolve("classes").createDirectories()
     val classpath = System.getProperty("java.class.path")
-    val exit = ToolProvider.getSystemJavaCompiler().run(null, null, null, "-cp", classpath, "-d", output.toString(), source.toString())
+    val exit =
+        ToolProvider.getSystemJavaCompiler().run(null, null, null, "-cp", classpath, "-d", output.toString(), source.toString(), bundled.toString())
     check(exit == 0) { "javac failed" }
     val made = work.resolve("plugin.jar")
     JarOutputStream(made.outputStream()).use { out ->
-        Files.list(output).use { listed -> listed.toList() }.forEach { compiled ->
+        Files.list(output).use { listed -> listed.filter { it.isRegularFile() }.toList() }.forEach { compiled ->
             out.putNextEntry(JarEntry(compiled.fileName.toString()))
             out.write(compiled.readBytes())
             out.closeEntry()
@@ -153,6 +162,23 @@ class CompilerPluginsTest {
             assertThat(first.issues.map { it.rule }).contains("EmptyFunctionBlock")
             assertThat(second.errors).isEmpty()
             assertThat(second.reused).isTrue()
+        }
+    }
+
+    @Test
+    fun `a plugin made for a compiler that bundles its libraries under its own package loads beside one that does not`() {
+        val names =
+            """
+            Class<?> element = org.jetbrains.kotlin.com.intellij.psi.PsiElement.class;
+            if (!element.getName().equals("com.intellij.psi.PsiElement")) {
+                throw new IllegalStateException(element.getName());
+            }
+            """
+        val bundling = plugin("bundling", "app.bundling", names)
+        DetektBridge().use { bridge ->
+            val reply = bridge.analyze(request("bundling", UNRESOLVED, compiler(listOf(bundling))))
+
+            assertThat(reply.errors.map { it.kind }).containsExactly("UNRESOLVED_REFERENCE")
         }
     }
 
