@@ -140,12 +140,14 @@ internal class ProjectFile(
 
     /** The environment that points Gradle at the own user home of [stream], when it has one. */
     fun gradle(stream: Stream): Map<String, String> =
-        stream.gradleHome?.let {
-            mapOf(
-                "GRADLE_USER_HOME" to path(it).toString(),
-                "GRADLE_RO_DEP_CACHE" to path(settings.dependencyCache.needed("dependency_cache")).toString()
-            )
-        }.orEmpty()
+        stream.gradleHome
+            ?.let {
+                mapOf(
+                    "GRADLE_USER_HOME" to path(it).toString(),
+                    "GRADLE_RO_DEP_CACHE" to path(settings.dependencyCache.needed("dependency_cache")).toString()
+                )
+            }
+            .orEmpty()
 
     /** The Gradle tasks that grade a change for [task], by the name of the check they make. */
     fun checks(task: Task): List<Pair<String, List<String>>> {

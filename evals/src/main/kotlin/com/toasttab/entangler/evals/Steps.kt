@@ -114,7 +114,8 @@ internal class Steps(
             .associateWith { name ->
                 val runner = listOf("project", "run", "--project", project.file.toAbsolutePath().toString(), "--stream", name)
                 machine.again(runner + words, project.variable.resolve("stream-$name.log"))
-            }.mapValues { it.value() }
+            }
+            .mapValues { it.value() }
 }
 
 /** The steps of the matrix of [project], in the order they run. */
