@@ -40,13 +40,37 @@ internal sealed interface Reading {
 /**
  * One version of a file and the analyses running or finished for it.
  *
- * @property wiring what the checkout's builds were known to wire when the analyses were started
+ * @param wiring what the checkout's builds were known to wire when the snapshot was taken
+ * @param analyses the analyses started for it, or null when they are yet to be planned
  */
 internal class Snapshot(
     val content: String,
-    val wiring: Wiring,
-    val analyses: Map<String, CompletableFuture<Analysis>>
+    wiring: Wiring,
+    analyses: Map<String, CompletableFuture<Analysis>>?
 ) {
+    /** What the checkout's builds were known to wire when its analyses were last planned, or when it was taken while they are not. */
+    var wiring = wiring
+        private set
+
+    /** The analyses running or finished for it, and none until they are planned. */
+    var analyses: Map<String, CompletableFuture<Analysis>> = analyses.orEmpty()
+        private set
+
+    /** Whether its analyses were planned. One whose were not says nothing yet. */
+    var planned = analyses != null
+        private set
+
+    /** Takes [started] as its analyses. */
+    fun plan(started: Map<String, CompletableFuture<Analysis>>) {
+        analyses = started
+        planned = true
+    }
+
+    /** Notes that planning its analyses again for [wired] gave what it has. */
+    fun stands(wired: Wiring) {
+        wiring = wired
+    }
+
     /** The analyzers whose analysis of this snapshot has gone into a reply. */
     val folded = mutableSetOf<String>()
 
@@ -142,6 +166,19 @@ internal class FileState(
 
     /** The findings the agent has been told about, by key. One that is gone when a turn ends is forgotten, so it is told again if it comes back. */
     val delivered = mutableSetOf<String>()
+
+    /** Whether its analyses are to be planned again off the events' threads, and that has not begun. */
+    var queued = false
+
+    /** Whether the sync its analysis depends on is to be asked for when its analyses are next planned off the events' threads. */
+    var needed = false
+
+    /** Ends once the planning last asked for off the events' threads has ended. */
+    var upkeep: CompletableFuture<Unit> = CompletableFuture.completedFuture(Unit)
+
+    /** What a reply about the file may wait for: that planning, and then the analyses of the file as it was and as it is. */
+    fun outstanding(): List<CompletableFuture<*>> =
+        if (upkeep.isDone) listOfNotNull(baseline, current).flatMap { it.analyses.values }.filter { !it.isDone } else listOf(upkeep)
 }
 
 /** A checkout the session works in, which is not always the directory it was started in. */
@@ -180,8 +217,21 @@ internal class Checkout(
 internal class Session(
     val id: String
 ) {
-    /** Held while one of the session's events is handled, so its events are handled one at a time. */
+    /**
+     * Held while what the session knows is read or changed. An event lets go of it while it waits, so that the events of the
+     * session's other agents are not kept waiting with it.
+     */
     val turn = ReentrantLock()
+
+    /** Runs [block] with [turn] let go, which the caller holds once, and takes it again. */
+    inline fun <T> away(block: () -> T): T {
+        turn.unlock()
+        try {
+            return block()
+        } finally {
+            turn.lock()
+        }
+    }
 
     /** When the session last sent an event, a reading of the clock its idle time is measured by. */
     @Volatile
@@ -201,7 +251,7 @@ internal class Session(
     var lastEvent: Instant = Instant.EPOCH
 
     /** Findings in the files a branch changes that the agent was told about when it asked Gradle to check them. */
-    val reviewed = mutableSetOf<String>()
+    val reviewed: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** The checkouts the session was started in, edited a file in or named in a shell command, by root. */
     val checkouts = mutableMapOf<Path, Checkout>()
