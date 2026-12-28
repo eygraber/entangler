@@ -63,7 +63,7 @@ internal class HookSession(
     /** Sends the hook event [name], for the shell [command] when one is given, and returns the worker's reply. */
     fun hook(name: String, command: String? = null): Reply {
         val event = hookEvent(session, directory.toString(), name, command)
-        val reply = replyOf(Json.parseToJsonElement(ask("HOOK claude\n$event").ifEmpty { "{}" }).jsonObject)
+        val reply = replyOf(Json.parseToJsonElement(ask("HOOK claude\n${event.print()}").ifEmpty { "{}" }).jsonObject)
         interventions += reply.intervened
         return reply
     }

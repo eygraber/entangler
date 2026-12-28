@@ -42,6 +42,10 @@ data class HookPayload(
     @SerialName("stop_hook_active") val stopHookActive: Boolean = false,
     @SerialName("background_tasks") val backgroundTasks: List<BackgroundTask>? = null,
 ) {
+    /** The payload as a harness sends it, with nothing for what it does not say. */
+    fun print(): String =
+        FORMAT.encodeToString(serializer(), this)
+
     companion object {
         /** The payload [text] holds, or null when it is not JSON of this shape. */
         fun read(text: String): HookPayload? =
