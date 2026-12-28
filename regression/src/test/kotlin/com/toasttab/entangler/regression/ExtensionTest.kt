@@ -21,10 +21,17 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
-import kotlin.io.path.readText
 import kotlin.io.path.writeText
 
-private const val FOUND = "var/regression/extension/note.sample\n  sample     OK        0.4 ms\n    1:1 SampleRule: a sample finding\n"
+private const val FOUND =
+    "app/note.sample\n  sample     OK        0.4 ms\n" +
+        "    1:1 SampleRule: a sample finding in :app, whose build has sampleCheck: true\n" +
+        "    1:1 SampleTool: the tool half ran for :app, own loader true, reaches the worker's analyzers false\n" +
+        "    1:1 SampleWorker: the worker reaches the tool half's classes false\n"
+private const val LISTED = "pid 1\nextensions other.jar, reader.jar, sample.jar\nheap\n"
+private const val NAMING = "The analyzers behind the Gradle tasks detekt, sampleCheck check each source file."
+private const val PLAIN = "The analyzers behind the Gradle tasks detekt check each source file."
+private val DROPPED = listOf("extensions/sample.jar", "extensions/reader.jar", "extensions/sample-tool/tool.jar")
 
 class ExtensionTest {
     @TempDir
@@ -32,51 +39,83 @@ class ExtensionTest {
 
     private val home
         get() = root.resolve("home")
+    private val worktree
+        get() = root.resolve("work")
     private val printed = mutableListOf<String>()
     private val launched = mutableListOf<List<String>>()
 
-    /** What was in the extensions directory and at the scratch file's path each time the launcher ran. */
-    private val seen = mutableListOf<Pair<String?, Boolean>>()
+    /** Whether the extension's files and the scratch file were there each time the launcher ran. */
+    private val seen = mutableListOf<Pair<Boolean, Boolean>>()
 
-    private fun run(check: String, status: String): Int {
-        val jar = root.resolve("built").createDirectories().resolve("sample-extension.jar")
-        jar.writeText("jar")
+    /** Runs the command with a launcher that prints [checked] for a check while the extension is there, and a worker that tells [told]. */
+    private fun run(checked: String, status: String, told: (Boolean) -> String): Int {
+        val sample = root.resolve("built")
+        listOf("sample.jar", "reader.jar", "sample-tool/tool.jar").forEach {
+            sample.resolve(it).parent.createDirectories()
+            sample.resolve(it).writeText("jar")
+        }
+        worktree.resolve("app").createDirectories()
         val checks = Checks(printed::add)
-        Extending(home, jar, checks) { words ->
-            launched += words
-            val dropped = home.resolve("extensions/sample-extension.jar")
-            seen += dropped.takeIf { it.exists() }?.readText() to home.resolve("var/regression/extension/note.sample").exists()
-            when (words.first()) {
-                "check" -> check
-                "status" -> status
-                else -> ""
-            }
-        }.run()
+        Extending(
+            home = home,
+            sample = sample,
+            worktree = worktree,
+            checks = checks,
+            launch = { words ->
+                launched += words
+                seen += there() to worktree.resolve("app/note.sample").exists()
+                when (words.first()) {
+                    "check" -> if (there()) checked else "app/note.sample\n"
+                    "status" -> status
+                    else -> ""
+                }
+            },
+            greeted = { told(there()) },
+        ).run()
         return checks.finish()
     }
 
-    @Test
-    fun `it holds when the worker started with the jar prints the sample's finding and lists the jar`() {
-        val status = run(FOUND, "pid 1\nextensions other.jar, sample-extension.jar\nheap\n")
+    private fun there(): Boolean =
+        DROPPED.all { home.resolve(it).exists() }
 
+    @Test
+    fun `it holds when the worker started with the extension says what its reader and tool half found, and no longer without it`() {
+        val status = run(FOUND, LISTED) { if (it) NAMING else PLAIN }
+
+        val scratch = worktree.resolve("app/note.sample").toString()
         assertThat(status).isEqualTo(0)
         assertThat(launched).containsExactly(
             listOf("stop"),
-            listOf("check", home.resolve("var/regression/extension/note.sample").toString()),
+            listOf("sync", worktree.toString()),
+            listOf("check", scratch),
             listOf("status"),
+            listOf("stop"),
+            listOf("sync", worktree.toString()),
+            listOf("check", scratch),
             listOf("stop")
         ).inOrder()
-        assertThat(seen).containsExactly("jar" to true, "jar" to true, "jar" to true, null to false).inOrder()
+        assertThat(seen.map { it.first }).containsExactly(true, true, true, true, false, false, false, false).inOrder()
+        assertThat(seen.map { it.second }).containsExactly(true, true, true, true, true, true, true, false).inOrder()
+        assertThat(home.resolve("extensions/sample-tool").exists()).isFalse()
         assertThat(printed.last()).isEqualTo("all held")
     }
 
     @Test
-    fun `it does not hold when the finding is not printed or the jar is not listed, and removes what it wrote all the same`() {
-        val status = run("var/regression/extension/note.sample\n", "pid 1\nheap\n")
+    fun `it does not hold when nothing of the extension is printed, listed or told, and removes what it wrote all the same`() {
+        val status = run("app/note.sample\n", "pid 1\nheap\n") { PLAIN }
 
         assertThat(status).isEqualTo(1)
-        assertThat(printed.filter { it.startsWith("FAIL") }).hasSize(2)
-        assertThat(home.resolve("extensions/sample-extension.jar").exists()).isFalse()
+        assertThat(printed.filter { it.startsWith("FAIL") }).hasSize(5)
+        assertThat(there()).isFalse()
+        assertThat(worktree.resolve("app/note.sample").exists()).isFalse()
         assertThat(launched.last()).containsExactly("stop")
+    }
+
+    @Test
+    fun `it does not hold when the task is still named or a finding still printed once the extension is gone`() {
+        val status = run(FOUND, LISTED) { NAMING }
+
+        assertThat(status).isEqualTo(1)
+        assertThat(printed.filter { it.startsWith("FAIL") }).hasSize(1)
     }
 }
