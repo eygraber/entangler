@@ -20,6 +20,7 @@ import com.toasttab.entangler.harness.Event
 import com.toasttab.entangler.monotonic
 import com.toasttab.entangler.toMicros
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -38,6 +39,7 @@ import java.time.Instant
  * @property unresolved at a turn's end, how many findings the session introduced are still there, or -1 at any other event
  * @property resolved at a turn's end, how many findings the agent was told about are gone
  * @property unanalyzed at a turn's end, how many of the session's files an analyzer could not say anything about
+ * @property released the subagents a turn's end took to have stopped, whose files became the session's own agent's
  * @property tasks what was made of the Gradle tasks a shell command asked for
  */
 internal class Record {
@@ -49,6 +51,7 @@ internal class Record {
     var unresolved = -1
     var resolved = -1
     var unanalyzed = 0
+    val released = mutableListOf<String>()
     var tasks: JsonObject? = null
 
     /** Whether an analysis finished in time for the reply or was awaited in vain. */
@@ -95,6 +98,12 @@ internal class Record {
                 put("unresolved", unresolved)
                 put("resolved", resolved)
                 put("unanalyzed", unanalyzed)
+            }
+            if (event.listed.isNotEmpty()) {
+                putJsonArray("listed") { event.listed.forEach { add(it) } }
+            }
+            if (released.isNotEmpty()) {
+                putJsonArray("released") { released.forEach { add(it) } }
             }
             tasks?.let { put("tasks", it) }
             putJsonArray("analyses") { analyses.forEach(::add) }
