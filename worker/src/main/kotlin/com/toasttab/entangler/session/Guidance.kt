@@ -41,6 +41,7 @@ import com.toasttab.entangler.workspace.readSurvey
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 import java.time.Duration
+import java.time.Instant
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
@@ -97,6 +98,7 @@ internal class Guidance(
         }
         val session = sessions.get(event.session)
         val arrived = monotonic()
+        val at = Instant.now()
         session.turn.withLock {
             val started = monotonic()
             val heard = started - arrived < heardWithin
@@ -123,6 +125,7 @@ internal class Guidance(
                     before(session, event)
                     if (event.command != null) {
                         commands(session, concerned, actor, ended = null)
+                        concerned.forEach { session.shells.getOrPut(it.worktree.root, ::Shells).began(at) }
                     }
                     if (event.command != null && heard) {
                         val deadline = monotonic() + settings.editWait
@@ -152,11 +155,13 @@ internal class Guidance(
                     }
                     if (event.command != null) {
                         commands(session, concerned, actor, ended = monotonic())
+                        concerned.forEach { session.shells[it.worktree.root]?.ended(at) }
                         concerned.forEach { look(session, it) }
                     }
                 }
 
-                Moment.PROMPT ->
+                Moment.PROMPT -> {
+                    session.shells.values.forEach { it.rested(at) }
                     if (heard) {
                         if (!session.greeted) {
                             advice = greet(session, concerned)
@@ -164,8 +169,10 @@ internal class Guidance(
                         fold(session, concerned, monotonic())
                         fresh += gather(session, actor, monotonic(), record, near)
                     }
+                }
 
                 Moment.STOP -> {
+                    session.shells.values.forEach { it.rested(at) }
                     event.running?.let { listed ->
                         record.released += session.running - listed
                         record.released.forEach { release(session, it) }
@@ -513,7 +520,7 @@ internal class Guidance(
      * Waits until [deadline], a [monotonic] reading, for the analyses of [awaited], folds every analysis that has finished, and
      * returns findings in the files of [actor], a subagent or with null the session's own agent, that it has not been told, as
      * many as a reply holds. The rest stay untold and go out with later replies. Nothing is told about a file that no longer
-     * holds what was analyzed: it is taken in as it is now. Nor about one another session has edited itself since. A compiler
+     * holds what was analyzed: it is taken in as it is now. Nor about one that has since become another session's. A compiler
      * error waits while a look at a checkout is under way: a shell command may have changed a file that the error's file uses.
      */
     private fun gather(session: Session, actor: String?, deadline: Duration, record: Record, awaited: () -> Collection<FileState>): List<Told> {
@@ -569,11 +576,11 @@ internal class Guidance(
 
     /**
      * The files the session has changed that are [actor]'s, a subagent's or with null its own agent's, but for those another
-     * session has edited itself since, which are that session's.
+     * session has since edited itself or been found to have changed, which are that session's.
      */
     private fun mine(session: Session, actor: String?): List<FileState> =
         session.files.values.filter {
-            it.edited && it.owner == actor && !sessions.editedByAnother(session, it.worktree.root.resolve(it.relPath))
+            it.edited && it.owner == actor && !sessions.heldByAnother(session, it.worktree.root.resolve(it.relPath))
         }
 
     /**
@@ -722,10 +729,12 @@ internal class Guidance(
 
     /**
      * Makes the files [survey] found the session's own: what each had before is its baseline, and what it has now is analyzed.
-     * A file another session edited itself stays that session's. A file of the session's that no longer differs from the
-     * commit, as after a command put it back or deleted it, is taken in as it is now. A file the look found changed is the doing
-     * of the subagent whose shell command here started last, while it has not stopped and no look after that command's end was
-     * taken in before this one. With no such subagent, a file new to the session is its own agent's and another keeps its owner.
+     * A file another session edited itself stays that session's, and so does one last modified while only another session's
+     * shell command ran in the checkout, or that another session holds when the commands running then do not tell whose it is.
+     * A file of the session's that no longer differs from the commit, as after a command put it back or deleted it, is taken
+     * in as it is now. A file the look found changed is the doing of the subagent whose shell command here started last, while
+     * it has not stopped and no look after that command's end was taken in before this one. With no such subagent, a file new
+     * to the session is its own agent's and another keeps its owner.
      */
     private fun adopt(session: Session, checkout: Checkout, survey: Survey?) {
         checkout.looked = checkout.looked && survey?.whole == true
@@ -736,12 +745,13 @@ internal class Guidance(
         if (checkout.commandEnded?.let { checkout.lookStarted >= it } == true) {
             checkout.commander = null
         }
+        val root = checkout.worktree.root
         val adopted = mutableSetOf<FileState>()
         for ((relPath, before) in survey.changed) {
-            if (sessions.editedByAnother(session, checkout.worktree.root.resolve(relPath))) {
+            if (!sessions.takes(session, root, root.resolve(relPath), survey.modified[relPath]?.toInstant())) {
                 continue
             }
-            val state = state(session, checkout.worktree.root.resolve(relPath)) ?: continue
+            val state = state(session, root.resolve(relPath)) ?: continue
             baselineLater(session, state, before)
             if (!state.edited || owner != null) {
                 state.owner = owner
@@ -751,7 +761,6 @@ internal class Guidance(
             refreshLater(session, state)
             adopted += state
         }
-        val root = checkout.worktree.root
         val restored = session.files.values.filter { it.edited && it.worktree.root == root && it !in adopted && it.relPath !in survey.differing }
         for (state in restored) {
             if (readSource(root.resolve(state.relPath)) != state.current?.content) {

@@ -759,6 +759,60 @@ class GuidanceTest {
     }
 
     @Test
+    fun `a file another session's shell command changed is not told to a session whose command ran there afterwards`() {
+        sync()
+        hook("SessionStart")
+        hook("SessionStart", session = "other")
+        hook("PreToolUse", SHELL, session = "other")
+        synced.main.resolve(OTHER).writeText(MARKED)
+        hook("PostToolUse", SHELL, session = "other")
+        guidance.settle("other")
+
+        hook("PreToolUse", SHELL)
+        hook("PostToolUse", SHELL)
+        looked()
+
+        assertThat(hook("Stop")).isEqualTo(NOTHING)
+        assertThat(held("other")).contains("$OTHER\n  2:1 detekt Marked")
+    }
+
+    @Test
+    fun `a file a session's shell command changes is its own while another session works in the checkout, and not the other's`() {
+        sync()
+        hook("SessionStart")
+        hook("SessionStart", session = "other")
+        hook("PreToolUse", SHELL, session = "other")
+        hook("PostToolUse", SHELL, session = "other")
+        hook("PreToolUse", SHELL)
+        synced.main.resolve(OTHER).writeText(MARKED)
+
+        hook("PostToolUse", SHELL)
+        val reason = held()
+        hook("PreToolUse", SHELL, session = "other")
+        hook("PostToolUse", SHELL, session = "other")
+
+        assertThat(reason).contains("$OTHER\n  2:1 detekt Marked")
+        assertThat(hook("Stop", session = "other")).isEqualTo(NOTHING)
+    }
+
+    @Test
+    fun `a file changed while no shell command ran is the session's that finds it first`() {
+        sync()
+        hook("SessionStart")
+        hook("SessionStart", session = "other")
+        synced.main.resolve(OTHER).writeText(MARKED)
+
+        hook("PreToolUse", SHELL)
+        hook("PostToolUse", SHELL)
+        val reason = held()
+        hook("PreToolUse", SHELL, session = "other")
+        hook("PostToolUse", SHELL, session = "other")
+
+        assertThat(reason).contains("$OTHER\n  2:1 detekt Marked")
+        assertThat(hook("Stop", session = "other")).isEqualTo(NOTHING)
+    }
+
+    @Test
     fun `what Gradle says when it cannot configure the build a session changed is told once`() {
         sync()
         hook("SessionStart")

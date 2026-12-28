@@ -245,6 +245,57 @@ internal class Checkout(
     var commandEnded: Duration? = null
 }
 
+/**
+ * When a session's shell commands ran in one checkout: a span from each command's start to its end, or to the end of the last
+ * of several that ran at once. The latest [MAX_SPANS] are kept apart and the earlier ones as one.
+ */
+internal class Shells {
+    private class Span(
+        val start: Instant,
+        var end: Instant?
+    )
+
+    private val spans = ArrayDeque<Span>()
+    private var open = 0
+
+    /** Notes that a command started [at] then. */
+    @Synchronized
+    fun began(at: Instant) {
+        if (open == 0) {
+            spans += Span(at, null)
+            if (spans.size > MAX_SPANS) {
+                val first = spans.removeFirst()
+                val second = spans.removeFirst()
+                spans.addFirst(Span(first.start, second.end))
+            }
+        }
+        open++
+    }
+
+    /** Notes that a command ended [at] then. One whose start was not heard of, or was taken to have ended, runs the last span on. */
+    @Synchronized
+    fun ended(at: Instant) {
+        open = maxOf(open - 1, 0)
+        if (open == 0) {
+            spans.lastOrNull()?.end = at
+        }
+    }
+
+    /** Notes [at] a moment by which every command has ended, as a turn's end is: a command whose end was not heard of ends then. */
+    @Synchronized
+    fun rested(at: Instant) {
+        if (open > 0) {
+            open = 0
+            spans.lastOrNull()?.end = at
+        }
+    }
+
+    /** Whether a command was running [at] then. */
+    @Synchronized
+    fun covers(at: Instant): Boolean =
+        spans.any { it.start <= at && it.end?.let { end -> at <= end } != false }
+}
+
 internal class Session(
     val id: String
 ) {
@@ -286,6 +337,9 @@ internal class Session(
 
     /** The checkouts the session was started in, edited a file in or named in a shell command, by root. */
     val checkouts = mutableMapOf<Path, Checkout>()
+
+    /** When the session's shell commands ran in each checkout a command of its concerned, by root. */
+    val shells = ConcurrentHashMap<Path, Shells>()
 
     /** The subagents whose tool calls the session has heard of and that have not stopped, by id. */
     val running = mutableSetOf<String>()
@@ -341,6 +395,7 @@ internal class Sessions(
     private val release: (String) -> Int
 ) {
     private val editors = ConcurrentHashMap<Path, Session>()
+    private val holders = ConcurrentHashMap<Path, Session>()
     private val quiets = ConcurrentHashMap<String, Quiet>()
     private val sessions =
         Caffeine
@@ -350,6 +405,7 @@ internal class Sessions(
             .executor(Runnable::run)
             .removalListener<String, Session> { id, session, _ ->
                 editors.values.removeIf { it === session }
+                holders.values.removeIf { it === session }
                 quiets.remove(id)?.cancel()
             }
             .build<String, Session>()
@@ -413,6 +469,44 @@ internal class Sessions(
     /** Records that [session] edited [file] itself, which makes the file that session's over any that saw it change in a shell command. */
     fun edits(session: Session, file: Path) {
         editors[file] = session
+        holders[file] = session
+    }
+
+    /**
+     * Whether [file] is [session]'s, a look of which found it changed in the checkout at [root] and last modified [written]
+     * then. It is the session's whose shell command was running there then, when only one session's was. Otherwise it stays
+     * with the session a look gave it to last or that edited it itself, while that one has sent an event within
+     * [EDITOR_QUIET], and else it is [session]'s. A file another session edited itself is not [session]'s. Whose the file is
+     * found to be is remembered.
+     */
+    fun takes(session: Session, root: Path, file: Path, written: Instant?): Boolean {
+        if (editedByAnother(session, file)) {
+            return false
+        }
+        val ran = if (written == null) emptyList() else sessions.asMap().values.filter { it.shells[root]?.covers(written) == true }
+        val others = ran.filter { it !== session }
+        val holder =
+            when {
+                ran.isEmpty() || (others.isNotEmpty() && others.size < ran.size) -> holder(file) ?: session
+                others.isEmpty() -> session
+                else -> others.first()
+            }
+        holders[file] = holder
+        return holder === session
+    }
+
+    /** Whether a session other than [session] holds [file]: it edited it itself, or [takes] found it to be that session's. */
+    fun heldByAnother(session: Session, file: Path): Boolean =
+        editedByAnother(session, file) || holder(file)?.let { it !== session } == true
+
+    /** The session [takes] found [file] to be the doing of last, while it has sent an event within [EDITOR_QUIET]. */
+    private fun holder(file: Path): Session? {
+        val holder = holders[file] ?: return null
+        if (holder.lastEvent < Instant.now() - EDITOR_QUIET) {
+            holders.remove(file, holder)
+            return null
+        }
+        return holder
     }
 
     /** Whether a session other than [session] edited [file] itself and has sent an event within [EDITOR_QUIET]. */
@@ -478,3 +572,6 @@ internal fun introduced(current: List<Finding>, currentText: String, baseline: L
 
 /** How long after its last event a session still keeps the files it edited from other sessions: an ended session is quiet. */
 private val EDITOR_QUIET = Duration.ofMinutes(5)
+
+/** How many spans of a session's shell commands in one checkout are kept apart. */
+private const val MAX_SPANS = 64
