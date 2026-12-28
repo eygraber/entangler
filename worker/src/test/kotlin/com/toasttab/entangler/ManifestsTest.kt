@@ -34,6 +34,7 @@ private class Manifests(
     val built: Path = root
 ) {
     val disk = Disk(Duration.ZERO, UNUSED, ::monotonic)
+    val seen = mutableMapOf<Path, String>()
 
     fun write(relPath: String, holds: String, at: Long, under: Path = root) {
         val file = under.resolve(relPath)
@@ -67,7 +68,7 @@ private class Manifests(
                 written = 0,
                 library = library,
             )
-        return lintManifest(root, classpath, disk)
+        return lintManifest(root, classpath, disk, seen)
     }
 }
 
@@ -138,6 +139,23 @@ class ManifestsTest {
         assertThat(own.given(library = false)!!.unsure).isEqualTo("$MANIFEST has changed since a build merged it")
         assertThat(own.given(library = false)!!.text).isEqualTo(manifest(""))
         assertThat(used.given(library = false)!!.unsure).isEqualTo("lib/src/main/AndroidManifest.xml has changed since a build merged it")
+    }
+
+    @Test
+    fun `a manifest written again with what it held when the build merged it leaves the merged manifest sure`() {
+        val manifests = Manifests(root)
+        manifests.write(MANIFEST, manifest(VIBRATE), MERGED_AT - 1_000)
+        manifests.write(MERGED, manifest(VIBRATE), MERGED_AT)
+        val merged = manifests.given(library = false)!!
+        manifests.write(MANIFEST, manifest(CAMERA), MERGED_AT + 1_000)
+        val changed = manifests.given(library = false)!!
+        manifests.write(MANIFEST, manifest(VIBRATE), MERGED_AT + 2_000)
+
+        val restored = manifests.given(library = false)!!
+
+        assertThat(merged.unsure).isNull()
+        assertThat(changed.unsure).isEqualTo("$MANIFEST has changed since a build merged it")
+        assertThat(restored.unsure).isNull()
     }
 
     @Test
