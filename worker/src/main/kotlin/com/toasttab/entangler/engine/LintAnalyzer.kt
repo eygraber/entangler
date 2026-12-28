@@ -154,7 +154,12 @@ internal class LintAnalyzer(
     /** What lint finds for every variant the file is linted for: each finding once, or the first run that did not come out whole. */
     private fun together(verdicts: List<Verdict>): Verdict =
         verdicts.firstOrNull { it.outcome != Outcome.OK }
-            ?: Verdict(Outcome.OK, verdicts.flatMap { it.findings }.distinct(), verdicts.firstNotNullOfOrNull { it.note }, verdicts.any { it.cold })
+            ?: Verdict(
+                outcome = Outcome.OK,
+                findings = verdicts.flatMap { it.findings }.distinct(),
+                note = verdicts.firstNotNullOfOrNull { it.note },
+                cold = verdicts.any { it.cold },
+            )
 
     /**
      * The main sources' classpath of the [module] that a Gradle script or a resource file is in, for the lint options and the
@@ -209,7 +214,7 @@ internal class LintAnalyzer(
                     it.file.endsWith(inputs.target.relPath) && it.line > 0 && !beyond(inputs, it)
             }
                 .map { Finding(id, it.id, it.message, it.line, it.column) }
-        val note = report.leftOut.takeIf { it.isNotEmpty() }?.let { "not checked, because they list the module's files: ${it.joinToString(", ")}" }
+        val note = report.leftOut.takeIf { it.isNotEmpty() }?.let { "$LEFT_OUT ${it.joinToString(", ")}" }
         return Verdict(Outcome.OK, findings, note, report.cold)
     }
 
@@ -396,6 +401,7 @@ internal fun declaredInSources(module: Path, message: String, exists: (Path) -> 
 
 private val SEVERITY_FLAGS = listOf("--fatal" to "FATAL", "--error" to "ERROR", "--warning" to "WARNING", "--info" to "INFORMATIONAL")
 private const val INTERNAL_ERROR = "LintError"
+private const val LEFT_OUT = "not checked, because they list the module's files:"
 private const val GROOVY_SCRIPT = ".gradle"
 private const val XML = ".xml"
 private const val UNREPORTED = "the build was synced before a sync reported lint's jars: sync again"
