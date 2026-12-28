@@ -1,5 +1,9 @@
 package com.toasttab.entangler.workspace
 
+import com.toasttab.entangler.analyzer.api.KOTLIN
+import com.toasttab.entangler.analyzer.api.Printed
+import com.toasttab.entangler.analyzer.api.TIMED_OUT
+import com.toasttab.entangler.analyzer.api.isResource
 import com.toasttab.entangler.monotonic
 import java.io.File
 import java.io.IOException
@@ -66,10 +70,6 @@ internal class Survey(
 /** Whether the file at [relPath] is one the analyzers read. */
 internal fun isSource(relPath: String): Boolean =
     SOURCE_SUFFIXES.any(relPath::endsWith) || isResource(relPath)
-
-/** Whether the file at [relPath] is an XML resource file of a source set: values, a layout, a drawable and the like, in any configuration. */
-internal fun isResource(relPath: String): Boolean =
-    RESOURCE_FILE.containsMatchIn(relPath)
 
 /** Whether the file at [relPath] is a resource file of a source set that is not XML, such as an image or a font. */
 internal fun isBinaryResource(relPath: String): Boolean =
@@ -284,18 +284,6 @@ internal fun output(command: List<String>, environment: Map<String, String>, inp
     runCatching { execute(command, null, environment, input, limit, errors = false).takeIf { it.exit == 0 }?.output }.getOrNull()
 
 /**
- * How a command ended and what it printed.
- *
- * @property exit its exit code, or [TIMED_OUT] for one that was ended
- * @property errors what it wrote to its error output, when that was asked for
- */
-internal class Printed(
-    val exit: Int,
-    val output: ByteArray,
-    val errors: String
-)
-
-/**
  * Runs [command] in [directory], or in the worker's own when that is null, with [environment] added to the worker's and [input]
  * on its input. A command that has not ended and closed its output within [limit] is ended along with the processes it started.
  *
@@ -350,18 +338,11 @@ internal val NOTHING = File("/dev/null")
 private val PIPES = Executors.newVirtualThreadPerTaskExecutor()
 private val GIT_LIMIT = Duration.ofSeconds(10)
 
-/** The exit of a command that was ended because it took too long. */
-internal const val TIMED_OUT = -1
-
 internal const val NUL = '\u0000'
-
-/** How the name of a Kotlin source file ends. */
-internal const val KOTLIN = ".kt"
 private const val LINE_FEED: Byte = 10
 private const val UNTRACKED_LIMIT = 5_000
 private const val MAX_DISCOVERED = 40
 private const val MAX_FILE_BYTES = 1_000_000L
-private val RESOURCE_FILE = Regex("""(^|/)src/[^/]+/res/[^/]+/[^/]+\.xml$""")
 private val IN_RESOURCES = Regex("""(^|/)src/[^/]+/res/[^/]+/[^/]+$""")
 private val SOURCE_SUFFIXES = listOf(KOTLIN, ".kts", ".java", ".proto", ".toml", ".gradle")
 private const val UNTRACKED = '?'

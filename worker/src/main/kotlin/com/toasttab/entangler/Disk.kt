@@ -2,6 +2,8 @@ package com.toasttab.entangler
 
 import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
+import com.toasttab.entangler.analyzer.api.FileFacts
+import com.toasttab.entangler.workspace.readSource
 import java.io.IOException
 import java.io.OutputStream
 import java.nio.file.Files
@@ -27,7 +29,7 @@ internal class Disk(
     fresh: Duration,
     unused: Duration,
     now: () -> Duration
-) {
+) : FileFacts {
     private class Read<V>(
         val stamp: String,
         val value: V
@@ -45,37 +47,40 @@ internal class Disk(
      * within one step of a file system's clock leave its modification time as it was. A directory's stamp therefore names the
      * files in it when none is rewritten under the name it has.
      */
-    fun stamp(files: List<Path?>): String =
+    override fun stamp(files: List<Path?>): String =
         files.joinToString("|", transform = ::stamp)
 
-    fun stamp(file: Path?): String =
+    override fun stamp(file: Path?): String =
         if (file == null) MISSING else stamps.get(file, ::stampOf)
 
-    fun exists(file: Path): Boolean =
+    override fun exists(file: Path): Boolean =
         stamp(file) != MISSING
 
     /** Names the files' contents, so equal files in different worktrees get the same name. */
-    fun identity(files: List<Path?>): String =
+    override fun identity(files: List<Path?>): String =
         files.joinToString("|") { file ->
             val stamp = stamp(file)
             if (file == null || stamp == MISSING) MISSING else remembered(hashes, file, stamp) { sha256(file) }
         }
 
-    fun text(file: Path): String? {
+    override fun text(file: Path): String? {
         val stamp = stamp(file)
         return if (stamp == MISSING) null else remembered(texts, file, stamp) { Files.readString(file) }
     }
 
+    override fun source(file: Path): String? =
+        readSource(file)
+
     /** What [told] makes of the text of [file], which is asked of a file for one thing only. Nothing when it cannot be read. */
-    fun names(file: Path, told: (String) -> Set<String>): Set<String> =
+    override fun names(file: Path, told: (String) -> Set<String>): Set<String> =
         remembered(names, file, stamp(file)) { runCatching { told(Files.readString(file)) }.getOrDefault(emptySet()) }
 
     /** The packages the jar or class directory at [classes] has a class of, by their dotted names. None when it cannot be read. */
-    fun packages(classes: Path): Set<String> =
+    override fun packages(classes: Path): Set<String> =
         remembered(packages, classes, stamp(classes)) { runCatching { packagesOf(classes) }.getOrDefault(emptySet()) }
 
     /** The jars directly inside [directory], sorted. */
-    fun jars(directory: Path): List<Path> =
+    override fun jars(directory: Path): List<Path> =
         remembered(listings, directory, stamp(directory)) {
             if (directory.isDirectory()) directory.listDirectoryEntries("*.jar").sorted() else emptyList()
         }

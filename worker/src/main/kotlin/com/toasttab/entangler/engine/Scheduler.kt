@@ -1,9 +1,15 @@
 package com.toasttab.entangler.engine
 
 import com.toasttab.entangler.Stats
+import com.toasttab.entangler.analyzer.api.Analyzer
+import com.toasttab.entangler.analyzer.api.KOTLIN
+import com.toasttab.entangler.analyzer.api.NOTE_LENGTH
+import com.toasttab.entangler.analyzer.api.Outcome
+import com.toasttab.entangler.analyzer.api.Plan
+import com.toasttab.entangler.analyzer.api.Target
+import com.toasttab.entangler.analyzer.api.Verdict
 import com.toasttab.entangler.monotonic
 import com.toasttab.entangler.sha256
-import com.toasttab.entangler.workspace.KOTLIN
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -14,7 +20,7 @@ import java.util.concurrent.atomic.AtomicReference
  * Plans every analyzer for a file and runs each plan on a virtual thread of its own, answering from memory when it can. Identical
  * requests share one run.
  *
- * @param analyzers slowest first, so the analyzer a reply waits on longest is the first to start
+ * @param analyzers costliest first, so the analyzer a reply waits on longest is the first to start
  * @param warmUpRuns how many times an analyzer's first run on a Kotlin file that comes out whole is repeated, off the record. A
  * worker's first runs are on code the JVM has yet to compile, and the repeats get it compiled before the session's next changes
  * arrive.

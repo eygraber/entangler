@@ -1,9 +1,9 @@
 package com.toasttab.entangler
 
-import com.toasttab.entangler.engine.Baselines
-import com.toasttab.entangler.engine.Host
+import com.toasttab.entangler.analyzer.api.Target
+import com.toasttab.entangler.engine.AnalyzerHost
+import com.toasttab.entangler.engine.BaselineSlices
 import com.toasttab.entangler.engine.Shadows
-import com.toasttab.entangler.engine.Target
 import com.toasttab.entangler.workspace.ModuleModels
 import com.toasttab.entangler.workspace.Toolchain
 import com.toasttab.entangler.workspace.Wirings
@@ -15,30 +15,30 @@ import java.time.Duration
 import kotlin.io.path.createDirectories
 import kotlin.io.path.name
 
-/** What the analyzers need from a worker whose state is under [home], once it has synced [worktree], with the bridges this build built. */
-internal fun hostOver(home: Home, worktree: Worktree): Host {
-    home.bridges.createDirectories()
-    System.getProperty("entangler.bridges").split(File.pathSeparator).map(Path::of).forEach {
-        Files.createSymbolicLink(home.bridges.resolve(it.name), it)
+/** What the analyzers need from a worker whose state is under [home], once it has synced [worktree], with the tool halves this build built. */
+internal fun hostOver(home: Home, worktree: Worktree): AnalyzerHost {
+    home.tools.createDirectories()
+    System.getProperty("entangler.tools").split(File.pathSeparator).map(Path::of).forEach {
+        Files.createSymbolicLink(home.tools.resolve(it.name), it)
     }
     val disk = Disk(Duration.ZERO, UNUSED, ::monotonic)
     val toolchain = Toolchain(Duration.ZERO)
     val wirings = Wirings(home, disk, toolchain, Runnable::run) {}
     wirings.sync(worktree)
-    return Host(
+    return AnalyzerHost(
         home,
         Settings(home, emptyMap()),
         toolchain,
         wirings,
         ModuleModels(Duration.ZERO, Duration.ZERO, Runnable::run, wirings::preferred, wirings::of),
-        Baselines(home.scratch, disk),
+        BaselineSlices(home.scratch, disk),
         Shadows(home.scratch, disk, Duration.ofMinutes(30), ::monotonic),
         disk
     )
 }
 
 /** What the analyzers need from a worker with a home of its own, once it has synced [worktree]. */
-internal fun hostOf(worktree: Worktree): Host {
+internal fun hostOf(worktree: Worktree): AnalyzerHost {
     val home = homeAt(Files.createTempDirectory("home").toRealPath().resolve("tool"))
     listOf(home.logs, home.scratch).forEach { it.createDirectories() }
     return hostOver(home, worktree)
@@ -54,7 +54,7 @@ internal class SyncedEngine(
     states: Map<String, String> = emptyMap()
 ) {
     val synced = SyncedRepository()
-    val host: Host
+    val host: AnalyzerHost
 
     init {
         synced.report(synced.main, rootProject, app, states)

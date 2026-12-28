@@ -2,6 +2,9 @@ package com.toasttab.entangler.engine
 
 import com.github.benmanes.caffeine.cache.Caffeine
 import com.toasttab.entangler.Disk
+import com.toasttab.entangler.analyzer.api.KeptTree
+import com.toasttab.entangler.analyzer.api.ToolPool
+import com.toasttab.entangler.analyzer.api.tool.ToolHalf
 import com.toasttab.entangler.monotonic
 import com.toasttab.entangler.sha256
 import java.net.URLClassLoader
@@ -9,6 +12,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.time.Duration
+import java.util.ServiceLoader
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -19,11 +23,9 @@ import kotlin.io.path.deleteIfExists
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.writeText
 
-/** An isolated class loader and the bridge created inside it on first use, which is closed with it. */
-internal class Hosted<B : Any>(
-    private val loader: URLClassLoader,
-    protocol: Class<B>,
-    className: String
+/** An isolated class loader and the tool halves created inside it on first use, one for each user, which are closed with it. */
+internal class Hosted<S : Any>(
+    private val loader: URLClassLoader
 ) {
     /** How many callers are using this now. */
     val users = AtomicInteger()
@@ -32,55 +34,63 @@ internal class Hosted<B : Any>(
     @Volatile
     var usedAt = 0L
 
-    private val bridge = lazy { protocol.cast(loader.loadClass(className).getDeclaredConstructor().newInstance()) }
+    private val halves = ConcurrentHashMap<String, ToolHalf<S>>()
 
-    /** What [call] makes of the bridge. */
-    fun <T> ask(call: (B) -> T): T {
-        val thread = Thread.currentThread()
-        val previous = thread.contextClassLoader
-        thread.contextClassLoader = loader
-        try {
-            return call(bridge.value)
-        } finally {
-            thread.contextClassLoader = previous
-        }
-    }
+    /** What [call] makes of the tool half of [user], which the first call for it makes. */
+    fun <T> ask(user: String, call: (ToolHalf<S>) -> T): T =
+        within { call(halves.computeIfAbsent(user) { create() }) }
 
-    /** What [call] makes of the bridge, or null when no request has created it. */
-    fun <T : Any> askCreated(call: (B) -> T): T? =
-        if (bridge.isInitialized()) ask(call) else null
+    /** What [call] makes of the tool half of [user], or null when no request has created it. */
+    fun <T : Any> askCreated(user: String, call: (ToolHalf<S>) -> T): T? =
+        halves[user]?.let { half -> within { call(half) } }
 
     fun close() {
-        if (bridge.isInitialized()) {
+        for (half in halves.values) {
             try {
-                (bridge.value as? AutoCloseable)?.close()
+                (half as? AutoCloseable)?.close()
             } catch (_: Exception) {
             }
         }
         loader.close()
     }
+
+    private fun <T> within(block: () -> T): T {
+        val thread = Thread.currentThread()
+        val previous = thread.contextClassLoader
+        thread.contextClassLoader = loader
+        try {
+            return block()
+        } finally {
+            thread.contextClassLoader = previous
+        }
+    }
+
+    /** The tool half the loader's jars name in `META-INF/services`, which takes the settings the pool is of. */
+    @Suppress("UNCHECKED_CAST")
+    private fun create(): ToolHalf<S> =
+        ServiceLoader.load(ToolHalf::class.java, loader).first() as ToolHalf<S>
 }
 
 /**
- * Keeps one isolated class loader per analyzer classpath, each with a bridge of the class [className] that answers as
- * [protocol]. A loader's parent has the JDK and the bridge protocol, so analyzers cannot see each other or anything else of the
- * worker. The least recently used loaders beyond a limit are closed once nobody is using them.
+ * Keeps one isolated class loader per analyzer classpath, each with the tool half its jars name. A loader's parent has the
+ * JDK, the tool-half contract and the package of [settings], so analyzers cannot see each other or anything else of the worker.
+ * The least recently used loaders beyond a limit are closed once nobody is using them.
  */
-internal class Loaders<B : Any>(
-    private val protocol: Class<B>,
-    private val className: String
-) {
-    private val loaders = ConcurrentHashMap<String, Hosted<B>>()
+internal class Loaders<S : Any>(
+    settings: Class<S>
+) : ToolPool<S> {
+    private val loaders = ConcurrentHashMap<String, Hosted<S>>()
     private val requests = AtomicLong()
+    private val parent = SharedParent(listOf(ToolHalf::class.java.packageName, settings.packageName))
 
     /**
      * The loader of [classpath] under [name], which names the jars as they are now and anything the objects in the loader go on to
      * load themselves. A changed jar has a new name and so a new loader. The caller is using the loader until it calls [release].
      */
-    private fun borrow(name: String, classpath: List<Path>): Hosted<B> {
+    private fun borrow(name: String, classpath: List<Path>): Hosted<S> {
         val request = requests.incrementAndGet()
         return loaders.compute(name) { _, kept ->
-            (kept ?: Hosted(URLClassLoader(classpath.map { it.toUri().toURL() }.toTypedArray(), ProtocolParent), protocol, className))
+            (kept ?: Hosted(URLClassLoader(classpath.map { it.toUri().toURL() }.toTypedArray(), parent)))
                 .also {
                     it.users.incrementAndGet()
                     it.usedAt = request
@@ -89,35 +99,33 @@ internal class Loaders<B : Any>(
     }
 
     /** Ends one use of [hosted], then closes the least recently used loaders beyond the limit that nobody is using. */
-    private fun release(hosted: Hosted<B>) {
+    private fun release(hosted: Hosted<S>) {
         hosted.users.decrementAndGet()
         val excess = loaders.size - LOADER_LIMIT
         if (excess <= 0) {
             return
         }
-        val closing = mutableListOf<Hosted<B>>()
+        val closing = mutableListOf<Hosted<S>>()
         loaders.entries.filter { it.value.users.get() == 0 }.sortedBy { it.value.usedAt }.take(excess).forEach { (name, _) ->
             loaders.computeIfPresent(name) { _, kept -> if (kept.users.get() == 0) null.also { closing += kept } else kept }
         }
         closing.forEach { it.close() }
     }
 
-    /** What [call] makes of the bridge in the loader of [classpath] under [name], which stays open while it runs. */
-    fun <T> ask(name: String, classpath: List<Path>, call: (B) -> T): T {
+    override fun <T> ask(user: String, name: String, classpath: List<Path>, call: (ToolHalf<S>) -> T): T {
         val hosted = borrow(name, classpath)
         try {
-            return hosted.ask(call)
+            return hosted.ask(user, call)
         } finally {
             release(hosted)
         }
     }
 
-    /** What [call] makes of each bridge a request has created, least recently used first. */
-    fun <T : Any> askCreated(call: (B) -> T): List<T> =
+    override fun <T : Any> askCreated(user: String, call: (ToolHalf<S>) -> T): List<T> =
         loaders.entries.sortedBy { it.value.usedAt }.mapNotNull { (name, _) ->
             val hosted = loaders.computeIfPresent(name) { _, kept -> kept.also { it.users.incrementAndGet() } } ?: return@mapNotNull null
             try {
-                hosted.askCreated(call)
+                hosted.askCreated(user, call)
             } finally {
                 release(hosted)
             }
@@ -125,17 +133,19 @@ internal class Loaders<B : Any>(
 }
 
 /**
- * The parent of every analyzer's loader: the JDK's classes and the protocol's. What the worker hands a bridge must be an object
- * of the class the bridge reads, so both sides get the protocol's classes from the worker's own loader.
+ * The parent of an analyzer's loaders: the JDK's classes and those of the [shared] packages. What one half of an analyzer hands
+ * the other must be an object of the class the other reads, so both get the classes of those packages from the worker's own loader.
  */
-private object ProtocolParent : ClassLoader(getPlatformClassLoader()) {
-    private val worker = ProtocolParent::class.java.classLoader
+private class SharedParent(
+    shared: List<String>
+) : ClassLoader(getPlatformClassLoader()) {
+    private val worker = SharedParent::class.java.classLoader
+    private val prefixes = shared.map { "$it." }
 
     override fun loadClass(name: String, resolve: Boolean): Class<*> =
-        if (name.startsWith(PROTOCOL_PACKAGE)) worker.loadClass(name) else super.loadClass(name, resolve)
+        if (prefixes.any { name.startsWith(it) && name.indexOf('.', it.length) < 0 }) worker.loadClass(name) else super.loadClass(name, resolve)
 }
 
-private const val PROTOCOL_PACKAGE = "com.toasttab.entangler.bridge.protocol."
 private const val LOADER_LIMIT = 2
 
 /**
@@ -143,13 +153,13 @@ private const val LOADER_LIMIT = 2
  * way they do for the real file, and beside it what a run writes or copies in. One caller uses it at a time.
  */
 internal class Shadow(
-    val root: Path,
+    override val root: Path,
     private val disk: Disk
-) {
+) : KeptTree {
     val turn = ReentrantLock(true)
     private val written = mutableMapOf<String, String>()
 
-    lateinit var file: Path
+    override lateinit var file: Path
         private set
 
     /** Puts [content] at [relPath] as the file under analysis. */
@@ -161,7 +171,7 @@ internal class Shadow(
     }
 
     /** Puts [text] at [relPath] under the root, unless that is what the last call left there. */
-    fun write(relPath: String, text: String): Path {
+    override fun write(relPath: String, text: String): Path {
         val destination = root.resolve(relPath)
         if (written[relPath] != text) {
             destination.parent.createDirectories()
@@ -172,7 +182,7 @@ internal class Shadow(
     }
 
     /** Copies [source] to [relPath] under the root when it exists and has changed, and makes sure nothing is there when it does not. */
-    fun mirror(source: Path, relPath: String): Path? {
+    override fun mirror(source: Path, relPath: String): Path? {
         val destination = root.resolve(relPath)
         val stamp = disk.stamp(source)
         val known = written[relPath]
@@ -195,7 +205,7 @@ internal class Shadow(
      * Deletes every file under [directory], relative to the root, but the one under analysis and [kept], which are relative to
      * the root too: a file an earlier run left there that is gone from where it was copied from.
      */
-    fun keep(directory: String, kept: Collection<String>) {
+    override fun keep(directory: String, kept: Collection<String>) {
         val staying = kept.toSet()
         val files = runCatching { Files.walk(root.resolve(directory)).use { walk -> walk.filter(Files::isRegularFile).toList() } }
         for (left in files.getOrDefault(emptyList())) {

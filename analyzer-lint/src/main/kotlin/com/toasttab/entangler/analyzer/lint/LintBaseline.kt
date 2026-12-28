@@ -1,0 +1,39 @@
+package com.toasttab.entangler.analyzer.lint
+
+import com.toasttab.entangler.analyzer.api.BaselineIndex
+import com.toasttab.entangler.analyzer.api.baselineSpans
+import com.toasttab.entangler.analyzer.api.find
+
+/**
+ * Where the entries of the lint baseline [bytes] are. An entry is an issue, listed under the name of the file of each of its
+ * locations: a baseline names files relative to the checkout or to a module, and lint matches the paths itself.
+ */
+internal fun lintBaseline(bytes: ByteArray): BaselineIndex {
+    val spans =
+        baselineSpans(bytes, { issue(bytes, it) }, ISSUE_CLOSE) { at, end ->
+            generateSequence(bytes.find(FILE, at)) {
+                bytes.find(FILE, it + FILE.size)
+            }.takeWhile { it in at..<end }.mapNotNull { file ->
+                val close = bytes.find(QUOTE, file + FILE.size)
+                if (close < 0) null else bytes.decodeToString(file + FILE.size, close).substringAfterLast('/')
+            }.toSet()
+        }
+    val headEnd = issue(bytes, 0).takeIf { it >= 0 } ?: bytes.find(ISSUES_CLOSE, 0).takeIf { it >= 0 } ?: bytes.size
+    return BaselineIndex(bytes.copyOf(headEnd), LINT_TAIL, spans)
+}
+
+/** Where the next issue starts at or after [from]. Lint writes an issue's attributes on the line of its tag or on the next. */
+private fun issue(bytes: ByteArray, from: Int): Int {
+    var at = bytes.find(ISSUE_OPEN, from)
+    while (at >= 0 && bytes.getOrNull(at + ISSUE_OPEN.size)?.toInt()?.toChar()?.isWhitespace() != true) {
+        at = bytes.find(ISSUE_OPEN, at + 1)
+    }
+    return at
+}
+
+private val QUOTE = "\"".toByteArray()
+private val ISSUE_OPEN = "<issue".toByteArray()
+private val ISSUE_CLOSE = "</issue>".toByteArray()
+private val ISSUES_CLOSE = "</issues>".toByteArray()
+private val FILE = " file=\"".toByteArray()
+private val LINT_TAIL = "</issues>\n".toByteArray()

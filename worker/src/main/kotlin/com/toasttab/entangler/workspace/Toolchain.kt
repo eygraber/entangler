@@ -1,6 +1,7 @@
 package com.toasttab.entangler.workspace
 
 import com.toasttab.entangler.Fresh
+import com.toasttab.entangler.analyzer.api.LintWiring
 import org.tomlj.Toml
 import org.tomlj.TomlTable
 import java.nio.file.Files
@@ -34,6 +35,10 @@ internal fun composeDetektVersion(coordinate: String): String? =
 /** The lint version an Android Gradle plugin version runs: its own with 23 added to the major version. */
 internal fun lintVersion(agp: String): String? =
     agp.substringBefore('.').toIntOrNull()?.let { "${it + AGP_TO_LINT_MAJOR}.${agp.substringAfter('.')}" }
+
+/** The lint version the project runs: the one its build names, else the one of its Android Gradle plugin. */
+internal val LintWiring.runs: String?
+    get() = version ?: agp?.let(::lintVersion)
 
 /**
  * Reads what a version catalog pins, and locates the rule artifacts a worktree or a donor has built.

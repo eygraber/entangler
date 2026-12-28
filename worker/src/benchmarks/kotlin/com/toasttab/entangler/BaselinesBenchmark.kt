@@ -1,6 +1,7 @@
 package com.toasttab.entangler
 
-import com.toasttab.entangler.engine.Baselines
+import com.toasttab.entangler.analyzer.detekt.detektBaseline
+import com.toasttab.entangler.engine.BaselineSlices
 import org.openjdk.jmh.annotations.Benchmark
 import org.openjdk.jmh.annotations.Scope
 import org.openjdk.jmh.annotations.State
@@ -8,6 +9,7 @@ import org.openjdk.jmh.annotations.TearDown
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.writeText
+import com.toasttab.entangler.analyzer.lint.lintBaseline as lintIndex
 
 private const val FILES = 4_000
 private const val ENTRIES_PER_FILE = 8
@@ -22,8 +24,8 @@ class BaselinesBenchmark {
     private val lintBaseline = directory.resolve("lint-baseline.xml").also { it.writeText(lintBaseline()) }
     private val scratch = directory.resolve("scratch")
     private val disk = Disk(FRESH, UNUSED, ::monotonic)
-    private val written = Baselines(directory.resolve("written"), disk).also { it.detekt(baseline, "File0.kt") }
-    private var unwritten = Baselines(scratch, disk)
+    private val written = BaselineSlices(directory.resolve("written"), disk).also { it.slice(baseline, "File0.kt", ::detektBaseline) }
+    private var unwritten = BaselineSlices(scratch, disk)
     private var next = 0
 
     @TearDown
@@ -34,27 +36,27 @@ class BaselinesBenchmark {
     /** The first request for a baseline: reads and indexes it, then writes one slice. */
     @Benchmark
     fun firstSlice(): Path =
-        Baselines(scratch, disk).detekt(baseline, "File0.kt")
+        BaselineSlices(scratch, disk).slice(baseline, "File0.kt", ::detektBaseline)
 
     /** The first request for a lint baseline: reads and indexes it, then writes one slice. */
     @Benchmark
     fun firstLintSlice(): Path =
-        Baselines(scratch, disk).lint(lintBaseline, lintPath(0))
+        BaselineSlices(scratch, disk).slice(lintBaseline, lintPath(0).substringAfterLast('/'), ::lintIndex)
 
     /** Writes the slice of a file this worker has not seen, from a baseline it has indexed. */
     @Benchmark
     fun newSlice(): Path {
         if (next == FILES) {
-            unwritten = Baselines(scratch, disk)
+            unwritten = BaselineSlices(scratch, disk)
             next = 0
         }
-        return unwritten.detekt(baseline, "File${next++}.kt")
+        return unwritten.slice(baseline, "File${next++}.kt", ::detektBaseline)
     }
 
     /** Asks for the slice of a file that the baseline has no entries for. Every such file gets the same slice. */
     @Benchmark
     fun sliceWithoutEntries(): Path =
-        written.detekt(baseline, "Missing${next++}.kt")
+        written.slice(baseline, "Missing${next++}.kt", ::detektBaseline)
 }
 
 private fun detektBaseline(): String =

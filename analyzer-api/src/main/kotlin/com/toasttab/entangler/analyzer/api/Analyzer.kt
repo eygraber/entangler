@@ -1,0 +1,136 @@
+package com.toasttab.entangler.analyzer.api
+
+import java.nio.file.Path
+import java.time.Duration
+
+/** One problem reported by an analyzer, in the analyzer's own words. [line] and [column] are 1-based, or 0 when unknown. */
+data class Finding(
+    val analyzer: String,
+    val rule: String,
+    val message: String,
+    val line: Int,
+    val column: Int
+)
+
+/** How an analyzer run ended. */
+enum class Outcome {
+    OK,
+    SKIPPED,
+
+    /** The analyzer ran but its input did not compile against the classpath it was given, so its findings are not trusted. */
+    DEGRADED,
+    FAILED,
+}
+
+/** A git checkout with a Gradle build, which the worker reads and never writes. */
+interface Checkout {
+    val root: Path
+}
+
+/** A file's content at one moment. Analyzers see [content], never the file on disk. */
+class Target(
+    val checkout: Checkout,
+    val relPath: String,
+    val content: String
+) {
+    val hash: String
+
+    /** How many bytes [content] is as UTF-8. */
+    val bytes: Int
+
+    init {
+        val encoded = content.toByteArray()
+        hash = sha256(encoded)
+        bytes = encoded.size
+    }
+}
+
+/** What an analyzer makes of a target before anything runs. */
+sealed interface Plan {
+    /** The analyzer does not cover this file. */
+    data object NotApplicable : Plan
+
+    /** The analyzer covers this file but cannot run. [code] names the kind of reason, for counting. [reason] states it in full. */
+    class Skip(
+        val code: String,
+        val reason: String
+    ) : Plan
+
+    /**
+     * A compiler session a run keeps alive for later runs.
+     *
+     * @property purpose what the session is for, the same for a session and the one that replaces it when its inputs change
+     * @property environments the names the analyzer keeps the run's compiler sessions under, which [Analyzer.release] takes
+     */
+    class Session(
+        val name: String,
+        val purpose: String,
+        val environments: List<String>
+    )
+
+    /**
+     * @property fingerprint names everything besides the content that determines the result
+     * @property session the compiler session the run keeps alive for later runs, or null when it keeps none
+     */
+    class Run(
+        val fingerprint: String,
+        val session: Session?,
+        val body: () -> Verdict
+    ) : Plan
+}
+
+/** One of a repository's own static analyzers, hosted in the worker's process. */
+interface Analyzer {
+    val id: String
+
+    /**
+     * How long a run takes beside the other analyzers' runs. The worker starts the costliest first, and tries the cheapest
+     * first when it formats a file.
+     */
+    val cost: Int
+        get() = 0
+
+    fun plan(target: Target): Plan
+
+    /** [target] as the analyzer would rewrite it, when it formats. */
+    fun format(target: Target): Formatting =
+        Formatting.NotCovered
+
+    /** Closes what the analyzer keeps alive between requests and has not used for [idle]. */
+    fun trim(idle: Duration) {
+    }
+
+    /** Closes the compiler sessions kept under the names [environments] that no run is using, and returns how many. */
+    fun release(environments: Collection<String>): Int =
+        0
+
+    /** What the analyzer is keeping alive between requests, or null when it keeps nothing. */
+    fun kept(): String? =
+        null
+}
+
+/** What an analyzer module registers in `META-INF/services` for the worker to find. */
+interface AnalyzerProvider {
+    /** The module's analyzers, which ask [host] for everything they need of the worker. */
+    fun analyzers(host: Host): List<Analyzer>
+}
+
+/**
+ * What one analyzer run concluded.
+ *
+ * @property errors the compiler errors that kept an analyzer that resolves types from its rules, as far as it vouches for them:
+ * a build would report them too
+ */
+class Verdict(
+    val outcome: Outcome,
+    val findings: List<Finding>,
+    val note: String? = null,
+    val cold: Boolean = false,
+    val errors: List<Finding> = emptyList()
+)
+
+/** How much of what went wrong in a run is kept as its note. */
+const val NOTE_LENGTH = 300
+
+/** The analyzer name compiler errors are told under. */
+const val COMPILER = "kotlin"

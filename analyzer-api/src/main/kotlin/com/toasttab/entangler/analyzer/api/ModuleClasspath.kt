@@ -1,0 +1,125 @@
+package com.toasttab.entangler.analyzer.api
+
+import java.nio.file.Path
+
+/**
+ * What lint needs to know from an Android module's manifest.
+ *
+ * @property merged where the build that wrote the lint model merges the module's manifests to, whether or not it has
+ * @property root the checkout that build ran in
+ * @property sources the manifests the build merges for the module's main sources, relative to the module, whether or not they exist
+ */
+class ManifestFacts(
+    val packageName: String,
+    val minSdk: String,
+    val targetSdk: String,
+    val merged: Path?,
+    val root: Path,
+    val sources: List<String>,
+)
+
+/** Lint settings as the build wrote them into the module's lint model. */
+class LintOptions(
+    val disabled: List<String>,
+    val warningsAsErrors: Boolean,
+    val checkTestSources: Boolean,
+    val severities: Map<String, String>,
+    val ignoreTestSources: Boolean,
+    val ignoreTestFixtures: Boolean,
+)
+
+/** What kind of sources a source set holds, by the names lint has for them. */
+enum class SourceKind {
+    MAIN,
+    UNIT_TESTS,
+    INSTRUMENTATION_TESTS,
+    UNKNOWN_TEST,
+    TEST_FIXTURES;
+
+    /** Whether lint runs only its checks for tests on these, unless the build has it check test sources. */
+    val tests: Boolean
+        get() = this == UNIT_TESTS || this == INSTRUMENTATION_TESTS || this == UNKNOWN_TEST
+}
+
+/**
+ * What the Gradle lint task gives lint for a source set besides its classpath, as the lint model names it.
+ *
+ * @property kind what kind of sources lint takes them for
+ * @property resources the module's resource directories, which lint looks resources up in for main sources and no others
+ * @property annotations the annotation archives of the Android libraries on the classpath
+ * @property desugaring what the build desugars, in the words of a lint project, or null for lint's default
+ * @property backported the files that list what the build desugars, when it desugars the core library
+ */
+class SourceFacts(
+    val kind: SourceKind,
+    val resources: List<Path>,
+    val annotations: List<Path>,
+    val desugaring: String?,
+    val backported: List<Path>,
+)
+
+/**
+ * What a module's sources compile against, read from the lint model the Android Gradle plugin writes during a build.
+ *
+ * @property entries dependency classes and the module's own compiled classes, in classpath order
+ * @property friends the module's own compiled classes, whose internal declarations its sources may use
+ * @property stamp changes whenever the model this was read from changes or a module of the repository on the classpath is rebuilt
+ * @property sources the module's source directories whose declarations the sources may use
+ * @property compiled when the module's own classes were last compiled, in epoch milliseconds, or 0 when they never were
+ * @property uses the other modules of the build on the classpath, by directory
+ * @property checks the lint checks the libraries on the classpath ship, which lint runs beside the build's own
+ * @property modeled whether a lint model covers the sources. Without one the classpath is the main sources' with what a sync
+ * found for the source set
+ * @property variant the variant the sources compile for, as the build names it
+ * @property library whether the build makes a library of the module, and not an application or another module that is built
+ * into one
+ * @property facts what else the lint model says the Gradle lint task gives lint for the sources
+ */
+class ModuleClasspath(
+    val module: String,
+    val test: Boolean,
+    val android: Boolean,
+    val boot: List<Path>,
+    val entries: List<Path>,
+    val friends: List<Path>,
+    val compileTarget: String,
+    val manifest: ManifestFacts?,
+    val lint: LintOptions,
+    val origin: Path,
+    val stamp: String,
+    val sources: List<Path>,
+    val compiled: Long,
+    val uses: List<String>,
+    val modeled: Boolean,
+    val checks: List<Path>,
+    val variant: String,
+    val library: Boolean,
+    val facts: SourceFacts,
+) {
+    /** Names everything a compiler session for this classpath is built from. Equal for worktrees that share build outputs. */
+    val identity: String = sha256(listOf(stamp, module, test, android, compileTarget, boot, entries, friends).joinToString("|"))
+
+    /** This classpath as the sources have it for [variant], which compiles against [entries] where this one's variant does against its own. */
+    fun of(variant: String, entries: List<Path>): ModuleClasspath =
+        ModuleClasspath(
+            module,
+            test,
+            android,
+            boot,
+            entries,
+            friends,
+            compileTarget,
+            manifest,
+            lint,
+            origin,
+            "$stamp|$variant|${entries.hashCode()}",
+            sources,
+            compiled,
+            uses,
+            modeled,
+            checks,
+            variant,
+            library,
+            facts,
+        )
+}

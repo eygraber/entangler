@@ -1,5 +1,11 @@
 package com.toasttab.entangler.workspace
 
+import com.toasttab.entangler.analyzer.api.Patterns
+import com.toasttab.entangler.analyzer.api.ProjectWiring
+import com.toasttab.entangler.analyzer.api.StepState
+import com.toasttab.entangler.analyzer.api.Tree
+import com.toasttab.entangler.analyzer.api.isResource
+
 /**
  * The Gradle tasks that do nothing but repeat analyzers, across a worktree's projects. A name that is such a task in one project
  * and an umbrella in another is left out. So is a project's task that an analyzer here cannot stand in for: detekt of a kind
