@@ -9,6 +9,7 @@ import com.android.tools.lint.detector.api.Scope
 import com.toasttab.entangler.bridge.Leftovers
 import com.toasttab.entangler.bridge.RebuiltJars
 import com.toasttab.entangler.bridge.kotlinFile
+import com.toasttab.entangler.bridge.lint.InMemoryClasses
 import com.toasttab.entangler.bridge.lint.InMemoryResolution
 import com.toasttab.entangler.bridge.lint.Seat
 import org.jetbrains.kotlin.analysis.api.KaPlatformInterface
@@ -62,6 +63,7 @@ class PooledMain(
     private var pooled = false
     private var pin: Any? = null
     private var loaded: KtFile? = null
+    private var classes: InMemoryClasses? = null
 
     override fun run(args: Array<String>): Int {
         try {
@@ -85,6 +87,8 @@ class PooledMain(
             seat.dispose()
             throw failure
         } finally {
+            classes?.file = null
+            classes = null
             seat.environment?.let { Leftovers.clear(it.ideaProject) }
             pin = null
         }
@@ -187,6 +191,7 @@ class PooledMain(
                 val structure = KotlinProjectStructureProvider.getInstance(ideaProject) as KotlinStaticProjectStructureProvider
                 val source = kotlinFile(structure.allModules.filterIsInstance<KaSourceModule>().single(), file.toPath(), content)
                 pin = analyze(source) { this }
+                classes = InMemoryClasses.of(ideaProject).also { it.file = source }
                 return source
             }
         }
