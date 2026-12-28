@@ -15,6 +15,7 @@
 
 package com.toasttab.entangler.client
 
+import com.toasttab.entangler.log.LoggedEvent
 import kotlinx.serialization.json.JsonObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -77,11 +78,16 @@ class Worker(
     }
 
     /** The events the worker logged for [session], oldest first, and none when it has no log. */
-    fun eventsOf(session: String): List<JsonObject> {
+    fun eventsOf(session: String): List<LoggedEvent> {
         if (!installation.events.exists()) {
             return emptyList()
         }
-        return installation.events.useLines { lines -> objects(lines.filter { session in it }).filter { it.text("session") == session } }
+        return installation.events.useLines { lines ->
+            lines.filter { session in it }.mapNotNull(LoggedEvent::read).filter {
+                it.session ==
+                    session
+            }.toList()
+        }
     }
 }
 

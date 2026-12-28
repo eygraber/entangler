@@ -21,6 +21,7 @@ import com.toasttab.entangler.Stats
 import com.toasttab.entangler.analyzer.api.Target
 import com.toasttab.entangler.engine.Scheduler
 import com.toasttab.entangler.harness.Event
+import com.toasttab.entangler.log.TasksAsked
 import com.toasttab.entangler.monotonic
 import com.toasttab.entangler.workspace.BranchChanges
 import com.toasttab.entangler.workspace.TaskTable
@@ -35,9 +36,6 @@ import com.toasttab.entangler.workspace.readCommitted
 import com.toasttab.entangler.workspace.readDeleted
 import com.toasttab.entangler.workspace.readSource
 import com.toasttab.entangler.workspace.readTreeState
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.nio.file.Path
 
 /**
@@ -50,7 +48,7 @@ import java.nio.file.Path
 internal class Advice(
     val note: String?,
     val told: List<Told>,
-    val record: JsonObject
+    val record: TasksAsked
 )
 
 /** Answers a shell command that asks Gradle for tasks that do nothing but repeat analyzers with what those analyzers find. */
@@ -104,13 +102,7 @@ internal class GradleAdvice(
                 else -> "nothing found"
             }
         val record =
-            buildJsonObject {
-                put("asked", covered.keys.joinToString(" "))
-                put("verdict", verdict)
-                put("about", review.answered.joinToString(" "))
-                put("files", review.files)
-                put("findings", findings?.size ?: 0)
-            }
+            TasksAsked(covered.keys.joinToString(" "), verdict, review.answered.joinToString(" "), review.files, findings?.size ?: 0)
         stats.record("gradle tasks|${verdict.substringBefore(',')}", 1)
         if (findings == null && review.syncing != null) {
             return Advice(wording.syncing(covered.keys.toList(), review.syncing, worktree.root), emptyList(), record)

@@ -19,11 +19,10 @@ import com.toasttab.entangler.client.Headless
 import com.toasttab.entangler.client.Worker
 import com.toasttab.entangler.client.child
 import com.toasttab.entangler.client.fixed
-import com.toasttab.entangler.client.has
-import com.toasttab.entangler.client.items
 import com.toasttab.entangler.client.number
 import com.toasttab.entangler.client.refusal
 import com.toasttab.entangler.client.sessionOf
+import com.toasttab.entangler.log.LoggedEvent
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -228,7 +227,7 @@ internal fun JsonObjectBuilder.ending(ended: Ended, turns: Int) {
 }
 
 /** What entangler's event log, in the installation of [places], holds for the session that printed [events]. */
-internal fun hookEvents(places: Places, events: List<Timed>): List<JsonObject> =
+internal fun hookEvents(places: Places, events: List<Timed>): List<LoggedEvent> =
     sessionOf(events.map { it.event })?.let { Worker(places.installed).eventsOf(it) }.orEmpty()
 
 /** Puts what entangler did in a session in [arm] that printed [events] into the row being built: nothing in the `off` arm. */
@@ -237,16 +236,16 @@ internal fun JsonObjectBuilder.entangler(places: Places, arm: String, events: Li
 }
 
 /** What entangler's event log holds for a session, in [events]: its time in hooks, its analyses and how many it had in memory. */
-internal fun inHooks(events: List<JsonObject>): JsonObject {
-    val analyses = events.flatMap { it.items("analyses") }.filterIsInstance<JsonObject>()
+internal fun inHooks(events: List<LoggedEvent>): JsonObject {
+    val analyses = events.flatMap { it.analyses }
     return buildJsonObject {
         put("hooks", events.size)
-        put("hook_seconds", rounded(events.sumOf { it.number("micros") ?: 0.0 } / MICROS, 3))
+        put("hook_seconds", rounded(events.sumOf { it.micros } / MICROS, 3))
         put("analyses", analyses.size)
-        put("analyses_cached", analyses.count { it.has("cached") })
-        put("analysis_seconds", rounded(analyses.filterNot { it.has("cached") }.sumOf { it.number("micros") ?: 0.0 } / MICROS, 3))
-        put("findings_told", events.sumOf { it.items("told").size })
-        put("stops_held", events.count { it.has("blocked") })
+        put("analyses_cached", analyses.count { it.cached })
+        put("analysis_seconds", rounded(analyses.filterNot { it.cached }.sumOf { it.micros } / MICROS, 3))
+        put("findings_told", events.sumOf { it.told.size })
+        put("stops_held", events.count { it.blocked })
     }
 }
 
