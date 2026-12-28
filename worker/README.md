@@ -110,6 +110,7 @@ An analyzer's first complete run on a `.kt` file is repeated in the background, 
 |---|---|
 | detekt setup | Mode, rule jars, configs, default-config choice, classpath and JVM target |
 | Lint environment | Classpath, including lint-model and build-output timestamps |
+| Lint's view of a module's resources | The file names in the module's resource directories and the contents of the XML files |
 
 Type-aware runs take turns within a setup or environment. Lint also locks its kept tree. Syntax-only detekt and Spotless can serve concurrent requests; buf starts a process per run. Compiler-session limits are in [bin](../bin/README.md#settings), and bridge details are in [detekt](../bridge-detekt/README.md), [lint](../bridge-lint/README.md) and [Spotless](../bridge-spotless/README.md).
 
@@ -129,7 +130,16 @@ Type-aware runs take turns within a setup or environment. Lint also locks its ke
 | `Toolchain` | Read version catalogs and find build outputs in this worktree, otherwise the newest copy in another worktree |
 | `ModuleModels` | Read a built lint model's source coverage and assemble the compiler classpath |
 
-A lint model identifies source directories and tests; test fixtures count as main sources. The classpath includes external jars and the module's compiled classes, including main classes for other source sets. Dependency modules contribute their built jars, or class directories when a jar is absent or older than its Kotlin module marker. Compiler output locations and marker locations are read again after ten minutes.
+A lint model identifies source directories and their kind: main sources, unit tests, instrumented tests, other tests or test fixtures. Lint is told the kind, as the build's lint task tells it. Test fixtures compile like main sources and count as test sources for lint's checks. The model also names what else that task gives lint:
+
+| From the lint model | Given to lint |
+|---|---|
+| The main source providers' resource directories and the artifact's generated ones | The module's resources, for a Kotlin file of the main sources |
+| `annotations.zip` of each Android library on the compile classpath | Typedefs and other annotations kept outside the library's classes |
+| `coreLibraryDesugaring` and the artifact's lists of desugared methods | Full desugaring with those lists, in place of lint's default |
+| `ignoreTestSources`, `ignoreTestFixturesSources` | Lint is not run on a file of those sources |
+
+The classpath includes external jars and the module's compiled classes, including main classes for other source sets. Dependency modules contribute their built jars, or class directories when a jar is absent or older than its Kotlin module marker. Compiler output locations and marker locations are read again after ten minutes.
 
 | Cached data | Refresh and retention |
 |---|---|
@@ -172,6 +182,8 @@ Each JSON line contains `at` (Unix milliseconds), `series`, `count`, `mean`, `hi
 - The compile check for another variant goes by what the file names. It misses a use of something only the usual variant has that names no package of it, such as a member of a type reached through another library, and it covers no variant that no lint-only task builds. A module the project depends on stands for every variant as its usual variant built it.
 - Type-resolution detekt is given up to 24 of the Kotlin files its module's classes may be behind, and tries the file alone when it does not compile beside them. Lint is given none. A Java class recompiled without rebuilding its jar is not noticed by kept compiler sessions.
 - A lint detector that reads the module directory sees a one-file project. Lint here covers Kotlin files, a module's own Gradle scripts and the XML resource files of its source sets, such as values, layouts, drawables and menus. It does not cover Java, Android manifests or resources that are not XML; compilation and tests are outside entangler.
+- For a Kotlin file of a module's main sources lint looks resources up in the module's own resource directories, as the module's lint task does: string formats, view ids and layouts of another module or a library are not there. A file of test sources or test fixtures gets no resources, as it gets none in the build. `InflateParams` is left out for a layout the module's resources do not have, which the lint task also leaves out.
+- The build's own list of desugared methods is used only when it desugars the core library. Otherwise lint's bundled list of backported methods stands in for it.
 - Lint is told the scope of what it was given, inferred as an editor's lint infers it for an open file. Each lint issue declares the scopes it can be told from, so lint leaves out the checks that need more: for a Kotlin file or a resource file, those that need a module's sources and resources together, such as `InconsistentLayout` and `UnusedResources`. A lint task finds those.
 - A resource file is given with the other XML resource files of its source set and of `main`, and lint is told it has all the module's resources. Checks across them, such as `UnknownId`, `NotSibling` and `DuplicateIncludedIds`, run on that set, and only findings in the file itself are reported. Ids that only a dependency declares are not there, as they are not for a module's lint task. The classes a resource file names are looked up on the module's classpath. A `MissingClass` whose class a source file of the module is named after is left out, because lint is given no sources with a resource file.
 - Restarting the worker drops Codex's MCP connection. An open Codex session has no hooks until restarted, and session-start guidance arrives with the first turn.

@@ -27,6 +27,10 @@ interface LintProtocol {
  * @property path the file as the lint project lists it
  * @property checkTestSources whether every check also runs on test sources, as the build's lint options say
  * @property everyResource whether the lint project lists every XML resource file its module's checks across resources read
+ * @property sourceSet what kind of sources lint takes a Kotlin file for, by the name lint has for the kind
+ * @property resources the directories lint looks the module's resources up in for a Kotlin file
+ * @property resourcesStamp names what [resources] hold
+ * @property backported the files that list what the build desugars, when it desugars the core library
  */
 class LintRequest(
     val args: List<String>,
@@ -37,6 +41,10 @@ class LintRequest(
     val content: String,
     val checkTestSources: Boolean,
     val everyResource: Boolean,
+    val sourceSet: String,
+    val resources: List<String>,
+    val resourcesStamp: String,
+    val backported: List<String>,
 )
 
 /**

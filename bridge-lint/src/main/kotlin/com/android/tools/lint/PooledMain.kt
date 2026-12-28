@@ -1,22 +1,35 @@
 package com.android.tools.lint
 
+import com.android.ide.common.rendering.api.ResourceNamespace
+import com.android.ide.common.resources.ResourceRepository
+import com.android.resources.ResourceType
+import com.android.tools.lint.checks.DesugaredMethodLookup
+import com.android.tools.lint.checks.LayoutInflationDetector
 import com.android.tools.lint.client.api.LintDriver
 import com.android.tools.lint.client.api.LintRequest
+import com.android.tools.lint.client.api.ResourceReference
+import com.android.tools.lint.client.api.ResourceRepositoryScope
 import com.android.tools.lint.client.api.UastParser
+import com.android.tools.lint.detector.api.Context
+import com.android.tools.lint.detector.api.Incident
 import com.android.tools.lint.detector.api.JavaContext
 import com.android.tools.lint.detector.api.Project
 import com.android.tools.lint.detector.api.Scope
+import com.android.tools.lint.detector.api.SourceSetType
+import com.android.tools.lint.detector.api.TextFormat
 import com.toasttab.entangler.bridge.Leftovers
 import com.toasttab.entangler.bridge.RebuiltJars
 import com.toasttab.entangler.bridge.kotlinFile
 import com.toasttab.entangler.bridge.lint.InMemoryResolution
 import com.toasttab.entangler.bridge.lint.Seat
+import com.toasttab.entangler.bridge.lint.Surroundings
 import org.jetbrains.kotlin.analysis.api.KaPlatformInterface
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.platform.projectStructure.KotlinProjectStructureProvider
 import org.jetbrains.kotlin.analysis.api.projectStructure.KaSourceModule
 import org.jetbrains.kotlin.analysis.api.standalone.base.projectStructure.KotlinStaticProjectStructureProvider
 import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.uast.UCallExpression
 import org.jetbrains.uast.UFile
 import org.jetbrains.uast.UastFacade
 import java.io.File
@@ -41,6 +54,7 @@ import java.lang.reflect.Method
  * @param file where the content under analysis is on disk, as the lint project lists it
  * @param checkTestSources whether every check also runs on test sources
  * @param everyResource whether the project lists every resource file its module's checks across resources read
+ * @param surroundings what else the build's lint task gives lint for a Kotlin file
  */
 class PooledMain(
     private val seat: Seat,
@@ -49,6 +63,7 @@ class PooledMain(
     private val content: String,
     private val checkTestSources: Boolean,
     private val everyResource: Boolean,
+    private val surroundings: Surroundings,
 ) : Main() {
     /** Whether the run used an environment that an earlier run built. */
     var reused = false
@@ -59,6 +74,8 @@ class PooledMain(
         private set
 
     private val canonical = file.canonicalFile
+    private val kotlin = file.name.endsWith(KOTLIN)
+    private val sourceSet = SourceSetType.entries.firstOrNull { it.name == surroundings.sourceSet }
     private var pooled = false
     private var pin: Any? = null
     private var loaded: KtFile? = null
@@ -148,6 +165,48 @@ class PooledMain(
             }
             InMemoryResolution.install()
             pooled = true
+            if (kotlin && sourceSet != null && surroundings.backported.isNotEmpty()) {
+                projects.forEach { it.putClientProperty(sourceSet, backported()) }
+            }
+        }
+
+        /** What the build desugars, read once for the files that list it. Lint looks it up under the kind of sources it is checking. */
+        private fun backported(): DesugaredMethodLookup {
+            val files = surroundings.backported
+            return seat.backported?.takeIf { it.first == files }?.second
+                ?: DesugaredMethodLookup.createDesugaredMethodLookup(files).also { seat.backported = files to it }
+        }
+
+        /**
+         * The module's resources for a Kotlin file, read once and kept until the files they were read from change. Lint's own
+         * client reads a project's resource directories again on every run.
+         */
+        override fun getResources(project: Project, scope: ResourceRepositoryScope): ResourceRepository {
+            if (!kotlin || scope == ResourceRepositoryScope.ANDROID) {
+                return super.getResources(project, scope)
+            }
+            return seat.resources?.takeIf { it.first == surroundings.resourcesStamp }?.second
+                ?: LintResourceRepository.createFromFolder(this, surroundings.resources.asSequence(), null, null, ResourceNamespace.TODO())
+                    .also { seat.resources = surroundings.resourcesStamp to it }
+        }
+
+        /**
+         * Leaves out what the inflation check says of a layout the module's resources do not have. Given a module's sources and
+         * resources together, as a build gives them, the check reports a layout only when it has read it there. Given a Kotlin
+         * file alone it reports every layout it cannot find.
+         */
+        override fun report(context: Context, incident: Incident, format: TextFormat) {
+            if (kotlin && incident.issue == LayoutInflationDetector.ISSUE && !declared(context.project, incident)) {
+                return
+            }
+            super.report(context, incident, format)
+        }
+
+        private fun declared(project: Project, incident: Incident): Boolean {
+            val inflated = (incident.scope as? UCallExpression)?.valueArguments?.firstOrNull()
+            val layout = inflated?.let { ResourceReference.get(it) }?.name ?: return true
+            val resources = getResources(project, ResourceRepositoryScope.LOCAL_DEPENDENCIES)
+            return resources.hasResources(ResourceNamespace.TODO(), ResourceType.LAYOUT, layout)
         }
 
         override fun disposeProjects(knownProjects: Collection<Project>) {
@@ -169,6 +228,10 @@ class PooledMain(
             }
 
             override fun parse(context: JavaContext): UFile? {
+                if (sourceSet != null) {
+                    context.sourceSetType = sourceSet
+                    context.isTestSource = sourceSet != SourceSetType.MAIN
+                }
                 if (context.uastFile != null) {
                     return context.uastFile
                 }

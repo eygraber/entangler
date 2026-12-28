@@ -1,7 +1,9 @@
 package com.toasttab.entangler.bridge.lint
 
+import com.android.ide.common.resources.ResourceRepository
 import com.android.tools.lint.PooledMain
 import com.android.tools.lint.UastEnvironment
+import com.android.tools.lint.checks.DesugaredMethodLookup
 import com.toasttab.entangler.bridge.EventThread
 import com.toasttab.entangler.bridge.Place
 import com.toasttab.entangler.bridge.Places
@@ -46,7 +48,15 @@ class LintBridge :
         try {
             return seat.turn.withLock {
                 val main =
-                    PooledMain(seat, File(request.empty), File(request.path), request.content, request.checkTestSources, request.everyResource)
+                    PooledMain(
+                        seat,
+                        File(request.empty),
+                        File(request.path),
+                        request.content,
+                        request.checkTestSources,
+                        request.everyResource,
+                        Surroundings(request.sourceSet, request.resources.map(::File), request.resourcesStamp, request.backported.map(::File)),
+                    )
                 val exit = main.run(request.args.toTypedArray())
                 check(main.served) { "lint did not analyze the in-memory content" }
                 LintReply(exit, main.reused)
@@ -67,9 +77,34 @@ class Seat internal constructor(
     @Volatile
     var environment: UastEnvironment? = null
 
+    /** The module's resources as a run last read them, and what names the files they were read from. */
+    @Volatile
+    internal var resources: Pair<String, ResourceRepository>? = null
+
+    /** What the build desugars as a run last read it, and the files it was read from. */
+    @Volatile
+    internal var backported: Pair<List<File>, DesugaredMethodLookup>? = null
+
     /** Lets go of the environment, when a run left one. */
     fun dispose() {
         environment?.dispose()
         environment = null
+        resources = null
+        backported = null
     }
 }
+
+/**
+ * What the build's lint task gives lint for a Kotlin file besides its classpath.
+ *
+ * @property sourceSet what kind of sources lint takes the file for, by the name lint has for the kind, or empty for no Kotlin file
+ * @property resources the directories lint looks the module's resources up in
+ * @property resourcesStamp names what [resources] hold
+ * @property backported the files that list what the build desugars, when it desugars the core library
+ */
+class Surroundings(
+    val sourceSet: String,
+    val resources: List<File>,
+    val resourcesStamp: String,
+    val backported: List<File>,
+)
