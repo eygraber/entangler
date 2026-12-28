@@ -15,7 +15,6 @@
 
 package com.toasttab.entangler.harness
 
-import kotlinx.serialization.json.JsonObject
 import java.nio.file.Path
 
 /**
@@ -34,7 +33,7 @@ interface Harness {
     val setup: Setup
 
     /** The event a hook's payload describes, or null when it is not one the worker acts on. */
-    fun event(payload: JsonObject): Event?
+    fun event(payload: HookPayload): Event?
 
     /** What its hook prints for [answer] to [event]. */
     fun reply(event: Event, answer: Answer): String

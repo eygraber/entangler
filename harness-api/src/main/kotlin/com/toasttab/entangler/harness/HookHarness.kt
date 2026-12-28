@@ -15,38 +15,23 @@
 
 package com.toasttab.entangler.harness
 
-import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
 import java.nio.file.Path
 
 /**
  * A harness that speaks the hook format Claude Code defined and Codex took over. A payload names the event, the session, its
- * directory and the tool call, and a hook prints a JSON object. A harness that speaks it adds what its own tools read and write.
+ * directory and the tool call, and a hook prints a JSON object. A harness that speaks it says what each of its tools does.
  */
 abstract class HookHarness : Harness {
-    /** The paths a tool call writes, as it names them. */
-    protected abstract fun written(tool: String, input: JsonObject): List<String>
-
-    /** The path a tool call reads, as it names it. */
-    protected open fun read(tool: String, input: JsonObject): String? =
-        null
-
-    /** The content the file a tool call writes will have, given what it holds now, when the call says enough to know. */
-    protected open fun proposed(tool: String, input: JsonObject, current: String?): String? =
-        null
-
-    /** The name of the tool that runs a shell command. */
-    protected open val shell: String = "Bash"
-
-    /** The working directory [tool] runs in when its input overrides the session's, or null to use the session's. */
-    protected open fun workdir(tool: String, input: JsonObject): String? =
-        null
+    /**
+     * What the call of [tool] with [input] does. The input's shape is the harness's own: it decodes the tools it knows with
+     * [decode], or with [shell], [read], [write], [edit] and [multiEdit] for those that take what Claude Code's tools do.
+     */
+    protected abstract fun call(tool: String, input: JsonObject): ToolCall
 
     /**
      * Whether what holds a turn is printed as context for the agent to act on. Otherwise it is printed as a refusal to let the
@@ -54,69 +39,135 @@ abstract class HookHarness : Harness {
      */
     protected open val holdsWithContext = false
 
-    /** The text [key] holds, when it holds one. */
-    protected fun JsonObject.text(key: String): String? =
-        (this[key] as? JsonPrimitive)?.contentOrNull
+    /** [input] as [shape] describes it, with fields the shape does not name ignored, or null when it is not of that shape. */
+    protected fun <T> decode(shape: DeserializationStrategy<T>, input: JsonObject): T? =
+        try {
+            FORMAT.decodeFromJsonElement(shape, input)
+        } catch (_: SerializationException) {
+            null
+        }
 
-    /** Whether [key] holds true. */
-    protected fun JsonObject.flag(key: String): Boolean =
-        (this[key] as? JsonPrimitive)?.booleanOrNull ?: false
+    /** The call of a tool that runs the shell command [input] holds as `command`. */
+    protected fun shell(input: JsonObject): ToolCall =
+        decode(ShellInput.serializer(), input)?.let { ToolCall.Shell(it.command) } ?: ToolCall.Shell(null)
 
-    /** The objects in the list [key] holds. */
-    protected fun JsonObject.objects(key: String): List<JsonObject> =
-        (this[key] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+    /** The call of a tool that reads the file [input] names as `file_path`. */
+    protected fun read(input: JsonObject): ToolCall =
+        path(input)?.let(ToolCall::Read) ?: ToolCall.Other
 
-    final override fun event(payload: JsonObject): Event? {
-        val moment = MOMENTS[payload.text("hook_event_name") ?: payload.text("event")] ?: return null
-        val tool = payload.text("tool_name")
-        val input = payload["tool_input"] as? JsonObject
-        val cwd = ((if (tool != null && input != null) workdir(tool, input) else null) ?: payload.text("cwd"))?.let(Path::of)
+    /** The call of a tool that writes `content` to the file [input] names as `file_path`. */
+    protected fun write(input: JsonObject): ToolCall {
+        val written = decode(WriteInput.serializer(), input)
+        return if (written?.path != null && written.content != null) ToolCall.Write(written.path, written.content) else change(input)
+    }
+
+    /** The call of a tool that replaces `old_string` with `new_string` in the file [input] names as `file_path`. */
+    protected fun edit(input: JsonObject): ToolCall {
+        val edited = decode(EditInput.serializer(), input)
+        val replacement = edited?.replacement()
+        return if (edited?.path != null && replacement != null) ToolCall.Edit(edited.path, listOf(replacement)) else change(input)
+    }
+
+    /** The call of a tool that makes the replacements [input] lists as `edits` in the file it names as `file_path`. */
+    protected fun multiEdit(input: JsonObject): ToolCall {
+        val edited = decode(MultiEditInput.serializer(), input)
+        val replacements = edited?.edits?.map { it.replacement() }
+        return if (edited?.path != null && replacements != null && null !in replacements) {
+            ToolCall.Edit(edited.path, replacements.filterNotNull())
+        } else {
+            change(input)
+        }
+    }
+
+    private fun change(input: JsonObject): ToolCall =
+        path(input)?.let { ToolCall.Change(listOf(it)) } ?: ToolCall.Other
+
+    private fun path(input: JsonObject): String? =
+        decode(FileInput.serializer(), input)?.path
+
+    final override fun event(payload: HookPayload): Event? {
+        val moment = MOMENTS[payload.hookEventName ?: payload.event] ?: return null
+        val tool = payload.toolName
+        val input = payload.toolInput as? JsonObject
+        val call = if (tool != null && input != null) call(tool, input) else ToolCall.Other
+        val cwd = ((call as? ToolCall.Shell)?.directory ?: payload.cwd)?.let(Path::of)
         val resolve = { path: String -> (cwd?.resolve(path) ?: Path.of(path)).toAbsolutePath().normalize() }
         return Event(
             harness = this,
             moment = moment,
-            session = payload.text("session_id") ?: "unknown",
-            agent = payload.text("agent_id"),
+            session = payload.sessionId ?: "unknown",
+            agent = payload.agentId,
             cwd = cwd,
             tool = tool,
-            command = if (tool == shell) input?.text("command") else null,
-            edited = if (tool == null || input == null) emptyList() else written(tool, input).map(resolve),
-            read = if (tool == null || input == null) null else read(tool, input)?.let(resolve),
-            held = payload.flag("stop_hook_active"),
-            running = running(payload),
-            listed = payload.objects("background_tasks").map { "${it.text("type")}:${it.text("status")}:${it.text("id")}" },
-            proposed = { current -> if (tool == null || input == null) null else proposed(tool, input, current) },
+            command = (call as? ToolCall.Shell)?.command,
+            edited = written(call).map(resolve),
+            read = (call as? ToolCall.Read)?.path?.let(resolve),
+            held = payload.stopHookActive,
+            running = payload.backgroundTasks?.filter { it.type == "subagent" && (it.status ?: "running") == "running" }
+                ?.mapNotNullTo(mutableSetOf()) { it.id },
+            listed = payload.backgroundTasks.orEmpty().map { "${it.type}:${it.status}:${it.id}" },
+            proposed = { current -> proposed(call, current) },
         )
     }
 
-    /** The subagents [payload] lists as running in the background, or null when it lists no background tasks. */
-    private fun running(payload: JsonObject): Set<String>? =
-        (payload["background_tasks"] as? JsonArray)?.filterIsInstance<JsonObject>()
-            ?.filter { it.text("type") == "subagent" && (it.text("status") ?: "running") == "running" }
-            ?.mapNotNullTo(mutableSetOf()) { it.text("id") }
+    private fun written(call: ToolCall): List<String> =
+        when (call) {
+            is ToolCall.Write -> listOf(call.path)
+            is ToolCall.Edit -> listOf(call.path)
+            is ToolCall.Change -> call.paths
+            else -> emptyList()
+        }
+
+    private fun proposed(call: ToolCall, current: String?): String? =
+        when (call) {
+            is ToolCall.Write -> call.content
+            is ToolCall.Edit -> call.replacements.fold(current) { text, replacement -> text?.let(replacement::apply) }
+            else -> null
+        }
 
     final override fun reply(event: Event, answer: Answer): String {
         val context = if (holdsWithContext) answer.hold ?: answer.advice else answer.advice
         val output =
             when {
-                answer.hold != null && !holdsWithContext ->
-                    buildJsonObject {
-                        put("decision", "block")
-                        put("reason", answer.hold)
-                    }
-
-                context != null ->
-                    buildJsonObject {
-                        putJsonObject("hookSpecificOutput") {
-                            put("hookEventName", event.moment.label)
-                            put("additionalContext", context)
-                        }
-                    }
-
-                else -> JsonObject(emptyMap())
+                answer.hold != null && !holdsWithContext -> HookReply(decision = "block", reason = answer.hold)
+                context != null -> HookReply(hookSpecificOutput = HookOutput(event.moment.label, context))
+                else -> HookReply()
             }
-        return (if (answer.notice == null) output else JsonObject(output + ("systemMessage" to JsonPrimitive(answer.notice)))).toString()
+        return output.copy(systemMessage = answer.notice).print()
     }
 }
+
+@Serializable
+private class ShellInput(
+    val command: String? = null
+)
+
+@Serializable
+private class FileInput(
+    @SerialName("file_path") val path: String? = null
+)
+
+@Serializable
+private class WriteInput(
+    @SerialName("file_path") val path: String? = null,
+    val content: String? = null
+)
+
+@Serializable
+private class EditInput(
+    @SerialName("file_path") val path: String? = null,
+    @SerialName("old_string") val old: String? = null,
+    @SerialName("new_string") val new: String? = null,
+    @SerialName("replace_all") val all: Boolean = false,
+) {
+    fun replacement(): Replacement? =
+        if (old != null && new != null) Replacement(old, new, all) else null
+}
+
+@Serializable
+private class MultiEditInput(
+    @SerialName("file_path") val path: String? = null,
+    val edits: List<EditInput> = emptyList()
+)
 
 private val MOMENTS = Moment.entries.associateBy { it.label }
