@@ -109,6 +109,19 @@ internal class Wording(
     }
 
     /**
+     * That a build was rewriting the classes [files] compile against while the analyzers ran, told to a session that wants to
+     * finish. A file under [cwd], the directory the session runs in, is named from there.
+     */
+    fun rebuilding(files: List<Path>, cwd: Path?): String {
+        val within = cwd?.let { runCatching { it.toRealPath() }.getOrDefault(it) }
+        val more = files.size - MAX_NAMED
+        val named = files.take(MAX_NAMED).joinToString(" ") { named(it, within) }
+        val them = if (files.size == 1) "$named compiles" else "$named${if (more > 0) " and $more more" else ""} compile"
+        return "entangler: a build was rewriting the classes $them against while the analyzers ran, so what they find is not " +
+            "known yet. Do not run their Gradle tasks for this. Once the build has ended, run $command check $named\n"
+    }
+
+    /**
      * That analyzers could not say what is in [files] of a session that wants to finish, with what the first of them [said] went
      * wrong and the Gradle [tasks] that run those analyzers. A file under [cwd], the directory the session runs in, is named
      * from there.

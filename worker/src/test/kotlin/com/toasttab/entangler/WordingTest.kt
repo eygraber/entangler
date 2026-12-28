@@ -92,6 +92,20 @@ class WordingTest {
     }
 
     @Test
+    fun `files whose classes a build was rewriting under the analyzers are named with the command that checks them again`() {
+        val files = listOf("/work/app/A.kt", "/work/app/B.kt").map(Path::of)
+
+        assertThat(wording.rebuilding(files, Path.of("/work"))).isEqualTo(
+            "entangler: a build was rewriting the classes app/A.kt app/B.kt compile against while the analyzers ran, so what they " +
+                "find is not known yet. Do not run their Gradle tasks for this. Once the build has ended, run " +
+                "'/opt/my tools/bin/entangle' check app/A.kt app/B.kt\n"
+        )
+        assertThat(wording.rebuilding(files.take(1), null)).startsWith(
+            "entangler: a build was rewriting the classes /work/app/A.kt compiles against while the analyzers ran"
+        )
+    }
+
+    @Test
     fun `what is left at a turn's end is one line that names the files from where the session runs, quoted where a shell would split them`() {
         val files = listOf("/work/app/A.kt", "/work/app/Two Words.kt", "/else/B.kt").map(Path::of)
 

@@ -127,6 +127,10 @@ private class Marked(
     @Volatile
     var strict = true
 
+    /** While set, a run finds what it reads changing under it. */
+    @Volatile
+    var rebuilding = false
+
     /** The compiler sessions it was told to close, of which it keeps one, named for itself. */
     val released = CopyOnWriteArrayList<String>()
 
@@ -157,6 +161,9 @@ private class Marked(
                 gate?.let {
                     waiting.release()
                     it.await()
+                }
+                if (rebuilding) {
+                    return@Run Verdict(Outcome.FAILED, emptyList(), "a build was rewriting the classes", unsettled = true)
                 }
                 Verdict(
                     if ("broken" in target.content) Outcome.DEGRADED else Outcome.OK,
@@ -938,6 +945,25 @@ class GuidanceTest {
         assertThat(reason).contains(SOURCE)
         assertThat(parseObject(events.file.readLines().last())!!.int("unanalyzed")).isEqualTo(1)
         assertThat(hook("Stop")).isEqualTo(NOTHING)
+    }
+
+    @Test
+    fun `a turn's end is held for a file whose classes a build was rewriting, and the file is analyzed again once it has ended`() {
+        sync()
+        marked.rebuilding = true
+        synced.main.resolve(SOURCE).writeText(AFTER)
+        hook("PostToolUse", EDIT)
+        settle()
+
+        val during = holding(hook("Stop"))
+        marked.rebuilding = false
+        val after = holding(hook("Stop"))
+
+        assertThat(during).startsWith("entangler: a build was rewriting the classes ")
+        assertThat(during).contains("run ${home.launcher} check ")
+        assertThat(during).contains(SOURCE)
+        assertThat(during).doesNotContain("could not be completed")
+        assertThat(after).isEqualTo(naming(SOURCE))
     }
 
     @Test
