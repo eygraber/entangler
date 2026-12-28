@@ -20,6 +20,7 @@ import com.android.ide.common.resources.ResourceRepository
 import com.android.resources.ResourceType
 import com.android.tools.lint.checks.DesugaredMethodLookup
 import com.android.tools.lint.client.api.LintDriver
+import com.android.tools.lint.client.api.LintDriver.DriverMode
 import com.android.tools.lint.client.api.LintListener
 import com.android.tools.lint.client.api.LintRequest
 import com.android.tools.lint.client.api.ResourceReference
@@ -40,6 +41,7 @@ import com.android.tools.lint.detector.api.UNIT_TEST_FOLDERS
 import com.toasttab.entangler.analyzer.lint.tool.DirectoryReaders
 import com.toasttab.entangler.analyzer.lint.tool.InMemoryClasses
 import com.toasttab.entangler.analyzer.lint.tool.InMemoryResolution
+import com.toasttab.entangler.analyzer.lint.tool.Pass
 import com.toasttab.entangler.analyzer.lint.tool.Seat
 import com.toasttab.entangler.analyzer.lint.tool.Surroundings
 import com.toasttab.entangler.analyzer.lint.tool.Unanswered
@@ -80,6 +82,12 @@ import java.nio.file.Path
  * The run notes whether a check read the merged manifest, and which issues' checks gathered what they found to judge an
  * application by at the end: in this run they gathered from one file.
  *
+ * A build's lint task analyzes test sources and test fixtures on their own, with none of the module's resources, and keeps what
+ * a check could not settle without them. Its report then has each such check settle its findings against the main sources'
+ * resources. A run of [Pass.ANALYSIS] and one of [Pass.REPORT] after it, which lint's command line is told as `--analyze-only`
+ * and `--report-only`, do the same: both are lint's own code, and the second reads what the first left in the directory the
+ * lint project names for partial results.
+ *
  * It lives in lint's package because the client it extends is package-private.
  *
  * @param seat where the environment for this run's classpath is kept; the caller holds it for the whole run
@@ -91,6 +99,7 @@ import java.nio.file.Path
  * @param everyResource whether the project lists every resource file its module's checks across resources read
  * @param mergedManifest whether the manifest the project lists is the one a build would merge for the module
  * @param surroundings what else the build's lint task gives lint for a Kotlin file
+ * @param pass which part of a lint run this is
  */
 class PooledMain(
     private val seat: Seat,
@@ -102,6 +111,7 @@ class PooledMain(
     private val everyResource: Boolean,
     private val mergedManifest: Boolean,
     private val surroundings: Surroundings,
+    private val pass: Pass,
 ) : Main() {
     /** Whether the run used an environment that an earlier run built. */
     var reused = false
@@ -194,7 +204,7 @@ class PooledMain(
                     flags.suppressedIds += DirectoryReaders.among(checked).map { it.id }
                 }
             }
-            if (!file.name.endsWith(KOTLIN)) {
+            if (!file.name.endsWith(KOTLIN) || pass == Pass.REPORT) {
                 served = true
             }
             if (!file.name.endsWith(KOTLIN) && !file.name.endsWith(XML)) {
@@ -203,11 +213,11 @@ class PooledMain(
             }
             val projects = knownProjects.flatMap { listOf(it) + it.allLibraries }.distinct()
             val manual = projects.filterIsInstance<ManualProject>()
-            if (driver?.mode == LintDriver.DriverMode.MERGE || manual.size != projects.size) {
+            val kept = seat.environment
+            if (manual.size != projects.size || (driver?.mode == DriverMode.MERGE && kept == null)) {
                 super.initializeProjects(driver, knownProjects)
                 return
             }
-            val kept = seat.environment
             if (kept != null) {
                 uastEnvironment = kept
                 projects.forEach { it.ideaProject = kept.ideaProject }
@@ -254,18 +264,21 @@ class PooledMain(
 
         /**
          * The module's resources for a Kotlin file, read once and kept until the files they were read from change. Lint's own
-         * client reads a project's resource directories again on every run.
+         * client reads a project's resource directories again on every run. An analysis that a report follows is given none.
          */
         override fun getResources(project: Project, scope: ResourceRepositoryScope): ResourceRepository {
             if (!kotlin || scope == ResourceRepositoryScope.ANDROID) {
                 return super.getResources(project, scope)
+            }
+            if (pass == Pass.ANALYSIS) {
+                return unanswered.noting(LintResourceRepository.Companion.EmptyRepository)
             }
             val kept =
                 seat.resources?.takeIf { it.first == surroundings.resourcesStamp }?.second
                     ?: LintResourceRepository
                         .createFromFolder(this, surroundings.resources.asSequence(), null, null, ResourceNamespace.TODO())
                         .also { seat.resources = surroundings.resourcesStamp to it }
-            return unanswered.noting(kept)
+            return if (pass == Pass.REPORT) kept else unanswered.noting(kept)
         }
 
         /** Leaves out what a check says of code that names a resource it asked the module's resources for and read nothing of. */

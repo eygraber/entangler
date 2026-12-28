@@ -58,6 +58,9 @@ import kotlin.io.path.name
  * checks that say they need more, such as the module's sources beside its resources. Its version, configuration, baseline and custom checks are the ones the module's build names. The module's lint options,
  * classpath and SDK come from the lint model the build wrote.
  *
+ * A Kotlin file of the module's tests or test fixtures is analyzed with none of the module's resources and without the resource
+ * classes the lint task leaves out for it, and then reported on against the resources of the main sources, as that task does.
+ *
  * Lint itself runs in the module's tool half, loaded next to the lint jars, which keeps the compiler environment for a classpath
  * alive between requests.
  */
@@ -343,7 +346,9 @@ internal class LintAnalyzer(
             val report = shadow.root.resolve("lint-report.xml")
             report.deleteIfExists()
             val manifest = inputs.manifest?.let { shadow.write("${classpath.module}/AndroidManifest.xml", it.text) }
-            val descriptor = shadow.write("lint-project.xml", descriptor(shadow, inputs, manifest, beside))
+            val deferred = inputs.kind == Kind.KOTLIN && classpath.facts.kind != SourceKind.MAIN
+            val partial = shadow.root.resolve(PARTIAL_RESULTS).takeIf { deferred }
+            val descriptor = shadow.write("lint-project.xml", descriptor(shadow, inputs, manifest, beside, partial))
             val args = mutableListOf("--project", descriptor.toString(), "--xml", report.toString())
             args += listOf("--quiet", "--offline", "--nolines", "--exitcode", "--fullpath", "--cache-dir", lintCache.toString())
             if (config != null) {
@@ -379,6 +384,7 @@ internal class LintAnalyzer(
                     sourceSet = if (inputs.kind == Kind.KOTLIN) classpath.facts.kind.name else "",
                     resources = if (inputs.kind == Kind.KOTLIN) classpath.facts.resources.map { it.toString() } else emptyList(),
                     resourcesStamp = inputs.resources,
+                    partial = partial?.toString(),
                     backported = classpath.facts.backported.map { it.toString() },
                     folders = lintFolders(inputs.folders, root, shadow.root, shadow.file),
                 )
@@ -394,7 +400,7 @@ internal class LintAnalyzer(
             tools.ask(id, inputs.toolStamp, inputs.toolClasspath) { it.analyze(request) } to "${shadow.root}/"
         }
 
-    private fun descriptor(shadow: KeptTree, inputs: Inputs, manifest: Path?, beside: List<Path>): String =
+    private fun descriptor(shadow: KeptTree, inputs: Inputs, manifest: Path?, beside: List<Path>, partial: Path?): String =
         buildString {
             val classpath = inputs.classpath
             val compiled = inputs.kind == Kind.KOTLIN
@@ -417,6 +423,7 @@ internal class LintAnalyzer(
                 append(" compile-sdk-version=\"${escape(classpath.compileTarget)}\"")
             }
             classpath.facts.desugaring?.let { append(" desugar=\"${escape(it)}\"") }
+            partial?.let { append(" partial-results-dir=\"${escape(it.toString())}\"") }
             if (inputs.kind == Kind.RESOURCE) {
                 (listOf(shadow.file) + beside).forEach { append(">\n<resource file=\"${escape(it.toString())}\"/") }
                 append(">\n")
@@ -432,7 +439,8 @@ internal class LintAnalyzer(
                 append("<merged-manifest file=\"${escape(manifest.toString())}\"/>\n")
             }
             if (resolved) {
-                classpath.entries.forEach { append("<classpath jar=\"${escape(it.toString())}\"/>\n") }
+                val given = classpath.entries.filter { it !in classpath.facts.withheld }
+                given.forEach { append("<classpath jar=\"${escape(it.toString())}\"/>\n") }
             }
             if (compiled) {
                 classpath.facts.annotations.forEach { append("<annotations file=\"${escape(it.toString())}\"/>\n") }
@@ -527,6 +535,7 @@ internal const val LINT = "lint"
 /** Lint is the costliest analyzer to run. */
 private const val COST = 50
 private const val TOOL_HALF = "analyzer-lint-tool.jar"
+private const val PARTIAL_RESULTS = "lint-partial"
 
 /** The Gradle scripts in a project's directory that are the project's own, which lint reads when the project runs it. */
 internal val PROJECT_SCRIPTS = listOf("build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts")

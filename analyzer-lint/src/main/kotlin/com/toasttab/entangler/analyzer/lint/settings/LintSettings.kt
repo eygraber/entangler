@@ -29,6 +29,9 @@ package com.toasttab.entangler.analyzer.lint.settings
  * @property sourceSet what kind of sources lint takes a Kotlin file for, by the name lint has for the kind
  * @property resources the directories lint looks the module's resources up in for a Kotlin file
  * @property resourcesStamp names what [resources] hold
+ * @property partial the directory the lint project names for partial results, when lint analyzes the file with none of
+ * [resources] and reports against them afterwards, as a build's lint task does for test sources and test fixtures, or null
+ * when one run of lint does both
  * @property backported the files that list what the build desugars, when it desugars the core library
  * @property folders the test and test-fixture source directories lint's project answers with for a Kotlin file
  */
@@ -43,6 +46,7 @@ class LintSettings(
     val sourceSet: String,
     val resources: List<String>,
     val resourcesStamp: String,
+    val partial: String?,
     val backported: List<String>,
     val folders: LintFolders,
 )

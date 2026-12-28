@@ -60,11 +60,15 @@ enum class SourceKind {
  * What the Gradle lint task gives lint for a source set besides its classpath, as the lint model names it.
  *
  * @property kind what kind of sources lint takes them for
- * @property resources the module's resource directories, which lint looks resources up in for main sources and no others
+ * @property resources the resource directories of the module's main sources, which lint looks resources up in
  * @property annotations the annotation archives of the Android libraries on the classpath
  * @property desugaring what the build desugars, in the words of a lint project, or null for lint's default
  * @property backported the files that list what the build desugars, when it desugars the core library
  * @property tests the module's test and test-fixture source directories
+ * @property withheld the classpath entries the lint task leaves out for the source set: the module's resource classes, and
+ * what its build makes of its main classes for the modules that depend on it when the classes themselves are there. None
+ * when the lint model gives the source set those resource classes, among its own class outputs or in the library it names
+ * for the module itself
  */
 class SourceFacts(
     val kind: SourceKind,
@@ -73,6 +77,7 @@ class SourceFacts(
     val desugaring: String?,
     val backported: List<Path>,
     val tests: TestFolders,
+    val withheld: List<Path>,
 )
 
 /**

@@ -216,6 +216,28 @@ internal object Scratch {
             "    /** A row of the platform's for [context]. */\n" +
             "    fun row(context: Context): View = LayoutInflater.from(context).inflate(android.R.layout.simple_list_item_1, null)\n}\n"
     val GIVEN_RULES = listOf("StringFormatMatches", "WrongConstant")
+    const val LATE_NAME = NAME + "LateTest"
+    const val LATE_RELATIVE = "app/src/test/kotlin/com/example/todo/$LATE_NAME.kt"
+
+    /**
+     * An activity among the app's tests that passes one number to an app string that takes two, looks in [LAYOUT_RELATIVE] for
+     * a view it does not have, and looks for the same view in a row inflated from that layout. A build's lint analyzes tests
+     * with none of the module's resources, so it says nothing of the first, and settles the second against the main sources'
+     * resources when it reports. It gives tests none of the module's resource classes either, so the inflation does not
+     * resolve and it says nothing of the third.
+     */
+    const val LATE =
+        "package $PACKAGE\n\nimport android.app.Activity\nimport android.view.LayoutInflater\nimport android.view.View\n" +
+            "import android.view.ViewGroup\n\n/** Uses the module's resources from a test. */\nclass $LATE_NAME : Activity() {\n" +
+            "    /** How many tasks are left. */\n    fun left(): String = getString(R.string.tasks_left, 1)\n\n" +
+            "    /** A view the content does not have. */\n    fun absent(): View {\n" +
+            "        setContentView(R.layout.entangler_regression)\n" +
+            "        return findViewById(R.id.entangler_regression_absent)\n    }\n\n" +
+            "    /** A view the row [inflater] makes for [parent] does not have. */\n" +
+            "    fun row(inflater: LayoutInflater, parent: ViewGroup): View {\n" +
+            "        val row = inflater.inflate(R.layout.entangler_regression, parent, false)\n" +
+            "        return row.findViewById(R.id.entangler_regression_absent)\n    }\n}\n"
+    const val LATE_RULE = "MissingInflatedId"
     const val FIXTURE_NAME = NAME + "Fixture"
     const val FIXTURE_RELATIVE = "app/src/testFixtures/kotlin/com/example/todo/$FIXTURE_NAME.kt"
 

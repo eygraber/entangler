@@ -16,6 +16,7 @@
 package com.toasttab.entangler.analyzer.lint.tool
 
 import com.android.ide.common.resources.ResourceRepository
+import com.android.tools.lint.LintCliFlags
 import com.android.tools.lint.PooledMain
 import com.android.tools.lint.UastEnvironment
 import com.android.tools.lint.checks.DesugaredMethodLookup
@@ -68,57 +69,68 @@ class LintTool :
 
     /**
      * Every issue of lint's report as a finding. One whose check gathered what it found across files is placed at no line, as
-     * lint places what it tells of a project and not of a file. A run that left no report is one that could not work.
+     * lint places what it tells of a project and not of a file. A run that left no report is one that could not work. A file
+     * whose lint project names a directory for partial results is analyzed and then reported on, in two runs of lint.
      */
     override fun analyze(request: ToolRequest<LintSettings>): ToolReply {
         val settings = request.settings
         val seat = seats.enter(request.environment) { Seat(request.environment) }
         try {
             return seat.turn.withLock {
-                val beside = settings.beside.associate { Path.of(it.path) to it.content }
-                val main =
-                    PooledMain(
-                        seat,
-                        File(settings.empty),
-                        File(request.path),
-                        request.content,
-                        beside,
-                        settings.checkTestSources,
-                        settings.everyResource,
-                        settings.manifestUnsure == null,
-                        Surroundings(
-                            settings.sourceSet,
-                            settings.resources.map(::File),
-                            settings.resourcesStamp,
-                            settings.backported.map(::File),
-                            settings.folders.unitTests.map(::File),
-                            settings.folders.instrumentedTests.map(::File),
-                            settings.folders.testFixtures.map(::File),
-                        ),
-                    )
-                val exit = main.run(settings.args.toTypedArray())
-                check(main.served) { "lint did not analyze the in-memory content" }
                 val report = File(settings.report)
+                val partial = settings.partial?.let(::File)
+                partial?.deleteRecursively()
+                partial?.mkdirs()
+                val runs = mutableListOf<PooledMain>()
+                var exit = 0
+                for (pass in if (partial == null) listOf(Pass.WHOLE) else listOf(Pass.ANALYSIS, Pass.REPORT)) {
+                    val main = main(seat, request, pass)
+                    runs += main
+                    exit = main.run((settings.args + pass.arguments).toTypedArray())
+                    check(main.served) { "lint did not analyze the in-memory content" }
+                    if (pass == Pass.ANALYSIS && exit != LintCliFlags.ERRNO_SUCCESS && exit != LintCliFlags.ERRNO_ERRORS) {
+                        break
+                    }
+                }
+                val reused = runs.first().reused
                 if (!report.exists()) {
-                    return@withLock ToolReply(
-                        ToolOutcome.UNABLE,
-                        "lint exit $exit without a report",
-                        emptyList(),
-                        emptyList(),
-                        null,
-                        main.reused
-                    )
+                    return@withLock ToolReply(ToolOutcome.UNABLE, "lint exit $exit without a report", emptyList(), emptyList(), null, reused)
                 }
-                val findings = issues(report).map { if (it.rule in main.gathered) it.copy(line = 0, column = 0) else it }
-                if (main.readManifest && settings.manifestUnsure != null) {
+                val gathered = runs.flatMap { it.gathered }
+                val findings = issues(report).map { if (it.rule in gathered) it.copy(line = 0, column = 0) else it }
+                if (runs.any { it.readManifest } && settings.manifestUnsure != null) {
                     val note = "a check reads the merged manifest, and ${settings.manifestUnsure}"
-                    return@withLock ToolReply(ToolOutcome.UNSURE, note, findings, emptyList(), null, main.reused)
+                    return@withLock ToolReply(ToolOutcome.UNSURE, note, findings, emptyList(), null, reused)
                 }
-                ToolReply(ToolOutcome.TOLD, null, findings, emptyList(), null, main.reused)
+                ToolReply(ToolOutcome.TOLD, null, findings, emptyList(), null, reused)
             }
         } finally {
             seats.leave(seat, request.limit)
         }
+    }
+
+    private fun main(seat: Seat, request: ToolRequest<LintSettings>, pass: Pass): PooledMain {
+        val settings = request.settings
+        return PooledMain(
+            seat,
+            File(settings.empty),
+            File(request.path),
+            request.content,
+            settings.beside.associate { Path.of(it.path) to it.content },
+            settings.checkTestSources,
+            settings.everyResource,
+            settings.manifestUnsure == null,
+            Surroundings(
+                settings.sourceSet,
+                settings.resources.map(::File),
+                settings.resourcesStamp,
+                settings.backported.map(::File),
+                settings.folders.unitTests.map(::File),
+                settings.folders.instrumentedTests.map(::File),
+                settings.folders.testFixtures.map(::File),
+            ),
+            pass,
+        )
     }
 
     /** The issues of the lint report at [report], each at its first location. The JDK's own parser reads it, and refuses a document type. */
@@ -138,6 +150,24 @@ class LintTool :
             )
         }
     }
+}
+
+/**
+ * Which part of a lint run one run of lint's entry point is.
+ *
+ * @property arguments what tells lint's command line to do that part
+ */
+enum class Pass(
+    val arguments: List<String>
+) {
+    /** Analysis and report at once, with the module's resources at hand throughout. */
+    WHOLE(emptyList()),
+
+    /** Analysis alone, which keeps what a check could not settle. */
+    ANALYSIS(listOf("--analyze-only")),
+
+    /** The report on what an analysis kept. */
+    REPORT(listOf("--report-only")),
 }
 
 /** The place of one compiler environment, held by one run at a time. */

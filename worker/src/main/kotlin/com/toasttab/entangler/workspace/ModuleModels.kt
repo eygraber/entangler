@@ -42,6 +42,7 @@ import java.util.concurrent.Executor
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.name
 
 /**
  * Finds the lint model that covers a source set, in the session worktree or a donor, and turns it into a classpath.
@@ -136,8 +137,8 @@ internal class ModuleModels(
      * @property test every directory of test sources
      * @property unit those of [test] the model marks as unit tests
      * @property instrumented those of [test] the model marks as instrumented tests
-     * @property resources the resource directories of the main sources
-     * @property generated the directories the build generates resources into
+     * @property resources the resource directories of the main sources, in a model that covers them
+     * @property generated the directories the build generates resources into, in a model that covers main sources
      */
     private class Coverage(
         val stamp: Long,
@@ -515,7 +516,8 @@ internal class ModuleModels(
                 .flatMap { fixtureOutputs(declaredOutputs(worktree, worktree.root, it)) }
         val newer = added.flatMap { offer(worktree, worktree.root, it).entries } + lent + jars.map(Path::of).filter { it.exists() }
         val borrowed = lent.maxOfOrNull { it.toFile().lastModified() } ?: 0
-        val main = mainCoverage(place.root, project)?.main
+        val modeled = mainCoverage(place.root, project)
+        val main = modeled?.main
         val shared = if (place.test && beyond == null) fixtureModels(worktree, module).flatMap { it.fixtures } else emptyList()
         val tests = if (place.test) place.coverage.test + place.coverage.fixtures + shared else emptyList()
         val visible = (main.orEmpty() + place.coverage.main + tests + listOfNotNull(beyond?.directory)).distinct()
@@ -530,13 +532,10 @@ internal class ModuleModels(
         val stale = stood.values.flatMap { it.stale }.distinct()
         val standing = stood.values.map { listOf(it.entries, it.written) } + stale.map { it to it.toFile().lastModified() } + unbuilt
         val stamp = "${place.stamp}|$written|$borrowed|${newer.hashCode()}|${beyond?.directory}|${checks.hashCode()}|${standing.hashCode()}"
+        val held = place.coverage.takeIf { it.main.isNotEmpty() } ?: modeled
         val resources =
-            if (kind == SourceKind.MAIN) {
-                place.coverage.resources.map(worktree.root.resolve(module)::resolve) +
-                    place.coverage.generated.map(ownRoot.resolve(module)::resolve)
-            } else {
-                emptyList()
-            }
+            held?.resources.orEmpty().map(worktree.root.resolve(module)::resolve) +
+                held?.generated.orEmpty().map(ownRoot.resolve(module)::resolve)
         if (last?.stamp == stamp) {
             return last
         }
@@ -552,6 +551,16 @@ internal class ModuleModels(
             entries += (library as? Jars)?.let { it.paths + stood[it]?.entries.orEmpty() } ?: offer!!.entries
         }
         entries += own
+        val listed = if (place.coverage.main.isEmpty()) outputs else emptyList()
+        val named = model.libraries.filterIsInstance<Jars>().filter { directory(it.key) == module }.flatMap { it.paths }
+        val itself =
+            model.libraries
+                .zip(offered)
+                .filter { (library, _) -> (library as? Dependency)?.module == module && mainClasses.any { it.name != RESOURCE_CLASSES } }
+                .flatMap { (_, offer) -> offer!!.entries }
+        val unseen = { entry: Path -> if (entry in own) entry.name == RESOURCE_CLASSES && entry !in listed else entry in itself }
+        val given = kind == SourceKind.MAIN || (listed + named).any { it.name == RESOURCE_CLASSES }
+        val withheld = if (given) emptyList() else entries.filter(unseen)
         return ModuleClasspath(
             module,
             place.test || beyond != null,
@@ -571,7 +580,7 @@ internal class ModuleModels(
             checks,
             place.coverage.variant,
             model.library,
-            SourceFacts(kind, resources, model.annotations, model.desugaring, model.backported, folders),
+            SourceFacts(kind, resources, model.annotations, model.desugaring, model.backported, folders, withheld),
             unbuilt,
             stale,
         )
@@ -850,6 +859,7 @@ private const val JVM_FIXTURES = "testFixtures"
 private const val LIBRARY = "library:"
 private const val DESUGARS_LIBRARY = "full"
 private const val LINT_CHECKS = "lint:"
+private const val RESOURCE_CLASSES = "R.jar"
 
 /** How a lint model names a library that is a project of the build: this, the project's path, and after two colons the variant. */
 private const val LOCAL = ":@@"

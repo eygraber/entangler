@@ -25,48 +25,11 @@ import com.toasttab.entangler.analyzer.lint.settings.LintSettings
 import com.toasttab.entangler.analyzer.lint.tool.planted.FolderChecks
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
-import java.io.File
-import java.net.URLClassLoader
-import java.nio.file.Files
 import java.nio.file.Path
-import java.util.ServiceLoader
-import java.util.jar.Attributes
-import java.util.jar.JarEntry
-import java.util.jar.JarOutputStream
-import java.util.jar.Manifest
 import kotlin.io.path.createDirectories
-import kotlin.io.path.name
-import kotlin.io.path.outputStream
-import kotlin.io.path.readBytes
 import kotlin.io.path.writeText
 
 private const val SOURCE = "class Probe\n"
-private val SHARED = listOf(ToolHalf::class.java.packageName, LintSettings::class.java.packageName)
-
-/** The parent the worker gives a tool half's class loader: the JDK and the packages both halves share. */
-private class SharedParent : ClassLoader(getPlatformClassLoader()) {
-    private val worker = SharedParent::class.java.classLoader
-
-    override fun loadClass(name: String, resolve: Boolean): Class<*> =
-        if (name.substringBeforeLast('.') in SHARED) worker.loadClass(name) else super.loadClass(name, resolve)
-}
-
-/** A jar at [jar] of the planted checks, which names their registry to lint. */
-private fun checksJar(jar: Path): Path {
-    val manifest = Manifest()
-    manifest.mainAttributes[Attributes.Name.MANIFEST_VERSION] = "1.0"
-    manifest.mainAttributes.putValue("Lint-Registry-v2", FolderChecks::class.java.name)
-    val directory = FolderChecks::class.java.packageName.replace('.', '/')
-    val classes = Path.of(FolderChecks::class.java.protectionDomain.codeSource.location.toURI()).resolve(directory)
-    JarOutputStream(jar.outputStream(), manifest).use { out ->
-        Files.list(classes).use { files -> files.sorted().toList() }.forEach {
-            out.putNextEntry(JarEntry("$directory/${it.name}"))
-            out.write(it.readBytes())
-            out.closeEntry()
-        }
-    }
-    return jar
-}
 
 /** What lint, in a class loader of its own as the worker loads it, makes of [SOURCE] at [file] in a project that is told [unitTests]. */
 private fun ToolHalf<LintSettings>.lint(root: Path, checks: Path, file: Path, sourceSet: String, unitTests: List<Path>): ToolReply {
@@ -98,6 +61,7 @@ private fun ToolHalf<LintSettings>.lint(root: Path, checks: Path, file: Path, so
             sourceSet = sourceSet,
             resources = emptyList(),
             resourcesStamp = "",
+            partial = null,
             backported = emptyList(),
             folders = LintFolders(unitTests.map { it.toString() }, emptyList(), emptyList()),
         )
@@ -111,28 +75,18 @@ class AnsweredFoldersTest {
     @Test
     fun `a check is told the unit-test folders of a unit-test file's project and none of a main file's`() {
         val root = temporary.toRealPath()
-        val checks = checksJar(root.resolve("checks.jar"))
+        val checks = checksJar(root.resolve("checks.jar"), FolderChecks::class.java)
         val tests = root.resolve("app/src/test/kotlin")
-        val classpath = System.getProperty("java.class.path").split(File.pathSeparator).map { File(it).toURI().toURL() }
-        val thread = Thread.currentThread()
-        val previous = thread.contextClassLoader
-        URLClassLoader(classpath.toTypedArray(), SharedParent()).use { loader ->
-            thread.contextClassLoader = loader
-            try {
-                @Suppress("UNCHECKED_CAST")
-                val half = ServiceLoader.load(ToolHalf::class.java, loader).first() as ToolHalf<LintSettings>
 
+        val (test, main) =
+            withLint { half ->
                 val test = half.lint(root, checks, tests.resolve("Probe.kt"), "UNIT_TESTS", listOf(tests))
-                val main = half.lint(root, checks, root.resolve("app/src/main/kotlin/Probe.kt"), "MAIN", emptyList())
-                (half as AutoCloseable).close()
-
-                assertThat(test.findings.map { "${it.rule} ${it.file} ${it.line}" }).containsExactly("InUnitTestFolder $tests/Probe.kt 1")
-                assertThat(main.findings).isEmpty()
-                assertThat(main.reused).isTrue()
-            } finally {
-                thread.contextClassLoader = previous
+                test to half.lint(root, checks, root.resolve("app/src/main/kotlin/Probe.kt"), "MAIN", emptyList())
             }
-        }
+
+        assertThat(test.findings.map { "${it.rule} ${it.file} ${it.line}" }).containsExactly("InUnitTestFolder $tests/Probe.kt 1")
+        assertThat(main.findings).isEmpty()
+        assertThat(main.reused).isTrue()
     }
 
     @Test
