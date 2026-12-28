@@ -95,7 +95,9 @@ private class Stand(
 
     override fun event(payload: JsonObject): Event? =
         payload.str("session_id")?.let {
-            Event(this, Moment.STOP, it, null, null, null, null, emptyList(), null, false, null, emptyList()) { null }
+            Event(this, Moment.STOP, it, null, payload.str("cwd")?.let(Path::of), null, null, emptyList(), null, false, null, emptyList()) {
+                null
+            }
         }
 
     override fun reply(event: Event, answer: Answer): String =
@@ -207,6 +209,14 @@ class FrontsTest {
     fun `an event sent on the socket is handled for the harness its line names`() {
         assertThat(ask(socket, "HOOK caller\n$EVENT")).isEqualTo(ANSWER)
         assertThat(handled()).containsExactly("caller s")
+    }
+
+    @Test
+    fun `a socket hook's fallback directory is used when the payload omits cwd, and ignored when it names one`() {
+        assertThat(ask(socket, "HOOK caller\t/a b/repo\n$EVENT")).isEqualTo(ANSWER)
+        assertThat(ask(socket, "HOOK caller\t/ignored\n" + """{"hook_event_name":"Stop","session_id":"s","cwd":"/from/payload"}"""))
+            .isEqualTo(ANSWER)
+        assertThat(events.map { it.cwd }).containsExactly(Path.of("/a b/repo"), Path.of("/from/payload")).inOrder()
     }
 
     @Test

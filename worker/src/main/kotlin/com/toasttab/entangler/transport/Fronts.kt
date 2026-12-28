@@ -28,6 +28,7 @@ import com.toasttab.entangler.parseObject
 import com.toasttab.entangler.readJsonObject
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -184,7 +185,7 @@ internal class Fronts(
         val words = line.split(' ').filter { it.isNotEmpty() }
         val reply =
             when (words.firstOrNull()) {
-                "HOOK" -> readJsonObject(input)?.let(::parseObject)?.let { answer(byName[words.getOrNull(1)], it) } ?: NOTHING
+                "HOOK" -> hookLine(line, input)
                 "CMD" -> admin(arguments(line))
                 "CHECK" -> checkContent(line, input)
                 else -> ""
@@ -276,6 +277,15 @@ internal class Fronts(
         val header = line.removePrefix("CHECK").trim()
         val length = header.substringBefore(' ').toIntOrNull() ?: return ""
         return check(header.substringAfter(' '), input.readNBytes(length).toString(Charsets.UTF_8))
+    }
+
+    private fun hookLine(line: String, input: InputStream): String {
+        val parts = line.removePrefix("HOOK").trimStart().split('\t', limit = 2)
+        val harness = byName[parts.firstOrNull()]
+        val cwd = parts.getOrNull(1)?.takeIf { it.isNotEmpty() }
+        val payload = readJsonObject(input)?.let(::parseObject) ?: return NOTHING
+        val withCwd = if (cwd != null && "cwd" !in payload) JsonObject(payload + ("cwd" to JsonPrimitive(cwd))) else payload
+        return answer(harness, withCwd)
     }
 
     /** A hook must never fail the harness, so any error becomes an empty reply, as does an event the harness makes nothing of. */

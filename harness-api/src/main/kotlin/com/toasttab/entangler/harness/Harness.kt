@@ -129,9 +129,15 @@ sealed interface Handler {
     val timeout: Int
 }
 
-/** Runs the launcher, which starts a worker that is not running. */
+/**
+ * Runs the launcher, which starts a worker that is not running.
+ *
+ * @property directory the environment variable the harness gives the session's directory in, for a harness whose events may
+ * not name it, or null to take the directory the hook runs in
+ */
 class Command(
-    override val timeout: Int
+    override val timeout: Int,
+    val directory: String? = null
 ) : Handler
 
 /** Posts the event to the worker over loopback HTTP. */

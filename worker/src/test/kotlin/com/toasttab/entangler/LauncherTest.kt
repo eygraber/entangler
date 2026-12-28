@@ -203,6 +203,17 @@ class LauncherTest {
     }
 
     @Test
+    fun `a hook is given the directory in the variable its command names, else the one it runs in`() {
+        listen()
+
+        run(STOP, "hook", "codex", "PROJECT", environment = mapOf("PROJECT" to "/a b/repo"))
+        run(STOP, "hook", "codex", "PROJECT")
+        run(STOP, "hook", "codex", "PROJECT;echo", environment = mapOf("PROJECT" to "/a b/repo"))
+
+        assertThat(events.map { it.cwd }).containsExactly(Path.of("/a b/repo"), elsewhere, elsewhere).inOrder()
+    }
+
+    @Test
     fun `a hook that names no harness reaches none`() {
         listen()
 
