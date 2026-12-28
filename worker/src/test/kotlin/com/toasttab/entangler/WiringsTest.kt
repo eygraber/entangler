@@ -98,6 +98,22 @@ class WiringsTest {
     }
 
     @Test
+    fun `a changed file of the build logic is seen at once by the worker that had looked at the worktree, and starts a sync`() {
+        val synced = SyncedRepository()
+        val wirings = synced.wirings()
+        wirings.sync(synced.worktree)
+        assertThat(wirings.of(synced.worktree).unsynced).isEmpty()
+        synced.main.resolve("gradle.properties").writeText("changed=true\n")
+        synced.report(synced.main, "9.6.0")
+
+        wirings.need(synced.worktree, "gradle.properties")
+        wirings.settle(synced.worktree, "gradle.properties", SYNC_LIMIT)
+
+        assertThat(synced.agp(wirings)).isEqualTo("9.6.0")
+        assertThat(synced.runs(synced.main)).isEqualTo(2)
+    }
+
+    @Test
     fun `a model an earlier worker stored in another layout is not read`() {
         val synced = SyncedRepository()
         synced.wirings().sync(synced.worktree)

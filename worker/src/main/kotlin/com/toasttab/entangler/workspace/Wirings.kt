@@ -193,9 +193,24 @@ internal class Wirings(
      * Asks for a sync of each build that was not synced as the worktree is now, as far as analyzing [relPath] depends on it. For
      * a file a session changed or someone asked to have checked: reading a file or naming a checkout is no reason to run Gradle
      * in it.
+     * A file of a build's logic is a reason to look at the worktree again first, without waiting for the last look to grow old.
      */
     fun need(worktree: Worktree, relPath: String) {
+        if (inLogic(worktree, relPath)) {
+            views.clear()
+        }
         outdated(worktree, relPath).forEach { (build, reason) -> request(worktree, build, relPath, reason) }
+    }
+
+    /** Whether the file at [relPath] may be part of the logic of one of the worktree's builds, which a changed one is looked at again for. */
+    private fun inLogic(worktree: Worktree, relPath: String): Boolean {
+        val builds = builds(worktree.root)
+        val nested = builds.filter { it.isNotEmpty() }
+        val name = relPath.substringAfterLast('/')
+        val directory = relPath.substringBeforeLast('/', "")
+        return nested.any { relPath.startsWith("$it/") } ||
+            (directory in builds && name in LOGIC_NAMES) ||
+            builds.any { directory == inBuild(it, "gradle") && (name.endsWith(".gradle") || name.endsWith(".gradle.kts")) }
     }
 
     /** The builds that were not synced as the worktree is now, as far as analyzing [relPath] depends on them, each with the reason. */
@@ -787,6 +802,7 @@ private const val REPO_HASH_LENGTH = 8
 private const val MODEL_CHARACTERS_KEPT = 64L * 1024 * 1024
 private const val VARIANTS_KEPT = 3
 private val VIEW = Duration.ofMinutes(1)
+private val LOGIC_NAMES = BUILD_SCRIPTS + SETTINGS + "gradle.properties"
 private val REST = Duration.ofMinutes(30)
 private val FAILED_REST = Duration.ofHours(1)
 private val KEPT = Duration.ofDays(14)
