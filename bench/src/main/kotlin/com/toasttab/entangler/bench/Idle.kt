@@ -121,7 +121,7 @@ internal fun compiledMegabytes(printed: String): Int =
 /** The row of a [gap] of so many seconds: the wall times of its checks, each analyzer's times [inside] it, and the compiled [code] in MB. */
 internal fun idleRow(gap: Double, walls: List<Double>, inside: Map<String, List<Double>>, analyzers: List<String>, code: Int): String {
     val idle = if (gap == gap.toLong().toDouble()) gap.toLong().toString() else gap.toString()
-    val cells = listOf("$idle s", spread(walls)) + analyzers.map { spread(inside[it] ?: listOf(0.0)) } + "$code MB"
+    val cells = listOf("$idle s", spread(walls)) + analyzers.map { spread(inside[it].orEmpty()) } + "$code MB"
     return tableRow(cells)
 }
 

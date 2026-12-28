@@ -153,8 +153,8 @@ internal fun refuseSpent(results: Path, cap: Double) {
 
 /**
  * Runs the session of [harness] on [model] that [words] start in [repo] with [environment], for at most [limit], and saves its
- * transcript in [directory], which holds the home the harness was given. Prices it by the [rates] file. Ends the program with
- * [advice] when the harness left that home untouched.
+ * transcript in [directory], which holds the home the harness was given. Prices it by the [rates] file. Ends the program when
+ * the harness left that home untouched.
  */
 internal fun attend(
     machine: Machine,
@@ -166,13 +166,12 @@ internal fun attend(
     repo: Path,
     environment: Map<String, String>,
     limit: Duration,
-    advice: String,
 ): Finished {
     val home = directory.resolve("home")
     val given = home.listDirectoryEntries().map { it.name }.toSet()
     val ended = machine.session(words, repo, environment, limit)
     if (home.listDirectoryEntries().map { it.name }.toSet() == given) {
-        throw refusal(UNTOUCHED + advice)
+        throw refusal(UNTOUCHED)
     }
     writeTranscript(directory.resolve("transcript.jsonl"), ended.events)
     val usage = usage(harness, ended.events)
@@ -242,8 +241,8 @@ internal const val TOOLS = "Bash,Read,Edit,Write,MultiEdit,Glob,Grep"
 /** The Codex sandbox that may write only its workspace. */
 internal const val WORKSPACE = "workspace-write"
 
-/** What every refusal to go on after a harness ran in another home begins with. */
-internal const val UNTOUCHED = "the harness left the home it was given untouched, so it ran in another: "
+private const val UNTOUCHED =
+    "the harness left the home it was given untouched, so it ran in another: name its own executable as the stream's command"
 
 /** The dollars recorded in a results file after which no session starts, unless another cap is given. */
 internal const val DEFAULT_CAP = 1000.0

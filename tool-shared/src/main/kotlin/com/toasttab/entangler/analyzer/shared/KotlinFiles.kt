@@ -24,7 +24,7 @@ import java.nio.file.Path
  * same name in [module] or on its classpath.
  */
 @OptIn(KaExperimentalApi::class, KaPlatformInterface::class)
-internal fun kotlinFile(module: KaSourceModule, path: Path, content: String, beside: Map<Path, String> = emptyMap()): KtFile {
+internal fun kotlinFile(module: KaSourceModule, path: Path, content: String, beside: Map<Path, String>): KtFile {
     val factory = PsiFileFactory.getInstance(module.project) as PsiFileFactoryImpl
     val sources =
         (listOf(path to content) + beside.toList()).map { (where, text) ->
