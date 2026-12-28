@@ -16,11 +16,14 @@
 package com.toasttab.entangler.workspace
 
 import com.github.benmanes.caffeine.cache.Caffeine
+import com.github.benmanes.caffeine.cache.Scheduler
 import com.toasttab.entangler.Disk
 import com.toasttab.entangler.Home
-import com.toasttab.entangler.Refreshed
+import com.toasttab.entangler.Kept
 import com.toasttab.entangler.Roster
 import com.toasttab.entangler.UNUSED
+import com.toasttab.entangler.Watch
+import com.toasttab.entangler.Watching
 import com.toasttab.entangler.analyzer.api.Reported
 import com.toasttab.entangler.analyzer.api.SectionParser
 import com.toasttab.entangler.analyzer.api.TIMED_OUT
@@ -46,6 +49,7 @@ import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteIfExists
@@ -71,7 +75,13 @@ import kotlin.io.path.writeText
  * one ends. A sync that runs is stopped, with nothing stored, as soon as someone asks for one of files that are no longer what
  * it began with.
  *
- * @param refresher runs the look at a worktree that an answer older than a minute sets off
+ * A worktree's wiring is looked at again when the directories its build logic and its stored models are in say something
+ * changed, not after a time. A change that reaches no session, such as a branch switched in a terminal, is then followed by
+ * a sync for the files that mattered to someone before it.
+ *
+ * @param refresher runs the look at a worktree that a change to its build logic sets off
+ * @param watching tells of changes to the directories a worktree's build logic and stored models are in
+ * @param expiry drops what is kept for a worktree nothing has asked about for half an hour, when that time comes
  * @param runner runs Gradle for a sync
  * @param clock tells the time of day
  */
@@ -79,7 +89,9 @@ internal class Wirings(
     private val home: Home,
     private val disk: Disk,
     private val toolchain: Toolchain,
-    refresher: Executor,
+    private val refresher: Executor,
+    private val watching: Watching,
+    expiry: Scheduler,
     private val runner: SyncRunner,
     private val clock: () -> Instant,
     private val roster: Roster,
@@ -170,7 +182,56 @@ internal class Wirings(
         val model: BuildModel?
     )
 
-    private val views = Refreshed<Worktree, Wiring>(VIEW, UNUSED, refresher, ::monotonic, ::look)
+    /**
+     * What is watched for a worktree, and what a change there is to bring about.
+     *
+     * @property whole whether everything the worktree's build logic is in is watched. When it is not, [need] looks again
+     * every time.
+     * @property logic where the worktree's build logic is, as the last look found it
+     * @property needed a file someone needed of each module, by the module, for asking again after a change no session made
+     * @property looking 0 when no look is set off, 1 while one runs, and more when a change came while it ran
+     */
+    private class Watched(
+        val watch: Watch
+    ) {
+        @Volatile
+        var whole = false
+
+        @Volatile
+        var logic = Logic(emptySet(), emptySet(), emptySet(), emptySet())
+        val needed = ConcurrentHashMap<String, String>()
+        val looking = AtomicInteger()
+    }
+
+    /**
+     * Where a worktree's build logic is.
+     *
+     * @property builds the directories of its builds, whose own scripts and properties count
+     * @property plugins the directories its script plugins and version catalogs are in
+     * @property trees the directories all of whose files count: `buildSrc` and the builds it includes
+     * @property stores where the models of its builds are stored
+     */
+    private class Logic(
+        val builds: Set<Path>,
+        val plugins: Set<Path>,
+        val trees: Set<Path>,
+        val stores: Set<Path>
+    ) {
+        /** Whether a change to [entry] may change the build logic or the models that answer for it. */
+        fun holds(entry: Path): Boolean {
+            val name = entry.name
+            val directory = entry.parent
+            return trees.any { entry.startsWith(it) } ||
+                entry in plugins ||
+                (directory in builds && name in LOGIC_NAMES) ||
+                (directory in plugins && PLUGIN_ENDINGS.any(name::endsWith)) ||
+                (directory in stores && name.endsWith(MODEL_ENDING))
+        }
+    }
+
+    private val watched = ConcurrentHashMap<Worktree, Watched>()
+    private val views =
+        Kept<Worktree, Wiring>(UNUSED, ::monotonic, expiry, ::look) { worktree -> watched.remove(worktree)?.watch?.close() }
     private val loaded =
         Caffeine
             .newBuilder()
@@ -185,32 +246,65 @@ internal class Wirings(
     private val preferred = ConcurrentHashMap<Path, List<String>>()
     private val syncing = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("sync").factory())
 
-    /** The worktree's wiring as last looked at. The first call for a worktree does the looking. Starts no sync. */
+    /** The worktree's wiring as looked at since its build logic last changed. The first call after a change does the looking. Starts no sync. */
     fun of(worktree: Worktree): Wiring =
         views.get(worktree)
 
     /**
      * Asks for a sync of each build that was not synced as the worktree is now, as far as analyzing [relPath] depends on it. For
      * a file a session changed or someone asked to have checked: reading a file or naming a checkout is no reason to run Gradle
-     * in it.
-     * A file of a build's logic is a reason to look at the worktree again first, without waiting for the last look to grow old.
+     * in it. A file of a build's logic is a reason to look at the worktree again first, without waiting to be told of it.
      */
     fun need(worktree: Worktree, relPath: String) {
-        if (inLogic(worktree, relPath)) {
-            views.clear()
+        of(worktree)
+        val file = worktree.root.resolve(relPath)
+        val watching = watched[worktree]
+        watching?.needed?.put(worktree.moduleOf(relPath).orEmpty(), relPath)
+        if (watching == null || !watching.whole || watching.logic.holds(file)) {
+            changed(worktree, file)
         }
         outdated(worktree, relPath).forEach { (build, reason) -> request(worktree, build, relPath, reason) }
     }
 
-    /** Whether the file at [relPath] may be part of the logic of one of the worktree's builds, which a changed one is looked at again for. */
-    private fun inLogic(worktree: Worktree, relPath: String): Boolean {
-        val builds = builds(worktree.root)
-        val nested = builds.filter { it.isNotEmpty() }
-        val name = relPath.substringAfterLast('/')
-        val directory = relPath.substringBeforeLast('/', "")
-        return nested.any { relPath.startsWith("$it/") } ||
-            (directory in builds && name in LOGIC_NAMES) ||
-            builds.any { directory == inBuild(it, "gradle") && (name.endsWith(".gradle") || name.endsWith(".gradle.kts")) }
+    /** Has the next look at [worktree] read [entry] as it is now, or everything when what changed is not known. */
+    private fun changed(worktree: Worktree, entry: Path?) {
+        if (entry == null) {
+            disk.changed()
+            toolchain.changed()
+        } else {
+            disk.changed(entry)
+            toolchain.changed(entry)
+        }
+        views.changed(worktree)
+    }
+
+    /**
+     * What the watch of [worktree] says changed: [entry], or with null anything. When that may change the build logic or the
+     * models, the worktree is looked at again and a sync is asked for the files that were needed of it.
+     */
+    private fun told(worktree: Worktree, entry: Path?) {
+        val watching = watched[worktree] ?: return
+        if (entry != null && !watching.logic.holds(entry)) {
+            return
+        }
+        changed(worktree, entry)
+        if (watching.looking.getAndIncrement() == 0) {
+            refresher.execute { follow(worktree, watching) }
+        }
+    }
+
+    /** Looks at [worktree] again, and once more for as long as changes come while it looks. */
+    private fun follow(worktree: Worktree, watching: Watched) {
+        do {
+            watching.looking.set(1)
+            try {
+                watching.needed.values.toList().forEach { relPath ->
+                    outdated(worktree, relPath).forEach { (build, reason) -> request(worktree, build, relPath, reason) }
+                }
+            } catch (failure: Exception) {
+                log("look at ${worktree.root} after a change failed: $failure")
+            }
+        } while (!watching.looking.compareAndSet(1, 0))
     }
 
     /** The builds that were not synced as the worktree is now, as far as analyzing [relPath] depends on them, each with the reason. */
@@ -332,7 +426,10 @@ internal class Wirings(
         }
 
     private fun look(worktree: Worktree, last: Wiring?): Wiring {
-        val found = builds(worktree.root).associateWith { find(worktree, it) }
+        val builds = builds(worktree.root)
+        watch(worktree, builds, last?.models.orEmpty())
+        val found = builds.associateWith { find(worktree, it) }
+        watch(worktree, builds, found.values.mapNotNull { it.newest })
         val models = found.values.mapNotNull { it.model }
         val unsynced = found.filterValues { it.exact == null }.keys.toList()
         if (last != null && last.models == models && last.unsynced == unsynced) {
@@ -347,6 +444,30 @@ internal class Wirings(
             { Instant.ofEpochMilli(root.resolve(it).toFile().lastModified()) },
         )
     }
+
+    /**
+     * Watches where the build logic of [worktree] and the stored models of its builds are. It is called before the logic is
+     * read, with what was known of it, so that a change while it is read is told, and again with what was read.
+     *
+     * @param builds the directories of the worktree's builds, relative to it
+     * @param models the newest model of each build that has one, which names the builds it includes and the catalogs it follows
+     */
+    private fun watch(worktree: Worktree, builds: List<String>, models: List<BuildModel>) {
+        val root = worktree.root
+        val roots = builds.mapTo(mutableSetOf()) { root.resolve(it).normalize() }
+        val catalogs = models.flatMap { it.follows }.mapNotNull { root.resolve(it.catalog).normalize().parent }
+        val plugins = roots.mapTo(mutableSetOf()) { it.resolve(PLUGINS) } + catalogs
+        val included = models.flatMap { it.included }.filter { !it.startsWith('/') }.map { root.resolve(it).normalize() }
+        val trees = roots.mapTo(mutableSetOf()) { it.resolve(BUILD_SOURCES) } + included
+        val stores = builds.mapTo(mutableSetOf()) { store(worktree.repo.main, it) }
+        val watching = watched.computeIfAbsent(worktree) { Watched(this.watching.watch(::passedOver) { entry -> told(worktree, entry) }) }
+        watching.logic = Logic(roots, plugins, trees, stores)
+        watching.whole = watching.watch.cover(roots + plugins + stores, trees)
+    }
+
+    /** Whether [directory] under a tree of build logic holds none of it: what a build writes, and what tools keep for themselves. */
+    private fun passedOver(directory: Path): Boolean =
+        directory.name.startsWith('.') || (directory.name == OUTPUTS && BUILD_SCRIPTS.any { directory.resolveSibling(it).exists() })
 
     private fun find(worktree: Worktree, build: String): Found {
         val directory = store(worktree.repo.main, build)
@@ -439,11 +560,17 @@ internal class Wirings(
         return listed.split(NUL).filter { it.isNotEmpty() && root.resolve(it).isRegularFile() }.distinct().sorted()
     }
 
-    /** Asks for a sync of the build, for the file at [relPath]. */
+    /**
+     * Asks for a sync of the build, for the file at [relPath]. One asked for because the build logic had no model is not
+     * started when a sync that ended since stored one.
+     */
     private fun request(worktree: Worktree, build: String, relPath: String, reason: String) {
         val key = key(worktree, build)
         val module = worktree.moduleOf(relPath)
         val found = find(worktree, build)
+        if (reason == NO_MODEL && found.exact != null) {
+            return
+        }
         val asked = asked(worktree, found, build, module)
         val line = lines.computeIfAbsent(key) { Line() }
         val running = synchronized(line) { line.running }
@@ -538,7 +665,7 @@ internal class Wirings(
         if (!failed) {
             took[key] = Duration.between(started, ended)
         }
-        views.clear()
+        views.changed()
         val told =
             result ?: if (running.stop.isDone) {
                 "a build file changed, so the sync was stopped and nothing was stored"
@@ -801,7 +928,11 @@ private const val REPO_HASH_LENGTH = 8
 /** How much model text may be kept parsed. A large build's model is a few megabytes, and a worktree reads up to two per build. */
 private const val MODEL_CHARACTERS_KEPT = 64L * 1024 * 1024
 private const val VARIANTS_KEPT = 3
-private val VIEW = Duration.ofMinutes(1)
+private const val PLUGINS = "gradle"
+private const val BUILD_SOURCES = "buildSrc"
+private const val OUTPUTS = "build"
+private const val MODEL_ENDING = ".json"
+private val PLUGIN_ENDINGS = listOf(".gradle", ".gradle.kts", ".toml")
 private val LOGIC_NAMES = BUILD_SCRIPTS + SETTINGS + "gradle.properties"
 private val REST = Duration.ofMinutes(30)
 private val FAILED_REST = Duration.ofHours(1)

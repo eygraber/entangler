@@ -27,7 +27,7 @@ class WorktreesTest {
     private val base: Path = Files.createTempDirectory("worktrees").toRealPath()
     private val main = base.resolve("repo")
     private val linked = base.resolve("pool/slot-1")
-    private val worktrees = Worktrees()
+    private val worktrees = Worktrees(Unwatched)
 
     init {
         main.resolve(".git/worktrees/slot-1").createDirectories()
@@ -78,6 +78,54 @@ class WorktreesTest {
         assertThat(worktree.root).isEqualTo(added)
         assertThat(worktree.repo.main).isEqualTo(repository)
         assertThat(worktree.repo.checkouts()).containsExactly(repository, added)
+    }
+
+    @Test
+    fun `a repository's worktrees are read again when git's bookkeeping of them is told to have changed`() {
+        val watching = FakeWatching()
+        val repo = Worktrees(watching).at(main)!!.repo
+        val before = repo.checkouts()
+        val added = base.resolve("pool/slot-3")
+        main.resolve(".git/worktrees/slot-3").createDirectories()
+        added.createDirectories()
+        main.resolve(".git/worktrees/slot-3/gitdir").writeText("$added/.git\n")
+        val untold = repo.checkouts()
+
+        watching.change(main.resolve(".git/worktrees/slot-3"))
+
+        assertThat(before).containsExactly(main, linked)
+        assertThat(untold).isSameInstanceAs(before)
+        assertThat(repo.checkouts()).containsExactly(main, linked, added)
+    }
+
+    @Test
+    fun `a repository's first worktree is seen when git starts keeping book of worktrees`() {
+        val watching = FakeWatching()
+        val alone = base.resolve("alone")
+        alone.resolve(".git").createDirectories()
+        alone.resolve("gradlew").writeText("")
+        val repo = Worktrees(watching).at(alone)!!.repo
+        val before = repo.checkouts()
+        val added = base.resolve("pool/first").createDirectories()
+        alone.resolve(".git/worktrees/first").createDirectories()
+        alone.resolve(".git/worktrees/first/gitdir").writeText("$added/.git\n")
+
+        watching.change(alone.resolve(".git/worktrees"))
+
+        assertThat(before).containsExactly(alone)
+        assertThat(repo.checkouts()).containsExactly(alone, added)
+    }
+
+    @Test
+    fun `what git writes in its directory besides its bookkeeping of worktrees leaves the worktrees as they were read`() {
+        val watching = FakeWatching()
+        val repo = Worktrees(watching).at(main)!!.repo
+        val before = repo.checkouts()
+
+        val told = watching.change(main.resolve(".git/index")) + watching.change(main.resolve(".git/worktrees/slot-1/HEAD"))
+
+        assertThat(told).isEqualTo(2)
+        assertThat(repo.checkouts()).isSameInstanceAs(before)
     }
 
     @Test

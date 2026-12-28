@@ -17,9 +17,12 @@ package com.toasttab.entangler
 
 import com.github.benmanes.caffeine.cache.CacheLoader
 import com.github.benmanes.caffeine.cache.Caffeine
+import com.github.benmanes.caffeine.cache.RemovalCause
+import com.github.benmanes.caffeine.cache.Scheduler
 import com.toasttab.entangler.analyzer.api.Memo
 import java.time.Duration
 import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicInteger
 
 /** How long a fact about a file another program can change is believed before it is read again. */
 internal val FRESH: Duration = Duration.ofSeconds(1)
@@ -42,6 +45,81 @@ internal class Fresh<K : Any, V>(
 
     override fun get(key: K, read: (K) -> V): V =
         answers.get(key) { Answer(read(it)) }.value
+
+    /** Has the next request for [key] read again, for a reader that was told the answer changed. */
+    fun forget(key: K) {
+        answers.invalidate(key)
+    }
+
+    /** Has the next request for every key read again. */
+    fun clear() {
+        answers.invalidateAll()
+    }
+}
+
+/**
+ * Answers with what it read for a key until it is told the key [changed], and reads again at the first request after that. A
+ * change told while a read is under way has the request after it read once more.
+ *
+ * @param unused how long an answer is kept once nothing asks for its key
+ * @param now the clock that is measured by, a reading like [monotonic]'s
+ * @param expiry drops an unused answer when its time comes, where the default waits for the next request to notice
+ * @param read the value for a key, given the value last read for it, or null the first time
+ * @param dropped told the key of an answer that was dropped unused
+ */
+internal class Kept<K : Any, V : Any>(
+    unused: Duration,
+    now: () -> Duration,
+    expiry: Scheduler,
+    private val read: (K, V?) -> V,
+    private val dropped: (K) -> Unit
+) {
+    private class Answer<V>(
+        val value: V,
+        val changes: AtomicInteger,
+        val read: Int
+    ) {
+        val stale: Boolean
+            get() = changes.get() != read
+    }
+
+    private val answers =
+        Caffeine
+            .newBuilder()
+            .expireAfterAccess(unused)
+            .ticker { now().toNanos() }
+            .scheduler(expiry)
+            .executor(Runnable::run)
+            .removalListener<K, Answer<V>> { key, _, cause ->
+                if (key != null && cause != RemovalCause.REPLACED) {
+                    dropped(key)
+                }
+            }
+            .build<K, Answer<V>>()
+
+    fun get(key: K): V {
+        val known = answers.get(key) { again(it, null) }
+        if (!known.stale) {
+            return known.value
+        }
+        return answers.asMap().compute(key) { _, last -> if (last != null && !last.stale) last else again(key, last) }!!.value
+    }
+
+    /** Has the next request for [key] read again. */
+    fun changed(key: K) {
+        answers.policy().getIfPresentQuietly(key)?.changes?.incrementAndGet()
+    }
+
+    /** Has the next request for every key read again. */
+    fun changed() {
+        answers.asMap().values.forEach { it.changes.incrementAndGet() }
+    }
+
+    private fun again(key: K, last: Answer<V>?): Answer<V> {
+        val changes = last?.changes ?: AtomicInteger()
+        val before = changes.get()
+        return Answer(read(key, last?.value), changes, before)
+    }
 }
 
 /**

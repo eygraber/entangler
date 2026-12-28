@@ -47,12 +47,10 @@ import kotlin.io.path.listDirectoryEntries
  * the models. [find] answers from what it last saw. When that is older than [fresh] it then looks again on [refresher], so
  * the first request after a build may still get the classpath from before it.
  *
- * @param layout how long where a module compiles to is remembered, which a build changes only when its plugins or variants do
  * @param wiring where each module's build writes its lint models and what it builds for the modules that depend on it
  */
 internal class ModuleModels(
     fresh: Duration,
-    layout: Duration,
     refresher: Executor,
     private val preferred: (Worktree) -> List<String>,
     private val wiring: (Worktree) -> Wiring
@@ -145,6 +143,12 @@ internal class ModuleModels(
         val libraries: List<String>
     )
 
+    /** The module markers in class directories, and what the directories they are in were last written as, which a new or a removed marker changes. */
+    private class Marked(
+        val files: List<Path>,
+        val written: List<Long>
+    )
+
     private data class Sources(
         val worktree: Worktree,
         val module: String,
@@ -162,8 +166,7 @@ internal class ModuleModels(
     private val resolved = Refreshed<Sources, Resolved>(fresh, UNUSED, refresher, ::monotonic, ::look)
     private val coverages = Caffeine.newBuilder().expireAfterAccess(UNUSED).build<Path, Coverage>()
     private val offers = Fresh<String, Offered>(fresh)
-    private val declared = Caffeine.newBuilder().expireAfterWrite(layout).build<String, List<Path>>()
-    private val markers = Caffeine.newBuilder().expireAfterWrite(layout).build<String, List<Path>>()
+    private val markers = Caffeine.newBuilder().expireAfterAccess(UNUSED).build<String, Marked>()
 
     /**
      * The classpath that [sources] of [module] compile against, or null when no worktree has built a model that covers them.
@@ -527,20 +530,26 @@ internal class ModuleModels(
 
     /**
      * When Kotlin last compiled into [directories]: the newest module marker, which the compiler rewrites on every run, or 0
-     * without one. [key] names the directories, to remember where their markers are.
+     * without one. [key] names the directories, to remember where their markers are for as long as the directories that hold
+     * them are not written again. Markers in a directory written a moment ago are looked for each time: another may be added
+     * within the same step of the file system's clock, which leaves the directory's time as it was.
      */
     private fun compiled(key: String, directories: List<Path>): Long {
-        val known =
-            markers.getIfPresent(key) ?: directories
-                .map { it.resolve("META-INF") }
+        val holding = directories.map { it.resolve("META-INF") }
+        val written = holding.map { it.toFile().lastModified() }
+        val known = markers.getIfPresent(key)?.takeIf { it.written == written }?.files ?: marked(key, holding, written)
+        return known.maxOfOrNull { it.toFile().lastModified() } ?: 0
+    }
+
+    private fun marked(key: String, holding: List<Path>, written: List<Long>): List<Path> {
+        val files =
+            holding
                 .filter { it.isDirectory() }
                 .flatMap { directory -> runCatching { directory.listDirectoryEntries("*.kotlin_module") }.getOrDefault(emptyList()) }
-                .also {
-                    if (it.isNotEmpty()) {
-                        markers.put(key, it)
-                    }
-                }
-        return known.maxOfOrNull { it.toFile().lastModified() } ?: 0
+        if (files.isNotEmpty() && written.all { it < System.currentTimeMillis() - SETTLED.toMillis() }) {
+            markers.put(key, Marked(files, written))
+        }
+        return files
     }
 
     /**
@@ -595,14 +604,12 @@ internal class ModuleModels(
 
     /** Where the main classes of [module] under [root] are compiled to, from its own lint model when it has one, else as its build says. */
     private fun declaredOutputs(worktree: Worktree, root: Path, module: String): List<Path> {
-        val key = "$root|$module"
-        declared.getIfPresent(key)?.let { return it }
         val project = wiring(worktree).at(module)
         val main =
             mainCoverage(root, project)
                 ?: return (project?.classes?.ifEmpty { project.offers.firstOrNull().orEmpty() }).orEmpty().map(root::resolve)
         val base = root.resolve(module)
-        return main.outputs.map { base.resolve(it) }.also { declared.put(key, it) }
+        return main.outputs.map { base.resolve(it) }
     }
 
     /** The first lint model of [project] under [root] that covers main sources. */
@@ -637,6 +644,9 @@ private const val JVM_MAIN = "main"
 private const val JVM_TEST = "test"
 private val MODELED = setOf("main", "test")
 private const val TEST_KIND = "test"
+
+/** How long ago a directory must have been written for its time to say that nothing was added to it since. */
+private val SETTLED = Duration.ofSeconds(2)
 
 /** The source sets every variant compiles, each with the kind a sync tells the variants' classpaths apart for. */
 private val KINDS = mapOf(MAIN_SOURCES to "main", "src/test" to TEST_KIND)

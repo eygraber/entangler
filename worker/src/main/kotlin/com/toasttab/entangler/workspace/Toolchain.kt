@@ -46,6 +46,16 @@ internal class Toolchain(
     fun versions(catalog: Path): Map<String, String> =
         catalogs.get(catalog, ::read)?.values.orEmpty()
 
+    /** Has the next request about the catalog at [catalog] read it again, for a reader that was told it changed. */
+    fun changed(catalog: Path) {
+        catalogs.forget(catalog)
+    }
+
+    /** Has the next request about every catalog read it again. */
+    fun changed() {
+        catalogs.clear()
+    }
+
     private fun read(catalog: Path): Versions? {
         if (!catalog.exists()) {
             return null

@@ -31,6 +31,7 @@ import java.time.Duration
 import java.time.Instant
 import kotlin.io.path.createDirectories
 import kotlin.io.path.name
+import com.github.benmanes.caffeine.cache.Scheduler as CacheScheduler
 
 /** What the analyzers need from a worker whose state is under [home], once it has synced [worktree], with the tool halves this build built. */
 internal fun hostOver(home: Home, worktree: Worktree): AnalyzerHost {
@@ -40,14 +41,15 @@ internal fun hostOver(home: Home, worktree: Worktree): AnalyzerHost {
     }
     val disk = Disk(Duration.ZERO, UNUSED, ::monotonic)
     val toolchain = Toolchain(Duration.ZERO)
-    val wirings = Wirings(home, disk, toolchain, Runnable::run, GradleProcess, Instant::now, builtIn) {}
+    val wirings =
+        Wirings(home, disk, toolchain, Runnable::run, Unwatched, CacheScheduler.disabledScheduler(), GradleProcess, Instant::now, builtIn) {}
     wirings.sync(worktree)
     return AnalyzerHost(
         home,
         Settings(home, emptyMap()),
         toolchain,
         wirings,
-        ModuleModels(Duration.ZERO, Duration.ZERO, Runnable::run, wirings::preferred, wirings::of),
+        ModuleModels(Duration.ZERO, Runnable::run, wirings::preferred, wirings::of),
         BaselineSlices(home.scratch, disk),
         Shadows(home.scratch, disk, Duration.ofMinutes(30), ::monotonic),
         disk

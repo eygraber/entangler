@@ -69,6 +69,16 @@ internal class Disk(
     override fun stamp(file: Path?): String =
         if (file == null) MISSING else stamps.get(file, ::stampOf)
 
+    /** Has the next request about [file] read it again, for a reader that was told it changed. */
+    fun changed(file: Path) {
+        stamps.forget(file)
+    }
+
+    /** Has the next request about every file read it again. */
+    fun changed() {
+        stamps.clear()
+    }
+
     override fun exists(file: Path): Boolean =
         stamp(file) != MISSING
 

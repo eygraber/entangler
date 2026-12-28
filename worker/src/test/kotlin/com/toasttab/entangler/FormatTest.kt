@@ -37,7 +37,13 @@ class FormatTest {
     private val seen = mutableListOf<Target>()
 
     private fun rewrite(formatter: (Target) -> Formatting): String =
-        Format(Worktrees(), synced.wirings(), listOf({ Formatting.NotCovered }, { target -> formatter(target.also(seen::add)) })).rewrite(file)
+        Format(
+            Worktrees(Unwatched),
+            synced.wirings(),
+            listOf({
+                Formatting.NotCovered
+            }, { target -> formatter(target.also(seen::add)) })
+        ).rewrite(file)
 
     @Test
     fun `a file the formatter would change is rewritten as the first formatter that covers it leaves it`() {
@@ -91,7 +97,7 @@ class FormatTest {
         assertThat(rewrite { Formatting.NotCovered }).isEqualTo("app/src/A.kt: no formatter of the build covers this file\n")
         assertThat(rewrite { Formatting.Unable("the step is not fetched") }).isEqualTo("app/src/A.kt: the step is not fetched\n")
         assertThat(rewrite { error("broke") }).startsWith("app/src/A.kt: java.lang.IllegalStateException: broke")
-        assertThat(Format(Worktrees(), synced.wirings(), emptyList()).rewrite(outside))
+        assertThat(Format(Worktrees(Unwatched), synced.wirings(), emptyList()).rewrite(outside))
             .isEqualTo("$outside: not in a git checkout with a Gradle wrapper\n")
         assertThat(file.readText()).isEqualTo(UNTIDY)
     }
