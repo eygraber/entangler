@@ -37,6 +37,24 @@ enum class Outcome {
     FAILED,
 }
 
+/** A fact about content that one analyzer's verdict establishes and other analyzers' words rest on. */
+enum class Ground {
+    /** The content is source, which a file with conflict markers in it or one a command is partway through rewriting is not yet. */
+    SOURCE {
+        override fun holds(outcome: Outcome): Boolean =
+            outcome != Outcome.FAILED
+    },
+
+    /** The content compiles against its module's classes. */
+    COMPILES {
+        override fun holds(outcome: Outcome): Boolean =
+            outcome == Outcome.OK
+    };
+
+    /** Whether a verdict that ended in [outcome], from an analyzer that establishes this, says it is so. */
+    abstract fun holds(outcome: Outcome): Boolean
+}
+
 /** A git checkout with a Gradle build, which the worker reads and never writes. */
 interface Checkout {
     val root: Path
@@ -104,6 +122,21 @@ interface Analyzer {
      */
     val cost: Int
         get() = 0
+
+    /** What the analyzer's verdict on content says of the content itself. */
+    val establishes: Set<Ground>
+        get() = emptySet()
+
+    /**
+     * What has to be so of content for the analyzer's findings in it to be believed, as far as it cannot tell by itself. It
+     * is believed when every analyzer that ran on the content and establishes one of these says it holds.
+     */
+    val restsOn: Set<Ground>
+        get() = setOf(Ground.SOURCE)
+
+    /** How the analyzer stands in for the Gradle tasks that run it. */
+    val standIn: StandIn
+        get() = StandIn.Whole
 
     fun plan(target: Target): Plan
 

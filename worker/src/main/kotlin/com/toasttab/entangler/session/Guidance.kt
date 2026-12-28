@@ -17,10 +17,12 @@ package com.toasttab.entangler.session
 
 import com.toasttab.entangler.Journal
 import com.toasttab.entangler.Mode
+import com.toasttab.entangler.Roster
 import com.toasttab.entangler.Settings
 import com.toasttab.entangler.Stats
 import com.toasttab.entangler.analyzer.api.COMPILER
 import com.toasttab.entangler.analyzer.api.Finding
+import com.toasttab.entangler.analyzer.api.Ground
 import com.toasttab.entangler.analyzer.api.Outcome
 import com.toasttab.entangler.analyzer.api.Target
 import com.toasttab.entangler.engine.Scheduler
@@ -28,8 +30,6 @@ import com.toasttab.entangler.harness.Answer
 import com.toasttab.entangler.harness.Event
 import com.toasttab.entangler.harness.Moment
 import com.toasttab.entangler.monotonic
-import com.toasttab.entangler.workspace.DETEKT_TYPED
-import com.toasttab.entangler.workspace.LINT
 import com.toasttab.entangler.workspace.Survey
 import com.toasttab.entangler.workspace.Wirings
 import com.toasttab.entangler.workspace.Worktree
@@ -78,6 +78,7 @@ internal class Guidance(
     private val worktrees: Worktrees,
     private val wirings: Wirings,
     private val scheduler: Scheduler,
+    private val roster: Roster,
     private val sessions: Sessions,
     private val log: Journal,
     private val settings: Settings,
@@ -86,7 +87,7 @@ internal class Guidance(
     private val heardWithin: Duration,
 ) {
     private val wording = Wording(launcher)
-    private val gradle = GradleAdvice(worktrees, wirings, scheduler, settings, stats, wording)
+    private val gradle = GradleAdvice(worktrees, wirings, scheduler, roster, settings, stats, wording)
     private val background = Executors.newVirtualThreadPerTaskExecutor()
     private val planning = Semaphore(PLANS_AT_ONCE)
     private val pending = ConcurrentHashMap.newKeySet<CompletableFuture<Unit>>()
@@ -261,7 +262,7 @@ internal class Guidance(
      * build is synced as the checkout has it now, what the file compiles against is not known.
      */
     private fun syncing(state: FileState): Wirings.Syncing? =
-        state.current?.takeIf { DETEKT_TYPED in it.analyses }?.let { wirings.syncing(state.worktree, state.relPath) }
+        state.current?.takeIf { it.analyses.keys.any(::resolves) }?.let { wirings.syncing(state.worktree, state.relPath) }
 
     /** That files of [actor] wait on a sync under way, told once for as long as some do. */
     private fun awaiting(session: Session, actor: String?, event: Event): String? {
@@ -288,7 +289,7 @@ internal class Guidance(
      */
     private fun greet(session: Session, concerned: List<Checkout>): String? =
         concerned.firstOrNull()?.let { wirings.of(it.worktree).tasks }
-            ?.let { tasks -> wording.standing(tasks.common(), tasks.covered.values.any { LINT in it }) }
+            ?.let { tasks -> wording.standing(tasks.common(), tasks.exceptions()) }
             ?.also { session.greeted = true }
 
     /**
@@ -425,7 +426,7 @@ internal class Guidance(
         val failed =
             current.analyses.mapNotNull { (analyzer, analysis) ->
                 analysis.getNow(null)?.verdict?.takeIf { it.outcome == Outcome.DEGRADED || it.outcome == Outcome.FAILED }?.let { analyzer to it }
-            }.filter { (analyzer, _) -> analyzer != DETEKT_TYPED || !unsynced(state, current) }
+            }.filter { (analyzer, _) -> !resolves(analyzer) || !unsynced(state, current) }
         return failed.takeIf { it.isNotEmpty() }?.let { found -> Unanalyzed(found.map { it.first }, found.first().second.note.orEmpty()) }
     }
 
@@ -478,7 +479,7 @@ internal class Guidance(
             val lines by lazy { current.content.lines() }
             val unsynced = unsynced(state, current)
             for (analyzer in current.analyses.keys - current.folded) {
-                if (analyzer == DETEKT_TYPED && unsynced) {
+                if (unsynced && resolves(analyzer)) {
                     record.pending++
                     record.late += analyzer
                     continue
@@ -575,7 +576,7 @@ internal class Guidance(
     private fun unresolved(state: FileState, alone: Boolean): Map<String, List<Finding>> {
         val current = state.current ?: return emptyMap()
         val now = monotonic()
-        val said = if (unsynced(state, current)) current.analyses.keys - DETEKT_TYPED else current.analyses.keys
+        val said = if (unsynced(state, current)) current.analyses.keys.filterNot(::resolves) else current.analyses.keys
         return said.associateWith { (current.introduced(it, state.baseline, now, alone) as? Reading.Findings)?.list.orEmpty() }
     }
 
@@ -585,6 +586,10 @@ internal class Guidance(
      */
     private fun unsynced(state: FileState, current: Snapshot): Boolean =
         syncing(state) != null || current.wiring !== wirings.of(state.worktree)
+
+    /** Whether the analyzer [id] is the one whose verdict says what a file compiles against, which is not known of an unsynced build. */
+    private fun resolves(id: String): Boolean =
+        roster.establishes(id, Ground.COMPILES)
 
     /** Whether the session has changed at most one file, so that no finding in it can come from a change to another. */
     private fun alone(session: Session): Boolean =
@@ -750,7 +755,7 @@ internal class Guidance(
             for (snapshot in snapshots) {
                 val wiring = wirings.of(state.worktree)
                 val started = scheduler.submit(Target(state.worktree, state.relPath, snapshot.content), holder = state.holder)
-                session.turn.withLock { take(state, snapshot, Snapshot(snapshot.content, wiring, started)) }
+                session.turn.withLock { take(state, snapshot, Snapshot(snapshot.content, wiring, started, roster)) }
             }
         } finally {
             planning.release()
@@ -780,7 +785,7 @@ internal class Guidance(
             return
         }
         if (state.current?.content != disk) {
-            state.current = Snapshot(disk, wirings.of(state.worktree), null)
+            state.current = Snapshot(disk, wirings.of(state.worktree), null, roster)
         }
         later(session, state)
     }
@@ -788,7 +793,7 @@ internal class Guidance(
     /** Takes [content] as what [state]'s file held before the session changed it, when that is not known yet, to be planned off the event's thread. */
     private fun baselineLater(session: Session, state: FileState, content: String?) {
         if (!state.baselineKnown) {
-            state.baseline = content?.let { Snapshot(it, wirings.of(state.worktree), null) }
+            state.baseline = content?.let { Snapshot(it, wirings.of(state.worktree), null, roster) }
             state.baselineKnown = true
             later(session, state)
         }
@@ -833,7 +838,12 @@ internal class Guidance(
         }
 
     private fun snapshot(state: FileState, content: String): Snapshot =
-        Snapshot(content, wirings.of(state.worktree), scheduler.submit(Target(state.worktree, state.relPath, content), holder = state.holder))
+        Snapshot(
+            content,
+            wirings.of(state.worktree),
+            scheduler.submit(Target(state.worktree, state.relPath, content), holder = state.holder),
+            roster
+        )
 
     private fun told(state: FileState, finding: Finding): Told =
         Told(state.relPath, state.worktree.root.resolve(state.relPath), finding)

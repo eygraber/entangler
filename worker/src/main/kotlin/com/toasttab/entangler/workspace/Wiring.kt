@@ -17,6 +17,7 @@ package com.toasttab.entangler.workspace
 
 import com.toasttab.entangler.FRESH
 import com.toasttab.entangler.Fresh
+import com.toasttab.entangler.Roster
 import com.toasttab.entangler.analyzer.api.ProjectWiring
 import com.toasttab.entangler.analyzer.api.StepState
 import com.toasttab.entangler.analyzer.api.Synced
@@ -77,6 +78,7 @@ internal class BuildModel(
 internal class Wiring(
     val models: List<BuildModel>,
     val unsynced: List<String>,
+    private val roster: Roster,
     private val scriptHash: (String) -> String,
     private val modified: (String) -> Instant,
 ) : Synced {
@@ -84,7 +86,7 @@ internal class Wiring(
 
     private val projects by lazy { models.flatMap { it.latest() } }
 
-    val tasks: TaskTable by lazy { TaskTable(projects, models.flatMap { it.states.values }) }
+    val tasks: TaskTable by lazy { TaskTable(projects, models.flatMap { it.states.values }, roster) }
 
     override fun <T : Any> nearest(relPath: String, pick: (ProjectWiring) -> T?): T? =
         holding(relPath).firstNotNullOfOrNull(pick)
@@ -185,9 +187,6 @@ internal const val DETEKT_RULES = "detekt rules"
 internal const val DETEKT_TYPED = "detekt-tr"
 internal const val LINT = "lint"
 internal const val BUF = "buf"
-
-/** The analyzers that compile a file against its module's classpath, and so read other files than the one they are given. */
-internal val COMPILING = setOf(DETEKT_TYPED, LINT)
 
 /** The files buf reads its settings from, in a module or above the modules of a workspace. */
 internal val BUF_SETTINGS = listOf("buf.yaml", "buf.work.yaml", "buf.lock")

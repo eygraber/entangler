@@ -19,6 +19,7 @@ import com.github.benmanes.caffeine.cache.Caffeine
 import com.toasttab.entangler.Disk
 import com.toasttab.entangler.Home
 import com.toasttab.entangler.Refreshed
+import com.toasttab.entangler.Roster
 import com.toasttab.entangler.UNUSED
 import com.toasttab.entangler.analyzer.api.TIMED_OUT
 import com.toasttab.entangler.analyzer.api.sha256
@@ -87,6 +88,7 @@ internal class Wirings(
     refresher: Executor,
     private val runner: SyncRunner,
     private val clock: () -> Instant,
+    private val roster: Roster,
     private val log: (String) -> Unit,
 ) {
     /**
@@ -206,14 +208,16 @@ internal class Wirings(
         attempts.values.count { it.running }
 
     /**
-     * Adds the variants the lint [tasks] a command in [worktree] asks for run, in the projects that hold [files], to the ones
-     * that worktree's files are linted for from now on. Tasks that name no variant add nothing.
+     * Adds the variants that [tasks], the tasks a command in [worktree] asks for with the analyzers each runs, run them for in
+     * the projects that hold [files] to the ones that worktree's files are analyzed for from now on. Tasks that name no variant
+     * add nothing.
      */
-    fun prefer(worktree: Worktree, tasks: Collection<String>, files: List<String>) {
+    fun prefer(worktree: Worktree, tasks: Map<String, Set<String>>, files: List<String>) {
         val wiring = of(worktree)
-        val variants = files.mapNotNull {
-            wiring.owner(it)?.lint
-        }.distinct().flatMap { lint -> tasks.flatMap { lint.variants[it].orEmpty() } }.distinct()
+        val variants =
+            files.mapNotNull { wiring.owner(it) }.distinct().flatMap { project ->
+                tasks.flatMap { (task, analyzers) -> analyzers.flatMap { roster.of(it)?.standIn?.variants(project, task).orEmpty() } }
+            }.distinct()
         if (variants.isNotEmpty()) {
             preferred.merge(worktree.root, variants) { before, asked -> (before + asked).distinct() }
         }
@@ -320,6 +324,7 @@ internal class Wirings(
         return Wiring(
             models,
             unsynced,
+            roster,
             { disk.identity(listOf(root.resolve(it))) },
             { Instant.ofEpochMilli(root.resolve(it).toFile().lastModified()) },
         )

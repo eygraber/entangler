@@ -170,7 +170,7 @@ internal class SyncedRepository {
 
     /** A worker's view that has [runner] stand in for Gradle, reads the time from [clock] and writes its log to [log]. */
     fun wirings(runner: SyncRunner, clock: () -> Instant, log: (String) -> Unit): Wirings =
-        Wirings(home, Disk(Duration.ZERO, UNUSED, ::monotonic), Toolchain(Duration.ZERO), Runnable::run, runner, clock, log)
+        Wirings(home, Disk(Duration.ZERO, UNUSED, ::monotonic), Toolchain(Duration.ZERO), Runnable::run, runner, clock, builtIn, log)
 
     fun runs(root: Path): Int =
         root.resolve("runs").takeIf { it.exists() }?.readLines()?.size ?: 0
