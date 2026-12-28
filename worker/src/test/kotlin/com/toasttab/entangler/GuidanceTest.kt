@@ -70,6 +70,7 @@ private val CODEX = Codex()
 private val SYNC_LIMIT = Duration.ofMinutes(2)
 private val IDLE = Duration.ofMinutes(20)
 private const val IGNORING = "class A {\n    fun use() {\n        ignored()\n    }\n}\n"
+private const val UNCOMPILED = "class A {\n    broken\n}\n"
 private const val MISTYPED = "class A {\n    fun use() {\n        mistyped()\n    }\n}\n"
 private const val TYPED_PROJECT =
     """{"path": ":app", "dir": "app", "script": "app/build.gradle", "lint": {"agp": "9.5.1", "models": []}, "tasks": {"detektMain": ["detekt-tr"]}}"""
@@ -534,7 +535,10 @@ class GuidanceTest {
         synced.main.resolve(SOURCE).writeText("class A {\n    fun use() {\n        mistyped()\n        mistyped()\n    }\n}\n")
         hook("PostToolUse", EDIT)
 
-        assertThat(hook("Stop")).isEqualTo(NOTHING)
+        val reason = holding(hook("Stop"))
+
+        assertThat(reason).doesNotContain("NO_VALUE_FOR_PARAMETER")
+        assertThat(reason).contains("could not be completed")
     }
 
     @Test
@@ -898,6 +902,35 @@ class GuidanceTest {
         Files.delete(merging)
 
         assertThat(held()).contains(OTHER)
+    }
+
+    @Test
+    fun `a turn's end is held once for a file an analyzer could not say anything about`() {
+        sync()
+        synced.main.resolve(SOURCE).writeText(UNCOMPILED)
+        hook("PostToolUse", EDIT)
+        settle()
+
+        val reason = holding(hook("Stop"))
+
+        assertThat(reason).startsWith("entangler: static analysis could not be completed here for ")
+        assertThat(reason).contains(SOURCE)
+        assertThat(parseObject(events.file.readLines().last())!!.int("unanalyzed")).isEqualTo(1)
+        assertThat(hook("Stop")).isEqualTo(NOTHING)
+    }
+
+    @Test
+    fun `a turn's end is held again for such a file once it has changed and still cannot be analyzed`() {
+        sync()
+        synced.main.resolve(SOURCE).writeText(UNCOMPILED)
+        hook("PostToolUse", EDIT)
+        settle()
+        hook("Stop")
+        synced.main.resolve(SOURCE).writeText("$UNCOMPILED\n")
+        hook("PostToolUse", EDIT)
+        settle()
+
+        assertThat(holding(hook("Stop"))).contains("could not be completed")
     }
 
     @Test

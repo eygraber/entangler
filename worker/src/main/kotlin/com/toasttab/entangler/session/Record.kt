@@ -22,6 +22,7 @@ import java.time.Instant
  * @property later how many findings the reply had no room for, which go out with later ones
  * @property unresolved at a turn's end, how many findings the session introduced are still there, or -1 at any other event
  * @property resolved at a turn's end, how many findings the agent was told about are gone
+ * @property unanalyzed at a turn's end, how many of the session's files an analyzer could not say anything about
  * @property tasks what was made of the Gradle tasks a shell command asked for
  */
 internal class Record {
@@ -32,6 +33,7 @@ internal class Record {
     var later = 0
     var unresolved = -1
     var resolved = -1
+    var unanalyzed = 0
     var tasks: JsonObject? = null
 
     /** Whether an analysis finished in time for the reply or was awaited in vain. */
@@ -77,6 +79,7 @@ internal class Record {
             if (unresolved >= 0) {
                 put("unresolved", unresolved)
                 put("resolved", resolved)
+                put("unanalyzed", unanalyzed)
             }
             tasks?.let { put("tasks", it) }
             put("analyses", buildJsonArray { analyses.forEach(::add) })

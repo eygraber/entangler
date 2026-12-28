@@ -161,6 +161,9 @@ internal class FileState(
     var current: Snapshot? = null
     var edited = false
 
+    /** The file as it was when the agent was told that an analyzer could not say what is in it, or null when it never was. */
+    var unanalyzed: Snapshot? = null
+
     /** The subagent that last changed the file and has not stopped, or null when the file is the session's own agent's. */
     var owner: String? = null
 

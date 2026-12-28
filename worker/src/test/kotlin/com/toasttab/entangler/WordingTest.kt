@@ -59,6 +59,23 @@ class WordingTest {
     }
 
     @Test
+    fun `files no analyzer could vouch for at a turn's end are named with what went wrong and the tasks that check them`() {
+        val files = listOf("/work/app/A.kt", "/work/app/B.kt").map(Path::of)
+        val said = "2 compiler errors, first at 3:1 Unresolved reference 'x'."
+
+        assertThat(wording.unanalyzed(files, said, listOf("lint", "detektMain"), Path.of("/work"))).isEqualTo(
+            "entangler: static analysis could not be completed here for app/A.kt app/B.kt: 2 compiler errors, first at 3:1 " +
+                "Unresolved reference 'x'. When that is not an error in the change, the classes it names are not built in this " +
+                "checkout, and what the analyzers would find is not known. These Gradle tasks check it: lint, detektMain.\n"
+        )
+        assertThat(wording.unanalyzed(files.take(1), "", emptyList(), null)).isEqualTo(
+            "entangler: static analysis could not be completed here for /work/app/A.kt. When that is not an error in the change, " +
+                "the classes it names are not built in this checkout, and what the analyzers would find is not known. Their " +
+                "Gradle tasks check it.\n"
+        )
+    }
+
+    @Test
     fun `what is left at a turn's end is one line that names the files from where the session runs, quoted where a shell would split them`() {
         val files = listOf("/work/app/A.kt", "/work/app/Two Words.kt", "/else/B.kt").map(Path::of)
 

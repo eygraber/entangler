@@ -91,6 +91,21 @@ internal class Wording(
             "$command check $checked\n"
     }
 
+    /**
+     * That analyzers could not say what is in [files] of a session that wants to finish, with what the first of them [said] went
+     * wrong and the Gradle [tasks] that run those analyzers. A file under [cwd], the directory the session runs in, is named
+     * from there.
+     */
+    fun unanalyzed(files: List<Path>, said: String, tasks: List<String>, cwd: Path?): String {
+        val within = cwd?.let { runCatching { it.toRealPath() }.getOrDefault(it) }
+        val more = files.size - MAX_NAMED
+        val named = files.take(MAX_NAMED).joinToString(" ") { named(it, within) } + if (more > 0) " and $more more" else ""
+        val reason = if (said.isEmpty()) "" else ": ${said.trimEnd('.')}"
+        val run = if (tasks.isEmpty()) "Their Gradle tasks check it." else "These Gradle tasks check it: ${tasks.joinToString(", ")}."
+        return "entangler: static analysis could not be completed here for $named$reason. When that is not an error in the " +
+            "change, the classes it names are not built in this checkout, and what the analyzers would find is not known. $run\n"
+    }
+
     /** That Gradle could not read the build as the checkout has it, with what Gradle [said] went wrong. */
     fun unconfigured(said: String): String =
         "entangler: Gradle cannot configure this build as the checkout is now, so no Gradle task will run and the analyzers here read " +

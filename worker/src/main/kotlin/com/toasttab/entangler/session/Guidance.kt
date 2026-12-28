@@ -6,6 +6,7 @@ import com.toasttab.entangler.Settings
 import com.toasttab.entangler.Stats
 import com.toasttab.entangler.analyzer.api.COMPILER
 import com.toasttab.entangler.analyzer.api.Finding
+import com.toasttab.entangler.analyzer.api.Outcome
 import com.toasttab.entangler.analyzer.api.Target
 import com.toasttab.entangler.engine.Scheduler
 import com.toasttab.entangler.harness.Answer
@@ -386,15 +387,55 @@ internal class Guidance(
         session.left = unresolved
         val holding = byState.filterValues { found -> found.values.any { it.isNotEmpty() } }.keys
         val waiting = edited.mapNotNull { state -> syncing(state)?.let { state to it } }
+        val unsaid = (edited - holding).mapNotNull { state -> unanalyzed(state)?.let { state to it } }
+        record.unanalyzed = unsaid.size
+        val untold = unsaid.filter { (state, _) -> state.unanalyzed !== state.current }
         return when {
             holding.isNotEmpty() ->
                 wording.remaining(holding.map { it.worktree.root.resolve(it.relPath) }, holding.map { it.worktree.root }.distinct(), event.cwd)
 
             waiting.isNotEmpty() -> awaiting(waiting, event, finishing = true).also { session.awaiting = true }
 
+            untold.isNotEmpty() -> unanalyzed(untold, event)
+
             else -> null
         }
     }
+
+    /**
+     * The analyzers that ran on [state]'s file as it is now and could not say what is in it, with what the first of them said
+     * went wrong. Null when every one could. Type resolution is left out while the build is not synced as the checkout has it.
+     */
+    private fun unanalyzed(state: FileState): Unanalyzed? {
+        val current = state.current ?: return null
+        val failed =
+            current.analyses.mapNotNull { (analyzer, analysis) ->
+                analysis.getNow(null)?.verdict?.takeIf { it.outcome == Outcome.DEGRADED || it.outcome == Outcome.FAILED }?.let { analyzer to it }
+            }.filter { (analyzer, _) -> analyzer != DETEKT_TYPED || !unsynced(state, current) }
+        return failed.takeIf { it.isNotEmpty() }?.let { found -> Unanalyzed(found.map { it.first }, found.first().second.note.orEmpty()) }
+    }
+
+    /** That analyzers could not say what is in the files of [untold], told once for each file as it is now. */
+    private fun unanalyzed(untold: List<Pair<FileState, Unanalyzed>>, event: Event): String {
+        untold.forEach { (state, _) -> state.unanalyzed = state.current }
+        val analyzers = untold.flatMap { it.second.analyzers }.distinct()
+        val table = wirings.of(untold.first().first.worktree).tasks
+        val tasks = table.common().filter { task -> table.covered[task].orEmpty().any { it in analyzers } }
+        return wording.unanalyzed(
+            untold.map { (state, _) ->
+                state.worktree.root.resolve(state.relPath)
+            },
+            untold.first().second.said,
+            tasks,
+            event.cwd
+        )
+    }
+
+    /** The [analyzers] that could not say what is in a file, and what the first of them [said] went wrong. */
+    private class Unanalyzed(
+        val analyzers: List<String>,
+        val said: String
+    )
 
     /** The findings the last end of a turn or of a subagent in the session [id] found left in place, of which its reply names only the files. */
     fun left(id: String): List<Told> =
