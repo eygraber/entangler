@@ -1428,6 +1428,24 @@ class GuidanceTest {
     }
 
     @Test
+    fun `a file of the session's own agent that a subagent's shell command changes becomes the subagent's`() {
+        sync()
+        hook("SessionStart")
+        synced.main.resolve(OTHER).writeText(CLEAN)
+        hook("PostToolUse", EDIT.replace(SOURCE, OTHER))
+        hook("PreToolUse", SHELL + BY_A)
+        synced.main.resolve(OTHER).writeText(MARKED)
+        hook("PostToolUse", SHELL + BY_A)
+        looked()
+
+        val own = hook("Stop")
+        val told = said(hook("PreToolUse", SHELL + BY_A))
+
+        assertThat(own).isEqualTo(NOTHING)
+        assertThat(told).contains("$OTHER\n  2:1 detekt Marked")
+    }
+
+    @Test
     fun `a file changed by a subagent's shell command that is still running is the subagent's at the turn's end`() {
         sync()
         hook("SessionStart")

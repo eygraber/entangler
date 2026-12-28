@@ -673,9 +673,9 @@ internal class Guidance(
     /**
      * Makes the files [survey] found the session's own: what each had before is its baseline, and what it has now is analyzed.
      * A file another session edited itself stays that session's. A file of the session's that no longer differs from the
-     * commit, as after a command put it back or deleted it, is taken in as it is now. A file new to the session is the doing
+     * commit, as after a command put it back or deleted it, is taken in as it is now. A file the look found changed is the doing
      * of the subagent whose shell command here started last, while it has not stopped and no look after that command's end was
-     * taken in before this one.
+     * taken in before this one. With no such subagent, a file new to the session is its own agent's and another keeps its owner.
      */
     private fun adopt(session: Session, checkout: Checkout, survey: Survey?) {
         checkout.looked = checkout.looked && survey?.whole == true
@@ -693,7 +693,7 @@ internal class Guidance(
             }
             val state = state(session, checkout.worktree.root.resolve(relPath)) ?: continue
             baselineLater(session, state, before)
-            if (!state.edited) {
+            if (!state.edited || owner != null) {
                 state.owner = owner
             }
             state.edited = true
