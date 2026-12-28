@@ -798,7 +798,10 @@ class GuidanceTest {
     fun `findings a reply has no room for go out with the next`() {
         sync()
         synced.main.resolve(SOURCE).writeText(TWENTY)
+        val gate = CountDownLatch(1)
+        marked.gate = gate
         hook("PostToolUse", EDIT)
+        gate.countDown()
         settle()
 
         val first = said(hook("UserPromptSubmit"))
