@@ -52,7 +52,8 @@ internal class JfrOwners(
 
 /** The class that owns the [frames] of a sample: the first whose name matches the first of [patterns] that matches any. */
 internal fun owner(frames: List<String>, patterns: List<Regex>): String =
-    patterns.firstNotNullOfOrNull { pattern -> frames.map { classOf(it) }.firstOrNull { pattern.containsMatchIn(it) } }
+    patterns
+        .firstNotNullOfOrNull { pattern -> frames.map { classOf(it) }.firstOrNull { pattern.containsMatchIn(it) } }
         ?.substringBefore("$")
         ?.substringAfterLast(".")
         ?: NO_OWNER
