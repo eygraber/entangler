@@ -64,6 +64,7 @@ private val CLAUDE = ClaudeCode()
 private val CODEX = Codex()
 private val SYNC_LIMIT = Duration.ofMinutes(2)
 private val IDLE = Duration.ofMinutes(20)
+private const val IGNORING = "class A {\n    fun use() {\n        ignored()\n    }\n}\n"
 private const val MISTYPED = "class A {\n    fun use() {\n        mistyped()\n    }\n}\n"
 private const val TYPED_PROJECT =
     """{"path": ":app", "dir": "app", "script": "app/build.gradle", "lint": {"agp": "9.5.1", "models": []}, "tasks": {"detektMain": ["detekt-tr"]}}"""
@@ -248,9 +249,25 @@ class GuidanceTest {
     }
 
     /** What [harness]'s hook prints for the event [name] of the one session, with [more] in its payload. */
-    private fun hook(name: String, more: String = "", harness: Harness = CLAUDE, session: String = "s"): String {
+    private fun hook(
+        name: String,
+        more: String = "",
+        harness: Harness = CLAUDE,
+        session: String = "s",
+        guidance: Guidance = this.guidance
+    ): String {
         val event = harness.event(parseObject("""{"hook_event_name":"$name","session_id":"$session","cwd":"${synced.main}"$more}""")!!)!!
         return harness.reply(event, guidance.handle(event))
+    }
+
+    /** Syncs a build whose `app` resolves types, then changes its build script and a source file, so the next event asks for a sync that waits. */
+    private fun changeBuild() {
+        synced.report(synced.main, ROOT_PROJECT, TYPED_PROJECT, emptyMap())
+        sync()
+        typed.on = true
+        go.deleteExisting()
+        synced.main.resolve("app/build.gradle").writeText("// app, with another dependency\n")
+        synced.main.resolve(SOURCE).writeText(IGNORING)
     }
 
     /** Lets the sync that is waiting finish, and waits for it to. */
@@ -294,6 +311,68 @@ class GuidanceTest {
 
     private fun said(reply: String): String =
         parseObject(reply)!!.obj("hookSpecificOutput")!!.str("additionalContext")!!
+
+    @Test
+    fun `while the sync a changed build script asked for is under way, what type resolution says waits, and the agent is told so once`() {
+        changeBuild()
+
+        val edited = said(hook("PostToolUse", EDIT))
+        settle()
+        val later = hook("PostToolUse", SEARCH)
+        letSync()
+        val first = hook("PostToolUse", SEARCH)
+        settle()
+        val synced = first + hook("PostToolUse", SEARCH)
+
+        assertThat(edited).startsWith("entangler: a build file changed, and Gradle is being asked how the build is set up now.")
+        assertThat(edited).contains("it cannot be said whether $SOURCE compiles for every variant the build has. That took ")
+        assertThat(edited).endsWith("This waits for it and then prints it: ${home.launcher} check $SOURCE\n")
+        assertThat(edited).doesNotContain("Ignored")
+        assertThat(later).isEqualTo(NOTHING)
+        assertThat(synced).contains("$SOURCE\\n  3:1 detekt-tr Ignored")
+        assertThat(synced).doesNotContain("a build file changed")
+    }
+
+    @Test
+    fun `a turn that ends while that sync is under way is held to wait for it, once`() {
+        changeBuild()
+        val hurried =
+            Guidance(
+                Worktrees(),
+                wirings,
+                scheduler,
+                sessions,
+                events,
+                Settings(home, mapOf("ENTANGLER_EDIT_WAIT_MS" to "0", "ENTANGLER_STOP_WAIT_MS" to "0")),
+                stats,
+                home.launcher,
+                Duration.ofHours(1),
+            )
+        hook("PostToolUse", EDIT)
+        settle()
+
+        val held = holding(hook("Stop", guidance = hurried))
+        val again = hook("Stop", ENDING_AGAIN, guidance = hurried)
+
+        assertThat(held).startsWith("entangler: a build file changed, and Gradle is being asked how the build is set up now.")
+        assertThat(held).endsWith(
+            "Before you finish, run this, which waits for it and then prints what the analyzers find: ${home.launcher} check $SOURCE\n"
+        )
+        assertThat(guidance.left("s")).isEmpty()
+        assertThat(again).isEqualTo(NOTHING)
+    }
+
+    @Test
+    fun `a turn that ends as that sync does is held by what the file is then found to hold`() {
+        changeBuild()
+        hook("PostToolUse", EDIT)
+        go.writeText("")
+
+        val stopped = holding(hook("Stop"))
+
+        assertThat(stopped).isEqualTo(naming(SOURCE))
+        assertThat(guidance.left("s").map { "${it.relPath} ${it.finding.line} ${it.finding.rule}" }).containsExactly("$SOURCE 3 Ignored")
+    }
 
     @Test
     fun `a file changed before its checkout was synced is checked once it is, against what it held before`() {

@@ -119,11 +119,36 @@ internal class DetektWiring(
 }
 
 /**
+ * What one variant of a project compiles against otherwise than the usual one, as a sync resolved both. A library from a
+ * repository is `library:<group>:<name>` and each of its jars' paths, and a project of the build is `project:<path>`.
+ *
+ * @property lacks what the usual variant compiles against and this one does not
+ * @property has what this one compiles against and the usual variant does not
+ */
+internal class Apart(
+    val lacks: List<String>,
+    val has: List<String>
+)
+
+/**
+ * What tells the compile classpaths of a project's variants apart.
+ *
+ * @property from the usual variant, which the others are told apart from, as the build names its configurations
+ * @property kinds for the main sources as `main` and the unit tests as `test`, each other variant that compiles against
+ * something else than the usual one, by the variant's name
+ */
+internal class VariantsApart(
+    val from: String,
+    val kinds: Map<String, Map<String, Apart>>
+)
+
+/**
  * @property agp the Android Gradle plugin's version, which decides lint's unless [version] overrides it
  * @property models where the project's build writes its lint models, relative to the checkout, the usual variant first
  * @property libraries what the project's sources compile against now where a lint model does not say, by kind of source set:
  * `main` and `test` when its build script was written after those models, and `androidTest` and `screenshotTest` when the
  * project has such sources. Each is a jar's path, or `project:<path>` for a project of the build
+ * @property apart what tells the compile classpaths of the project's variants apart, or null when a sync found nothing that does
  * @property variants the variants each of the project's tasks that run nothing but lint runs it for, by the task's name
  * @property groovy the jars of the Groovy the build's Gradle runs on, with which lint reads a Groovy build script
  * @property classpath the jars the Android Gradle plugin runs lint from, as the build's Gradle resolved them
@@ -137,6 +162,7 @@ internal class LintWiring(
     val baseline: String?,
     val models: List<String>,
     val libraries: Map<String, List<String>>,
+    val apart: VariantsApart?,
     val variants: Map<String, List<String>>,
     val groovy: List<String>,
     val classpath: List<String>,

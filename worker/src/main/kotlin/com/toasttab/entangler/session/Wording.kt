@@ -67,6 +67,30 @@ internal class Wording(
             )}\n"
     }
 
+    /**
+     * That whether [files] compile as their build is set up now cannot be said until a sync ends, how long that sync has run and
+     * how long the last one took, and the command that waits for it and then says. A turn that is [finishing] is told to run it.
+     * A file under [cwd], the directory the session runs in, is named from there. Past [MAX_NAMED] files the command is given
+     * [checkouts], the checkouts the files are in.
+     */
+    fun awaiting(files: List<Path>, checkouts: List<Path>, syncing: Wirings.Syncing, cwd: Path?, finishing: Boolean): String {
+        val usual = syncing.usual?.let { "That took ${it.toSeconds()} s the last time and has" } ?: "It has"
+        val within = cwd?.let { runCatching { it.toRealPath() }.getOrDefault(it) }
+        val more = files.size - MAX_NAMED
+        val named = files.take(MAX_NAMED).joinToString(" ") { named(it, within) }
+        val them = if (files.size == 1) "$named compiles" else "$named${if (more > 0) " and $more more" else ""} compile"
+        val checked = if (more > 0) checkouts.joinToString(" ") { named(it, within) } else named
+        val next =
+            if (finishing) {
+                "Before you finish, run this, which waits for it and then prints what the analyzers find:"
+            } else {
+                "What is found then reaches you with a later tool call or before you finish. This waits for it and then prints it:"
+            }
+        return "entangler: a build file changed, and Gradle is being asked how the build is set up now. Until it answers, it cannot be " +
+            "said whether $them for every variant the build has. $usual run for ${syncing.elapsed.toSeconds()} s. $next " +
+            "$command check $checked\n"
+    }
+
     /** That Gradle could not read the build as the checkout has it, with what Gradle [said] went wrong. */
     fun unconfigured(said: String): String =
         "entangler: Gradle cannot configure this build as the checkout is now, so no Gradle task will run and the analyzers here read " +

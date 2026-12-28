@@ -20,11 +20,4 @@ internal fun names(content: String, entries: List<Path>, packages: (Path) -> Set
 internal fun elsewhere(errors: List<CompileError>, variant: String): List<Finding> =
     compilerFindings(errors, false).map { it.copy(message = "does not compile for ${variant.replaceFirstChar(Char::lowercase)}: ${it.message}") }
 
-/**
- * Whether a lint model a build [written] then says what a variant compiles against now: it was written after the project's
- * build script was, at [script], and after the build's logic was, at [logic]. All are in epoch milliseconds.
- */
-internal fun current(written: Long, script: Long, logic: Long): Boolean =
-    written >= script && written >= logic
-
 private val PACKAGE = Regex("""(?m)^package\s+([\w.]+)""")

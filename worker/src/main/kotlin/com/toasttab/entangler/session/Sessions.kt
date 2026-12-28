@@ -218,6 +218,9 @@ internal class Session(
     /** What Gradle said of builds it could not configure, as far as the agent has been told. */
     val unconfigured = mutableSetOf<String>()
 
+    /** Whether the agent has been told that files it changed wait on the sync under way. */
+    var awaiting = false
+
     /**
      * Gives up the content of each file the session changed, as it was before and as it is, with the analyses of both, and
      * what the looks at its checkouts found. Which files it changed and what the agent was told of them stays.

@@ -134,23 +134,17 @@ internal class DetektAnalyzer(
 
     /**
      * The variants other than the usual one that the target is to compile for as well, each with what it compiles against: those
-     * the project's tasks that run nothing but lint build, for which a build wrote a lint model that covers the target's source
-     * set and that no change to the build script or the build's logic has followed, and that lack something on the [usual] classpath that the target names. A file
-     * that names nothing one classpath has and the other lacks compiles for both alike, so most files have none.
+     * the project's tasks that run nothing but lint build, that a sync found to compile against something else than the usual
+     * one, and that lack something on the [usual] classpath that the target names. A file that names nothing one classpath has
+     * and the other lacks compiles for both alike, so most files have none.
      */
     private fun others(target: Target, wiring: Wiring, usual: ModuleClasspath): List<Pair<String, ModuleClasspath>> {
-        val worktree = target.worktree
         val owner = wiring.owner(target.relPath) ?: return emptyList()
-        val script = owner.script?.let { worktree.root.resolve(it).toFile().lastModified() } ?: 0
         val sources = sourcesOf(target.relPath, usual.module)
         return owner.lint?.variants.orEmpty().values.flatten().distinct()
             .filter { !it.equals(usual.variant, ignoreCase = true) }
-            .mapNotNull { variant -> host.models.of(worktree, usual.module, sources, variant)?.let { variant to it } }
-            .distinctBy { (_, classpath) -> classpath.origin }
-            .filter { (_, classpath) ->
-                names(target.content, usual.entries - classpath.entries.toSet(), host.disk::packages) &&
-                    current(classpath.written, script, host.wirings.logicWritten(worktree, owner.build))
-            }
+            .mapNotNull { variant -> host.models.of(target.worktree, usual.module, sources, variant)?.let { variant to it } }
+            .filter { (_, classpath) -> names(target.content, usual.entries - classpath.entries.toSet(), host.disk::packages) }
     }
 
     override fun trim(idle: Duration) {

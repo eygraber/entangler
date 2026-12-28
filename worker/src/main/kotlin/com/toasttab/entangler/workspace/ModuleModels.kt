@@ -46,8 +46,7 @@ internal class LintOptions(
  * @property checks the lint checks the libraries on the classpath ship, which lint runs beside the build's own
  * @property modeled whether a lint model covers the sources. Without one the classpath is the main sources' with what a sync
  * found for the source set
- * @property variant the variant the lint model is of, as the build names it
- * @property written when the build wrote the lint model, in epoch milliseconds
+ * @property variant the variant the sources compile for, as the build names it
  */
 internal class ModuleClasspath(
     val module: String,
@@ -67,10 +66,31 @@ internal class ModuleClasspath(
     val modeled: Boolean,
     val checks: List<Path>,
     val variant: String,
-    val written: Long,
 ) {
     /** Names everything a compiler session for this classpath is built from. Equal for worktrees that share build outputs. */
     val identity: String = sha256(listOf(stamp, module, test, android, compileTarget, boot, entries, friends).joinToString("|"))
+
+    /** This classpath as the sources have it for [variant], which compiles against [entries] where this one's variant does against its own. */
+    fun of(variant: String, entries: List<Path>): ModuleClasspath =
+        ModuleClasspath(
+            module,
+            test,
+            android,
+            boot,
+            entries,
+            friends,
+            compileTarget,
+            manifest,
+            lint,
+            origin,
+            "$stamp|$variant|${entries.hashCode()}",
+            sources,
+            compiled,
+            uses,
+            modeled,
+            checks,
+            variant,
+        )
 }
 
 /**
@@ -92,8 +112,10 @@ internal class ModuleModels(
 ) {
     private sealed interface Library
 
+    /** A library whose jars the model names: one from a repository or a project of the build, named by [key] as a sync names it. */
     private class Jars(
-        val paths: List<Path>
+        val paths: List<Path>,
+        val key: String
     ) : Library
 
     private class Dependency(
@@ -164,9 +186,11 @@ internal class ModuleModels(
         val variant: String?
     )
 
+    /** What a look found, and the [wiring] the worktree had then. */
     private class Resolved(
         val model: Model?,
-        val classpath: ModuleClasspath?
+        val classpath: ModuleClasspath?,
+        val wiring: Wiring
     )
 
     private val resolved = Refreshed<Sources, Resolved>(fresh, UNUSED, refresher, ::monotonic, ::look)
@@ -186,7 +210,14 @@ internal class ModuleModels(
         find(worktree, module, sources, null)
 
     private fun find(worktree: Worktree, module: String, sources: String, variant: String?): ModuleClasspath? =
-        Sources(worktree, module, sources, variant).let { key -> resolved.get(key).classpath ?: resolved.again(key).classpath }
+        seen(Sources(worktree, module, sources, variant)).classpath
+
+    /**
+     * What was last seen of [sources], looked at again now when that held no classpath or the worktree's wiring has changed
+     * since, as a sync changes it: what the sync found the sources to compile against is then part of the answer at once.
+     */
+    private fun seen(sources: Sources): Resolved =
+        resolved.get(sources).takeIf { it.classpath != null && it.wiring === wiring(sources.worktree) } ?: resolved.again(sources)
 
     /**
      * The classpaths [sources] compile against for the variants the worktree's commands have asked lint for, one for each. A
@@ -196,20 +227,58 @@ internal class ModuleModels(
         preferred(worktree).mapNotNull { find(worktree, module, sources, it) }.distinctBy { it.origin }
 
     /**
-     * The classpath [sources] compile against for [variant], from a lint model the build wrote for that variant, or null when it
-     * has written none that covers them.
+     * The classpath [sources] compile against for [variant], another one than the usual: the usual variant's without what a sync
+     * found only that one to compile against, and with what it found only [variant] to. Null when the sync found nothing that
+     * tells the two apart, when [sources] are neither the main sources nor the unit tests, which every variant compiles, when
+     * the usual classpath is not that of a lint model of the variant the sync told the others apart from, or when a jar only
+     * [variant] compiles against is gone.
      */
-    fun of(worktree: Worktree, module: String, sources: String, variant: String): ModuleClasspath? =
-        find(worktree, module, sources, variant)?.takeIf { it.modeled && it.variant.equals(variant, ignoreCase = true) }
+    fun of(worktree: Worktree, module: String, sources: String, variant: String): ModuleClasspath? {
+        val kind = KINDS[sources] ?: return null
+        val found = seen(Sources(worktree, module, sources, null))
+        val model = found.model ?: return null
+        val usual = found.classpath?.takeIf { it.modeled && it.test == (kind == TEST_KIND) } ?: return null
+        val apart = found.wiring.at(module)?.lint?.apart?.takeIf { it.from.equals(usual.variant, ignoreCase = true) } ?: return null
+        val difference = apart.kinds[kind]?.entries?.firstOrNull { it.key.equals(variant, ignoreCase = true) }?.value ?: return null
+        val lacked = difference.lacks.toSet()
+        val removed = difference.lacks.mapNotNullTo(mutableSetOf(), ::jar)
+        model.libraries.forEach { library ->
+            when (library) {
+                is Jars -> if (library.key in lacked) {
+                    removed += library.paths
+                }
+
+                is Dependency -> if ("$PROJECT:${library.module.replace('/', ':')}" in lacked) {
+                    removed += offer(worktree, model.place.root, library.module).entries
+                }
+            }
+        }
+        difference.lacks.mapNotNull(::directory).forEach { removed += offer(worktree, worktree.root, it).entries }
+        val jars = difference.has.mapNotNull(::jar)
+        if (!jars.all { it.exists() }) {
+            return null
+        }
+        val gained = difference.has.mapNotNull(::directory).flatMap { offer(worktree, worktree.root, it).entries } + jars
+        return usual.of(variant, (gained + usual.entries.filter { it !in removed }).distinct())
+    }
+
+    /** The jar a line of a sync's report is, or null when the line is none. */
+    private fun jar(reported: String): Path? =
+        reported.takeIf { it.startsWith('/') }?.let(Path::of)
+
+    /** The directory of the project of the build a line of a sync's report names, or null when it names none. */
+    private fun directory(reported: String): String? =
+        reported.takeIf { it.startsWith(PROJECT) }?.removePrefix(PROJECT)?.trim(':')?.replace(':', '/')
 
     /** The model that covers [sources] now and its classpath with what has been rebuilt since [known] was read. */
     private fun look(sources: Sources, known: Resolved?): Resolved {
-        val project = wiring(sources.worktree).at(sources.module)
+        val wired = wiring(sources.worktree)
+        val project = wired.at(sources.module)
         val covering = locate(sources, project, sources.directory)
         val beyond = if (covering == null) beyond(sources, project) else null
         val place = covering ?: beyond?.let { locate(sources, project, MAIN_SOURCES) }
         val model = place?.let { known?.model?.takeIf { last -> last.place.stamp == it.stamp } ?: parse(it, sources.module) }
-        return Resolved(model, model?.let { assemble(sources.worktree, project, sources.module, it, known?.classpath, beyond) })
+        return Resolved(model, model?.let { assemble(sources.worktree, project, sources.module, it, known?.classpath, beyond) }, wired)
     }
 
     /** What a sync found that [sources] compile against, when they are a source set no lint model is written for. */
@@ -295,9 +364,10 @@ internal class ModuleModels(
                     compileNames
             }.mapNotNull { library ->
                 val jars = library.getAttribute("jars")
+                val named = library.getAttribute("name")
                 val project = library.getAttribute("project")
                 when {
-                    jars.isNotEmpty() -> Jars(jars.split(':').filter { it.isNotEmpty() }.map(Path::of).filter { it.exists() })
+                    jars.isNotEmpty() -> Jars(jars.split(':').filter { it.isNotEmpty() }.map(Path::of).filter { it.exists() }, keyOf(named))
                     project.isNotEmpty() -> Dependency(project.trim(':').replace(':', '/'))
                     else -> null
                 }
@@ -396,7 +466,6 @@ internal class ModuleModels(
             beyond == null,
             checks,
             place.coverage.variant,
-            place.coverage.stamp,
         )
     }
 
@@ -486,7 +555,22 @@ internal class ModuleModels(
 }
 
 private const val PROJECT = "project:"
+private const val LIBRARY = "library:"
 private const val LINT_CHECKS = "lint:"
+
+/** How a lint model names a library that is a project of the build: this, the project's path, and after two colons the variant. */
+private const val LOCAL = ":@@"
+
+/**
+ * What a sync calls the library a lint model calls [name]: a project of the build by its path, and one from a repository,
+ * which the model names by group, name and version, by its group and name.
+ */
+private fun keyOf(name: String): String =
+    if (name.startsWith(LOCAL)) {
+        PROJECT + name.removePrefix(LOCAL).substringBeforeLast("::")
+    } else {
+        LIBRARY + name.split(':').take(2).joinToString(":")
+    }
 
 /** A project's main source set, relative to the project. */
 internal const val MAIN_SOURCES = "src/main"
@@ -494,3 +578,7 @@ private const val UNIT_TEST = "UnitTest"
 private const val JVM_MAIN = "main"
 private const val JVM_TEST = "test"
 private val MODELED = setOf("main", "test")
+private const val TEST_KIND = "test"
+
+/** The source sets every variant compiles, each with the kind a sync tells the variants' classpaths apart for. */
+private val KINDS = mapOf(MAIN_SOURCES to "main", "src/test" to TEST_KIND)

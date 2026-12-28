@@ -121,6 +121,17 @@ internal object Scratch {
     /** The task that compiles the module's main sources for the variant [VARIANT] does not compile for, and that variant's name. */
     const val VARIANT_TASK = "compileReleaseKotlin"
     const val VARIANT_TOLD = "release"
+    const val EDITED_NAME = NAME + "Edited"
+    const val EDITED_RELATIVE = "$SOURCE_DIRECTORY/$EDITED_NAME.kt"
+
+    /** What a build script that ends with it gives every variant of the module to compile against, which the module did not have. */
+    const val ADDED = "\ndependencies {\n    implementation(project(\":labels\"))\n}\n"
+
+    /** A class that uses what [ADDED] gives every variant and what only the debug variant compiles against. */
+    const val EDITED =
+        "package $PACKAGE\n\nimport com.example.todo.debugtools.Probe\nimport com.example.todo.labels.Labels\n\n" +
+            "/** Names the build. */\nclass $EDITED_NAME {\n" +
+            "    /** What the build calls itself. */\n    fun name(): String = Labels.PREFIX + Probe.NAME\n}\n"
     const val REFERENCE_NAME = NAME + "Reference"
     const val REFERENCE_RELATIVE = "$SOURCE_DIRECTORY/$REFERENCE_NAME.kt"
 

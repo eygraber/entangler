@@ -39,8 +39,8 @@ internal class LintSettings(
     val baseline: Any?
 )
 
-/** The lint tasks the Android Gradle plugin registers for a project with a debug and a release variant, whose `lint` runs release. */
-private fun androidLint(project: Project) {
+/** The lint tasks the Android Gradle plugin registers for a project with a debug and a release variant, whose `lint` runs [usual]. */
+private fun androidLint(project: Project, usual: String = "Release") {
     val tasks = project.tasks
     for (variant in listOf("Release", "Debug")) {
         tasks.register("lint$variant", AndroidLintTask::class.java)
@@ -58,7 +58,7 @@ private fun androidLint(project: Project) {
     }
     tasks.register("generateBrokenLintModel", LintModelWriterTask::class.java)
     tasks.register("lintTextDebug", AndroidLintTextOutputTask::class.java)
-    tasks.register("lint", AndroidLintGlobalTask::class.java) { it.dependsOn("lintRelease") }
+    tasks.register("lint", AndroidLintGlobalTask::class.java) { it.dependsOn("lint$usual") }
 }
 
 private val FOLLOWED =
@@ -100,6 +100,7 @@ class LintTest {
                 "baseline" to "lint-baseline.xml",
                 "models" to listOf("build/intermediates/lint_model/Release", "build/intermediates/lint_model/Debug"),
                 "libraries" to null,
+                "apart" to null,
                 "classpath" to emptyList<String>(),
                 "variants" to FOLLOWED
             )
@@ -213,6 +214,87 @@ class LintTest {
         checkout.file("src/screenshotTestDebug/kotlin/Shot.kt")
 
         assertThat(checkout.reported().at("lint")["libraries"]).isEqualTo(mapOf("screenshotTest" to listOf("lint:$jar")))
+    }
+
+    /**
+     * An Android project whose `lint` runs debug, with the configurations its debug and release variants compile the sources
+     * named by [suffix] against: both what `implementation` declares, and each what the configuration named for it does.
+     */
+    private fun variants(suffix: String = "CompileClasspath") {
+        androidLint(project, usual = "Debug")
+        project.tasks.register("lintAnalyzeDebugUnitTest", AndroidLintAnalysisTask::class.java)
+        project.extensions.add("android", Android(LintSettings(null, null)))
+        checkout.file("repository/lib/added/1/added-1.jar")
+        checkout.file("repository/lib/added/1/added-1.pom", POM)
+        project.repositories.maven { it.url = checkout.file("repository/marker").parentFile.toURI() }
+        val type = Attribute.of("artifactType", String::class.java)
+        project.dependencies.registerTransform(ShippedChecks::class.java) {
+            it.from.attribute(type, "jar")
+            it.to.attribute(type, "android-classes-jar")
+        }
+        val shared = project.configurations.create("implementation")
+        for (variant in listOf("debug", "release")) {
+            project.configurations.create("$variant$suffix").extendsFrom(shared, project.configurations.create("${variant}Implementation"))
+        }
+        project.dependencies.add("implementation", checkout.child("shared").also { it.configurations.create("default") })
+    }
+
+    @Test
+    fun `what the usual variant compiles against and another the project lints does not is reported, and the reverse`() {
+        variants()
+        project.dependencies.add("debugImplementation", "lib:added:1")
+        project.dependencies.add("debugImplementation", checkout.child("beside").also { it.configurations.create("default") })
+        project.dependencies.add("releaseImplementation", checkout.child("quiet").also { it.configurations.create("default") })
+        val jar = checkout.file("repository/lib/added/1/added-1.jar").path
+
+        assertThat(checkout.reported().at("lint")["apart"]).isEqualTo(
+            mapOf(
+                "from" to "debug",
+                "main" to
+                    mapOf("Release" to mapOf("lacks" to listOf("library:lib:added", "project::beside", jar), "has" to listOf("project::quiet")))
+            )
+        )
+    }
+
+    @Test
+    fun `the unit tests' compile classpaths are told apart as the main sources' are`() {
+        variants("UnitTestCompileClasspath")
+        project.configurations.create("debugCompileClasspath")
+        project.dependencies.add("debugImplementation", checkout.child("beside").also { it.configurations.create("default") })
+
+        assertThat(checkout.reported().at("lint")["apart"]).isEqualTo(
+            mapOf("from" to "debug", "test" to mapOf("Release" to mapOf("lacks" to listOf("project::beside"), "has" to emptyList<String>())))
+        )
+    }
+
+    @Test
+    fun `variants that declare the same or resolve to the same are not told apart`() {
+        variants()
+        val alike = checkout.reported().at("lint")["apart"]
+        project.dependencies.add("debugImplementation", checkout.child("shared"))
+        val same = checkout.reported().at("lint")["apart"]
+
+        assertThat(alike).isNull()
+        assertThat(same).isNull()
+    }
+
+    @Test
+    fun `a variant Gradle cannot resolve whole is not told apart`() {
+        variants()
+        project.dependencies.add("debugImplementation", checkout.child("beside").also { it.configurations.create("default") })
+        project.dependencies.add("debugImplementation", "lib:missing:1")
+
+        assertThat(checkout.reported().at("lint")["apart"]).isNull()
+    }
+
+    @Test
+    fun `a project that is not an Android one has no variants to tell apart`() {
+        androidLint(project, usual = "Debug")
+        project.configurations.create("debugCompileClasspath").extendsFrom(project.configurations.create("debugImplementation"))
+        project.configurations.create("releaseCompileClasspath")
+        project.dependencies.add("debugImplementation", checkout.child("beside").also { it.configurations.create("default") })
+
+        assertThat(checkout.reported().at("lint")["apart"]).isNull()
     }
 
     @Test
