@@ -51,35 +51,37 @@ internal class Register : IsolatedAction<Project> {
             val root = project.providers.systemProperty("entangler.root").get()
             val read = lazy { ProjectReader(project, root).read() }
             task.model.set(project.provider { read.value.project })
-            task.states.set(project.provider { read.value.states })
+            task.shared.set(
+                project.provider { read.value.shared.flatMap { (section, held) -> held.map { (id, json) -> "$section/$id" to json } }.toMap() }
+            )
             task.target.set(File(project.providers.systemProperty("entangler.out").get(), "${project.path.replace(':', '%')}.json"))
         }
     }
 }
 
-/** Writes what a project reported, and each Spotless step it names that no project has written yet. */
+/** Writes what a project reported, and what its sections share that no project has written yet. */
 abstract class ModelTask : DefaultTask() {
     /** The project's part of the model, as JSON. */
     @get:Input
     abstract val model: Property<String>
 
-    /** Each Spotless step the project's formats name, as JSON, by its id. */
+    /** What the project's sections share with other projects', as JSON, by `<section>/<id>`. */
     @get:Input
-    abstract val states: MapProperty<String, String>
+    abstract val shared: MapProperty<String, String>
 
-    /** Where the project's part of the model goes. The steps go into `states` beside it. */
+    /** Where the project's part of the model goes. What is shared goes into `shared/<section>` beside it. */
     @get:OutputFile
     abstract val target: RegularFileProperty
 
     @TaskAction
     fun write() {
         val file = target.get().asFile
-        val directory = File(file.parentFile, "states")
-        directory.mkdirs()
-        states.get().forEach { (id, state) ->
+        val directory = File(file.parentFile, "shared")
+        shared.get().forEach { (id, json) ->
             val written = File(directory, "$id.json")
             if (!written.exists()) {
-                written.writeText(state)
+                written.parentFile.mkdirs()
+                written.writeText(json)
             }
         }
         file.writeText(model.get())

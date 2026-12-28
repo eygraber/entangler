@@ -27,12 +27,12 @@ import org.gradle.api.tasks.TaskProvider
  * @property opaque whether running the task does more than run those: a dependency is a task of another project or names no
  * task, or, in a [TaskGraph], the task has work of its own
  */
-internal class Needs(
+class Needs(
     val names: List<String>,
     val opaque: Boolean
 )
 
-internal fun ProjectReader.needs(owner: Task): Needs {
+fun ProjectReader.needs(owner: Task): Needs {
     val wanted = mutableListOf<String>()
     var opaque = false
 
@@ -81,7 +81,7 @@ private fun ProjectReader.local(reference: String): String? {
  * @property umbrellas the tasks that run analyzers among other work
  * @property checked the tasks `check` depends on, directly or through other tasks
  */
-internal class TaskGraph(
+class TaskGraph(
     reader: ProjectReader
 ) {
     private val analysis = reader.analysis
@@ -92,8 +92,9 @@ internal class TaskGraph(
     val checked: Set<String>
 
     init {
+        val heavy = HEAVY + reader.owned
         for ((name, type) in reader.types) {
-            if (name in analysis || name == TASK || HEAVY.any(type::startsWith)) {
+            if (name in analysis || name == TASK || heavy.any(type::startsWith)) {
                 continue
             }
             try {
@@ -148,8 +149,6 @@ private val HEAVY =
         "com.android.",
         "org.jetbrains.kotlin.",
         "com.google.devtools.ksp.",
-        "com.diffplug.",
-        "dev.detekt.",
         "org.gradle.api.tasks.",
         "org.gradle.jvm.",
         "org.gradle.language.",

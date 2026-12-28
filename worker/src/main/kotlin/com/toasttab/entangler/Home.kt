@@ -17,13 +17,14 @@ package com.toasttab.entangler
 
 import java.nio.file.Path
 import kotlin.io.path.exists
+import kotlin.io.path.listDirectoryEntries
 
 /**
  * Where a worker keeps what it writes, each kind in a directory of its own. The launcher decides them and names them to the
  * worker it starts.
  *
  * @property logs the logs and the stats
- * @property cache what can be made again: synced models, lint's cache, the last answer about a newer version and scratch files
+ * @property cache what can be made again: synced models, the analyzers' caches, the last answer about a newer version and scratch files
  * @property run the socket and the lock, in a directory only the person can read
  * @property config the mode, once someone sets it
  */
@@ -60,10 +61,24 @@ internal class Home(
     val scratch: Path = directories.cache.resolve("tmp")
     val sync: Path = directories.cache.resolve("sync")
     val syncScript: Path = distribution.resolve("sync/model.init.gradle")
-    val syncLogic: Path = distribution.resolve("sync/sync.jar")
+    val syncLogic: Path = distribution.resolve("sync")
+
+    /** Where the jars of analyzers and harnesses that are not part of the installation go. */
+    val extensions: Path = root.resolve("extensions")
     val tools: Path = distribution.resolve("tools")
     val launcher: Path = root.resolve("bin/entangle")
+
+    /** The jars in [extensions], in the order of their names. */
+    fun extensionJars(): List<Path> =
+        jarsIn(extensions)
+
+    /** The jars a sync loads into the build it reads: the sync's own, the analyzers' readers and the extensions. */
+    fun syncJars(): List<Path> =
+        jarsIn(syncLogic) + extensionJars()
 }
+
+private fun jarsIn(directory: Path): List<Path> =
+    runCatching { directory.listDirectoryEntries("*.jar").sorted() }.getOrDefault(emptyList())
 
 /**
  * The installation at [root] with the port and the directories the launcher named in [environment], or null when it names

@@ -37,7 +37,7 @@ class HostTest {
 
     @Test
     fun `a module whose lint model no worktree has built has no classpath yet`() {
-        val app = """{"path": ":app", "dir": "app", "lint": {"agp": "9.5.1", "models": ["app/build/model/debug"]}}"""
+        val app = """{"path": ":app", "dir": "app", "compile": {"models": ["app/build/model/debug"]}, "sections": {"lint": {"agp": "9.5.1"}}}"""
 
         assertThat(missingClasspath(app)).isEqualTo("no worktree has built a lint model that covers app/src/main")
     }

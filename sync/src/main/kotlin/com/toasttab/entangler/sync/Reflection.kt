@@ -25,7 +25,7 @@ import java.lang.reflect.Modifier
  * its module after a dollar sign.
  */
 @Suppress("UNCHECKED_CAST")
-internal fun <T> Any.read(name: String): T {
+fun <T> Any.read(name: String): T {
     val getter = "get${name.replaceFirstChar(Char::uppercaseChar)}"
     val method =
         javaClass.methods.firstOrNull {
@@ -35,7 +35,7 @@ internal fun <T> Any.read(name: String): T {
 }
 
 /** [read], or null when this object has no such property. */
-internal fun <T> Any.readOrNull(name: String): T? =
+fun <T> Any.readOrNull(name: String): T? =
     try {
         read(name)
     } catch (_: NoSuchMethodException) {
@@ -43,7 +43,7 @@ internal fun <T> Any.readOrNull(name: String): T? =
     }
 
 /** The value of the field [name] that this object's class or one above it declares, or null without one. */
-internal fun Any.field(name: String): Any? {
+fun Any.field(name: String): Any? {
     var type: Class<*>? = javaClass
     while (type != null) {
         val found = type.declaredFields.firstOrNull { it.name == name }
@@ -57,11 +57,11 @@ internal fun Any.field(name: String): Any? {
 }
 
 /** Whether [type] or one above it is, or implements, the class or interface named [name]. */
-internal fun implements(type: Class<*>?, name: String): Boolean =
+fun implements(type: Class<*>?, name: String): Boolean =
     type != null && (type.name == name || implements(type.superclass, name) || type.interfaces.any { implements(it, name) })
 
 /** What [method] returns on [owner], or for a static method on null. A failure inside it is thrown as itself. */
-internal fun call(method: Method, owner: Any?, vararg arguments: Any?): Any? {
+fun call(method: Method, owner: Any?, vararg arguments: Any?): Any? {
     method.isAccessible = true
     try {
         return method.invoke(owner, *arguments)

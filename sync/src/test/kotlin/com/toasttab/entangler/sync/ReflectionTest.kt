@@ -74,4 +74,13 @@ class ReflectionTest {
         assertThat(held.field("hidden")).isEqualTo("from the base")
         assertThat(held.field("absent")).isNull()
     }
+
+    @Test
+    fun `a type implements what it or a type above it is named or declares`() {
+        assertThat(implements(ArrayList::class.java, "java.util.ArrayList")).isTrue()
+        assertThat(implements(ArrayList::class.java, "java.util.AbstractList")).isTrue()
+        assertThat(implements(ArrayList::class.java, "java.util.Collection")).isTrue()
+        assertThat(implements(ArrayList::class.java, "java.util.Map")).isFalse()
+        assertThat(implements(null, "java.util.Map")).isFalse()
+    }
 }

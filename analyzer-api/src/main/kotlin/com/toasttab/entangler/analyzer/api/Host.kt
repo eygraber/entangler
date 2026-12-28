@@ -95,7 +95,7 @@ interface Build {
     /** The classpath [sources] of [module] compile against for [variant], another one than the usual, or null when nothing tells the two apart. */
     fun classpath(checkout: Checkout, module: String, sources: String, variant: String): ModuleClasspath?
 
-    /** The classpaths [sources] of [module] compile against for the variants the checkout's commands have asked lint for. */
+    /** The classpaths [sources] of [module] compile against for the variants the checkout's commands have asked for. */
     fun asked(checkout: Checkout, module: String, sources: String): List<ModuleClasspath>
 
     /** The artifact at [relPath] as built in this checkout, else the most recently built copy in another worktree of its repository. */
@@ -125,8 +125,8 @@ interface Synced {
     /** The nearest synced project whose directory holds [relPath]. */
     fun owner(relPath: String): ProjectWiring?
 
-    /** The Spotless step a format names as [id]. */
-    fun state(id: String): StepState?
+    /** What the sections of the reader [section] share under [id], as its [SectionParser] read it. */
+    fun shared(section: String, id: String): Any?
 }
 
 /** Where the tool halves of analyzers run: isolated class loaders, each over one tool's jars. */

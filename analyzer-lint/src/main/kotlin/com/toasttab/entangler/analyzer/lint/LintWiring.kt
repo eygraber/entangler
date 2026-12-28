@@ -1,0 +1,71 @@
+/*
+ * Copyright (c) 2026 Toast, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.toasttab.entangler.analyzer.lint
+
+import com.toasttab.entangler.analyzer.api.ProjectWiring
+import com.toasttab.entangler.analyzer.api.SectionParser
+import com.toasttab.entangler.analyzer.api.Sharing
+import com.toasttab.entangler.analyzer.api.bool
+import com.toasttab.entangler.analyzer.api.obj
+import com.toasttab.entangler.analyzer.api.str
+import com.toasttab.entangler.analyzer.api.strings
+import kotlinx.serialization.json.JsonObject
+
+/**
+ * @property agp the Android Gradle plugin's version, which decides lint's unless [version] overrides it
+ * @property variants the variants each of the project's tasks that run nothing but lint runs it for, by the task's name
+ * @property groovy the jars of the Groovy the build's Gradle runs on, with which lint reads a Groovy build script
+ * @property classpath the jars the Android Gradle plugin runs lint from, as the build's Gradle resolved them
+ * @property unable why Gradle could not resolve those jars, or null when it did
+ * @property dependencies whether the project's lint also judges the projects it depends on, as part of itself
+ */
+class LintWiring(
+    val agp: String?,
+    val version: String?,
+    val checks: List<String>,
+    val config: String?,
+    val baseline: String?,
+    val variants: Map<String, List<String>>,
+    val groovy: List<String>,
+    val classpath: List<String>,
+    val unable: String?,
+    val dependencies: Boolean,
+)
+
+/** The project's Android lint as it reported it, or null for a project without lint tasks. */
+internal val ProjectWiring.lint: LintWiring?
+    get() = section(LintSections.id) as LintWiring?
+
+/** Reads the Android lint a project reported. */
+internal object LintSections : SectionParser {
+    override val id: String = "lint"
+
+    override fun project(section: JsonObject, sharing: Sharing): LintWiring =
+        LintWiring(
+            agp = section.str("agp")?.let(sharing::text),
+            version = section.str("version")?.let(sharing::text),
+            checks = sharing.texts(section.strings("checks")),
+            config = section.str("config")?.let(sharing::text),
+            baseline = section.str("baseline")?.let(sharing::text),
+            variants = section.obj("variants")?.let { reported ->
+                reported.keys.associateWith { sharing.texts(reported.strings(it)) }
+            }.orEmpty(),
+            groovy = sharing.texts(section.strings("groovy")),
+            classpath = sharing.jars(section.strings("classpath")),
+            unable = section.str("unable"),
+            dependencies = section.bool("dependencies"),
+        )
+}

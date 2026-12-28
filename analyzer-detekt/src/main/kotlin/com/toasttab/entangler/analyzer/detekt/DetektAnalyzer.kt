@@ -17,9 +17,6 @@ package com.toasttab.entangler.analyzer.detekt
 
 import com.toasttab.entangler.analyzer.api.Analyzer
 import com.toasttab.entangler.analyzer.api.Checkout
-import com.toasttab.entangler.analyzer.api.CompilerSettings
-import com.toasttab.entangler.analyzer.api.DetektTask
-import com.toasttab.entangler.analyzer.api.DetektWiring
 import com.toasttab.entangler.analyzer.api.Finding
 import com.toasttab.entangler.analyzer.api.Ground
 import com.toasttab.entangler.analyzer.api.Host
@@ -42,6 +39,9 @@ import com.toasttab.entangler.analyzer.api.steady
 import com.toasttab.entangler.analyzer.api.tool.ToolReply
 import com.toasttab.entangler.analyzer.api.tool.ToolRequest
 import com.toasttab.entangler.analyzer.api.topLevelNames
+import com.toasttab.entangler.analyzer.detekt.CompilerSettings
+import com.toasttab.entangler.analyzer.detekt.DetektTask
+import com.toasttab.entangler.analyzer.detekt.DetektWiring
 import com.toasttab.entangler.analyzer.detekt.settings.DetektCompiler
 import com.toasttab.entangler.analyzer.detekt.settings.DetektSettings
 import com.toasttab.entangler.analyzer.detekt.settings.DetektSource
@@ -177,14 +177,13 @@ internal class DetektAnalyzer(
 
     /**
      * The variants other than the usual one that the target is to compile for as well, each with what it compiles against: those
-     * the project's tasks that run nothing but lint build, that a sync found to compile against something else than the usual
-     * one, and that lack something on the [usual] classpath that the target names. A file that names nothing one classpath has
+     * that a sync found to compile against something else than the usual one, and that lack something on the [usual] classpath that the target names. A file that names nothing one classpath has
      * and the other lacks compiles for both alike, so most files have none.
      */
     private fun others(target: Target, wiring: Synced, usual: ModuleClasspath): List<Pair<String, ModuleClasspath>> {
         val owner = wiring.owner(target.relPath) ?: return emptyList()
         val sources = sourcesOf(target.relPath, usual.module)
-        return owner.lint?.variants.orEmpty().values.flatten().distinct()
+        return owner.compile?.apart?.variants.orEmpty()
             .filter { !it.equals(usual.variant, ignoreCase = true) }
             .mapNotNull { variant -> host.build.classpath(target.checkout, usual.module, sources, variant)?.let { variant to it } }
             .filter { (_, classpath) -> names(target.content, usual.entries - classpath.entries.toSet(), host.files::packages) }

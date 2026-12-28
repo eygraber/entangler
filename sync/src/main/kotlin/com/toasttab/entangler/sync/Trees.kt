@@ -30,7 +30,7 @@ import java.nio.file.Path
  * Nothing is walked: a tree is reported as its directory and patterns. One that is narrowed by more than patterns can tell, by
  * a test or by two lists of patterns to include at once, is reported as `inexact` with the patterns that can be told.
  */
-internal fun ProjectReader.trees(held: Any?): List<Entry> {
+fun ProjectReader.trees(held: Any?): List<Entry> {
     val found = mutableListOf<Entry>()
 
     fun add(value: Any?) {

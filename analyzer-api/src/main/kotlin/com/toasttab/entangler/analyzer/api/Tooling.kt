@@ -19,12 +19,16 @@ package com.toasttab.entangler.analyzer.api
  * What a sync reported of a checkout's builds.
  *
  * @property projects each project as last synced
- * @property states the Spotless steps the projects name
+ * @param shared what the projects' sections share, as their parsers read it, by the reader's id
  */
 class Reported(
     val projects: Collection<ProjectWiring>,
-    val states: Collection<StepState>
-)
+    private val shared: Map<String, Collection<Any>>
+) {
+    /** What the sections of the reader [section] share. */
+    fun shared(section: String): Collection<Any> =
+        shared[section].orEmpty()
+}
 
 /**
  * What the Gradle tasks that run an analyzer read and the analyzer here does not.

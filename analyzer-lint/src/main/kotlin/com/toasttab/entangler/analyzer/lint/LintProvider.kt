@@ -18,9 +18,12 @@ package com.toasttab.entangler.analyzer.lint
 import com.toasttab.entangler.analyzer.api.Analyzer
 import com.toasttab.entangler.analyzer.api.AnalyzerProvider
 import com.toasttab.entangler.analyzer.api.Host
+import com.toasttab.entangler.analyzer.api.SectionParser
 
 /** Android lint, for the worker to find. */
 internal class LintProvider : AnalyzerProvider {
+    override val sections: List<SectionParser> = listOf(LintSections)
+
     override fun analyzers(host: Host): List<Analyzer> {
         System.setProperty("kotlin.environment.keepalive", "true")
         System.setProperty("android.lint.skip.bytecode.verifier", "true")

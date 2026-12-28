@@ -33,7 +33,7 @@ internal class DetektStandIn(
      * model the module's classpath is read from either.
      */
     override fun able(project: ProjectWiring): Boolean =
-        project.detekt?.alike(typed) != false && (!typed || project.lint != null)
+        project.detekt?.alike(typed) != false && (!typed || project.compile != null)
 
     override fun unread(reported: Reported): Unread =
         Unread(

@@ -17,6 +17,7 @@ package com.toasttab.entangler
 
 import com.toasttab.entangler.analyzer.api.Analyzer
 import com.toasttab.entangler.analyzer.api.Ground
+import com.toasttab.entangler.analyzer.api.SectionParser
 
 /**
  * The analyzers the worker hosts, and what they say of themselves.
@@ -24,6 +25,7 @@ import com.toasttab.entangler.analyzer.api.Ground
  * @param load makes the analyzers, when one is first asked for
  */
 internal class Roster(
+    val parsers: List<SectionParser>,
     load: () -> List<Analyzer>
 ) {
     /** Costliest first. */

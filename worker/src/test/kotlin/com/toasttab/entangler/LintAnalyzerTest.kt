@@ -42,7 +42,8 @@ private const val ROOT_PROJECT = """{"path": ":", "dir": ""}"""
 
 /** What lint's plan for a Kotlin file says of why it is skipped, in a build whose sync reported [resolved] of the jars lint runs from. */
 private fun skipped(resolved: String): String {
-    val app = """{"path": ":app", "dir": "app", "script": "app/build.gradle", "lint": {"agp": "9.5.1", "models": [], $resolved}}"""
+    val lint = """{"agp": "9.5.1", $resolved}"""
+    val app = """{"path": ":app", "dir": "app", "script": "app/build.gradle", "compile": {"models": []}, "sections": {"lint": $lint}}"""
     val engine = SyncedEngine(ROOT_PROJECT, app)
     return (LintAnalyzer(engine.host).plan(engine.target("app/src/main/kotlin/A.kt", "class A\n")) as Plan.Skip).reason
 }

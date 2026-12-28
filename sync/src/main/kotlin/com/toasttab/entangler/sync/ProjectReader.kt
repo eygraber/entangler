@@ -23,36 +23,41 @@ import org.gradle.api.artifacts.FileCollectionDependency
 import org.gradle.api.artifacts.ProjectDependency
 import org.gradle.api.tasks.SourceSetContainer
 import java.io.File
+import java.security.MessageDigest
+import java.util.HexFormat
+import java.util.ServiceLoader
 
 /** One JSON object of the model, with its keys in the order they were set. */
-internal typealias Entry = MutableMap<String, Any?>
+typealias Entry = MutableMap<String, Any?>
 
-internal fun entry(vararg pairs: Pair<String, Any?>): Entry =
+/** An [Entry] of [pairs]. */
+fun entry(vararg pairs: Pair<String, Any?>): Entry =
     linkedMapOf(*pairs)
 
 /**
  * What one project reported.
  *
  * @property project the project's part of the model, as JSON
- * @property states each Spotless step the project's formats name, as JSON, by the id the model names it by
+ * @property shared what its sections share with other projects' sections, as JSON, by the section's id and then the id the
+ * section names it by
  */
-internal class Model(
+class Model(
     val project: String,
-    val states: Map<String, String>
+    val shared: Map<String, Map<String, String>>
 )
 
 /**
  * Reads how one project's build wires its static analysis from what its configured tasks, extensions and configurations hold.
- * Project sources are neither compiled nor run. Dependencies are resolved for the analyzers' jars, rule jars, compiler plugins,
- * compile classpaths, the Spotless steps, which Spotless resolves as it does for its own tasks, and the buf plugin's executable
- * and configuration.
+ * Project sources are neither compiled nor run. Dependencies are resolved for the compile classpaths and for what the
+ * analyzers' [SectionReader]s read.
  *
  * @param root the checkout the build is in, which paths inside it are reported relative to
  */
-internal class ProjectReader(
+class ProjectReader(
     val project: Project,
     val root: String
 ) {
+    /** The checkout's directory, with links followed. */
     val checkout: String = File(root).canonicalPath
 
     /** Each task's type, by the task's name, without creating the task. */
@@ -62,21 +67,18 @@ internal class ProjectReader(
     val types: Map<String, String> = classes.mapValues { it.value.name }
 
     /** The analyzer each task that only runs one analyzer runs, by the task's name. */
-    val analysis = linkedMapOf<String, String>()
+    val analysis: MutableMap<String, String> = linkedMapOf()
 
-    /** The compiler plugin jars resolved so far, or why they could not be, by what the configurations they came from declare. */
-    val pluginJars = hashMapOf<List<List<String>>, Result<List<String>>>()
+    /** What the names of the types of the tasks the analyzers' plugins register start with. */
+    internal val owned: List<String> = READERS.flatMap { it.owns }
 
+    /** What says what the project's sources compile against. */
+    val compilation: Compilation by lazy { compilation() }
+
+    /** What the project reports. */
     fun read(): Model {
-        val detektTasks = detektTasks()
-        detektTasks.forEach { analysis[it["name"] as String] = if (it["typed"] == true) "detekt-tr" else "detekt" }
-        val lint = lint()
-        val states = linkedMapOf<String, String>()
-        val spotless = spotless(states)
-        val buf = buf()
+        val sections = READERS.mapNotNull { reader -> reader.read(this)?.let { reader.id to it } }
         val graph = TaskGraph(this)
-        detektTasks.forEach { it["checked"] = it["name"] in graph.checked }
-        lint?.let { it.model["variants"] = it.followed(graph) }
         val reported =
             entry(
                 "path" to project.path,
@@ -84,16 +86,15 @@ internal class ProjectReader(
                 "script" to project.buildFile.takeIf { it.exists() }?.let(::rel),
                 "sets" to File(project.projectDir, "src").list().orEmpty().sorted(),
                 "included" to if (project.path == ":") project.gradle.includedBuilds.map { rel(it.projectDir) } else emptyList(),
-                "detekt" to detektTasks.takeIf { it.isNotEmpty() }?.let(::detekt),
-                "lint" to lint?.model,
-                "spotless" to spotless,
-                "buf" to buf,
-                "offers" to offers(lint?.usual.orEmpty()),
+                "compile" to compilation.entry,
+                "sections" to sections.associateTo(linkedMapOf()) { (id, section) -> id to section.entry(graph) },
+                "offers" to offers(compilation.usual),
                 "classes" to classes(),
                 "tasks" to graph.tasks,
                 "umbrellas" to graph.umbrellas
             )
-        return Model(JsonOutput.toJson(reported), states)
+        val shared = sections.filter { it.second.shared.isNotEmpty() }.associate { (id, section) -> id to section.shared }
+        return Model(JsonOutput.toJson(reported), shared)
     }
 
     /** [file]'s path inside the checkout, or its whole path outside it. */
@@ -106,6 +107,7 @@ internal class ProjectReader(
         }
     }
 
+    /** The task named [name], which is created when it has not been. */
     fun task(name: String): Task =
         project.tasks.named(name).get()
 
@@ -159,3 +161,11 @@ internal class ProjectReader(
 }
 
 private const val UNABLE_LENGTH = 300
+
+/** The analyzers' readers on the classpath this class was loaded from, in the order of their ids. */
+private val READERS: List<SectionReader> =
+    ServiceLoader.load(SectionReader::class.java, SectionReader::class.java.classLoader).sortedBy { it.id }
+
+/** The SHA-256 of [bytes], in hexadecimal. */
+fun sha256(bytes: ByteArray): String =
+    HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))

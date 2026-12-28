@@ -167,6 +167,10 @@ interface Analyzer {
 
 /** What an analyzer module registers in `META-INF/services` for the worker to find. */
 interface AnalyzerProvider {
+    /** What reads the sections the module's readers in the sync report. */
+    val sections: List<SectionParser>
+        get() = emptyList()
+
     /** The module's analyzers, which ask [host] for everything they need of the worker. */
     fun analyzers(host: Host): List<Analyzer>
 }

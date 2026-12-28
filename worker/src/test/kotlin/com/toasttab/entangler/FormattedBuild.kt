@@ -203,15 +203,15 @@ internal class FormattedBuild(
 
     /** What the root project reported at the last sync. */
     fun rootProject(): ProjectWiring =
-        WiringReader().project("", parseObject(reported.resolve("%.json").readText())!!)
+        WiringReader(builtIn.parsers).project("", parseObject(reported.resolve("%.json").readText())!!)
 
     /** What the `other` project reported at the last sync. */
     fun otherProject(): ProjectWiring =
-        WiringReader().project("", parseObject(reported.resolve("%other.json").readText())!!)
+        WiringReader(builtIn.parsers).project("", parseObject(reported.resolve("%other.json").readText())!!)
 
     /** The Spotless step the last sync wrote as [id]. */
     fun state(id: String): JsonObject =
-        parseObject(reported.resolve("states/$id.json").readText())!!
+        parseObject(reported.resolve("shared/spotless/$id.json").readText())!!
 }
 
 /**

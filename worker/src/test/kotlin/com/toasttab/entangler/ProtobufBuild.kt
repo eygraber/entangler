@@ -147,11 +147,11 @@ internal class ProtobufBuild {
 
     /** What the project named [name] reported at the last sync. */
     fun project(name: String): ProjectWiring =
-        WiringReader().project("", parseObject(reported.resolve("%$name.json").readText())!!)
+        WiringReader(builtIn.parsers).project("", parseObject(reported.resolve("%$name.json").readText())!!)
 
     /** The Spotless step the last sync wrote as [id]. */
     fun state(id: String): JsonObject =
-        parseObject(reported.resolve("states/$id.json").readText())!!
+        parseObject(reported.resolve("shared/spotless/$id.json").readText())!!
 }
 
 /**
