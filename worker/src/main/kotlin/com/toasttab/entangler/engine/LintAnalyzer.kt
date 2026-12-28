@@ -2,6 +2,7 @@ package com.toasttab.entangler.engine
 
 import com.toasttab.entangler.bridge.protocol.LintProtocol
 import com.toasttab.entangler.bridge.protocol.LintRequest
+import com.toasttab.entangler.bridge.protocol.LintSource
 import com.toasttab.entangler.descendants
 import com.toasttab.entangler.parseXml
 import com.toasttab.entangler.sha256
@@ -12,6 +13,7 @@ import com.toasttab.entangler.workspace.MAIN_SOURCES
 import com.toasttab.entangler.workspace.ModuleClasspath
 import com.toasttab.entangler.workspace.PROJECT_SCRIPTS
 import com.toasttab.entangler.workspace.isResource
+import com.toasttab.entangler.workspace.readSource
 import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
@@ -42,6 +44,7 @@ internal class LintAnalyzer(
      * @property around the other files of the checkout the run reads where they are, relative to it
      * @property beside the other resource files lint is given with a resource file, relative to the checkout
      * @property manifest the manifest lint is given as the module's merged one, or null for a module that has none
+     * @property named the module's Kotlin files that a Kotlin file names, which lint reads as source with it
      */
     private class Inputs(
         val target: Target,
@@ -55,6 +58,7 @@ internal class LintAnalyzer(
         val around: List<String>,
         val beside: List<String>,
         val manifest: LintManifest?,
+        val named: List<LintSource>,
     )
 
     /**
@@ -78,12 +82,13 @@ internal class LintAnalyzer(
     )
 
     /**
-     * What one lint run produced.
+* What one lint run produced.
      *
      * @property issues what lint reported, or null when it wrote no report
      * @property cold whether the run built its compiler environment
      * @property mergedManifest whether a check read the module's merged manifest
      * @property gathered the issues whose checks gathered what they found across files
+     * @property leftOut the issues it did not check because their checks list the module's files
      */
     private class Report(
         val exit: Int,
@@ -91,6 +96,7 @@ internal class LintAnalyzer(
         val cold: Boolean,
         val mergedManifest: Boolean,
         val gathered: Set<String>,
+        val leftOut: List<String>
     )
 
     private val loaders = Loaders(LintProtocol::class.java, "com.toasttab.entangler.bridge.lint.LintBridge")
@@ -140,20 +146,34 @@ internal class LintAnalyzer(
             classpaths.map { classpath ->
                 val loaded = checks + classpath.checks
                 val manifest = lintManifest(worktree.root, classpath, disk, mergedFrom)
-                val inputs = Inputs(target, lint.config, toolClasspath, toolStamp, loaded, baseline, classpath, kind, around, beside, manifest)
+                val named = if (kind == Kind.KOTLIN) named(target, classpath) else emptyList()
+                val inputs =
+                    Inputs(target, lint.config, toolClasspath, toolStamp, loaded, baseline, classpath, kind, around, beside, manifest, named)
                 val settings =
                     loaded + listOf(config, baseline) + (around + beside).map { worktree.root.resolve(it) } + manifest?.reads.orEmpty()
-                inputs to listOf(toolStamp, disk.identity(settings), manifest?.unsure.orEmpty(), environment(inputs)).joinToString("#")
+                val read = sha256(named.joinToString("|") { "${it.path}:${sha256(it.content)}" })
+                inputs to listOf(toolStamp, disk.identity(settings), manifest?.unsure.orEmpty(), environment(inputs), read).joinToString("#")
             }
         val first = runs.first().first
         val kept = Plan.Session("$id:${environment(first)}", "$id:${first.classpath.origin}", runs.map { environment(it.first) })
         return Plan.Run(runs.joinToString("+") { it.second }, kept) { together(runs.map { analyze(it.first) }) }
     }
 
+    /** The module's Kotlin files that the target names, up to [MAX_NAMED_SOURCES], each as it is on disk. */
+    private fun named(target: Target, classpath: ModuleClasspath): List<LintSource> =
+        named(target.worktree.root.resolve(target.relPath), target.content, classpath.sources) { host.disk.names(it, ::topLevelNames) }
+            .take(MAX_NAMED_SOURCES)
+            .mapNotNull { file -> readSource(file)?.let { LintSource(file.toString(), it) } }
+
     /** What lint finds for every variant the file is linted for: each finding once, or the first run that did not come out whole. */
     private fun together(verdicts: List<Verdict>): Verdict =
         verdicts.firstOrNull { it.outcome != Outcome.OK }
-            ?: Verdict(Outcome.OK, verdicts.flatMap { it.findings }.distinct(), cold = verdicts.any { it.cold })
+            ?: Verdict(
+                outcome = Outcome.OK,
+                findings = verdicts.flatMap { it.findings }.distinct(),
+                note = verdicts.firstNotNullOfOrNull { it.note },
+                cold = verdicts.any { it.cold },
+            )
 
     /**
      * The main sources' classpath of the [module] that a Gradle script or a resource file is in, for the lint options and the
@@ -216,7 +236,8 @@ internal class LintAnalyzer(
                     it.file.endsWith(inputs.target.relPath) && it.line > 0 && !beyond(inputs, it)
             }
                 .map { Finding(id, it.id, it.message, it.line, it.column) }
-        return Verdict(Outcome.OK, findings, cold = report.cold)
+        val note = report.leftOut.takeIf { it.isNotEmpty() }?.let { "$LEFT_OUT ${it.joinToString(", ")}" }
+        return Verdict(Outcome.OK, findings, note, report.cold)
     }
 
     /**
@@ -277,6 +298,7 @@ internal class LintAnalyzer(
                     empty = emptyDirectory.toString(),
                     path = shadow.file.toString(),
                     content = target.content,
+                    beside = inputs.named,
                     checkTestSources = options.checkTestSources,
                     everyResource = inputs.kind == Kind.RESOURCE,
                     mergedManifest = inputs.manifest?.unsure == null,
@@ -287,7 +309,8 @@ internal class LintAnalyzer(
                 if (report.exists()) issues(report, shadow) else null,
                 !reply.reused,
                 reply.mergedManifest,
-                reply.gathered.toSet()
+                reply.gathered.toSet(),
+                reply.leftOut
             )
         }
 
@@ -400,6 +423,7 @@ internal fun declaredInSources(module: Path, message: String, exists: (Path) -> 
 
 private val SEVERITY_FLAGS = listOf("--fatal" to "FATAL", "--error" to "ERROR", "--warning" to "WARNING", "--info" to "INFORMATIONAL")
 private const val INTERNAL_ERROR = "LintError"
+private const val LEFT_OUT = "not checked, because they list the module's files:"
 private const val GROOVY_SCRIPT = ".gradle"
 private const val XML = ".xml"
 private const val UNREPORTED = "the build was synced before a sync reported lint's jars: sync again"

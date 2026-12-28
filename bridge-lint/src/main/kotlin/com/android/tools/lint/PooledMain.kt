@@ -1,6 +1,7 @@
 package com.android.tools.lint
 
 import com.android.tools.lint.client.api.LintDriver
+import com.android.tools.lint.client.api.LintListener
 import com.android.tools.lint.client.api.LintRequest
 import com.android.tools.lint.client.api.UastParser
 import com.android.tools.lint.detector.api.Issue
@@ -11,12 +12,17 @@ import com.android.tools.lint.detector.api.Scope
 import com.toasttab.entangler.bridge.Leftovers
 import com.toasttab.entangler.bridge.RebuiltJars
 import com.toasttab.entangler.bridge.kotlinFile
+import com.toasttab.entangler.bridge.lint.DirectoryReaders
+import com.toasttab.entangler.bridge.lint.InMemoryClasses
 import com.toasttab.entangler.bridge.lint.InMemoryResolution
 import com.toasttab.entangler.bridge.lint.Seat
+import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaPlatformInterface
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.platform.projectStructure.KotlinProjectStructureProvider
+import org.jetbrains.kotlin.analysis.api.projectStructure.KaDanglingFileModule
 import org.jetbrains.kotlin.analysis.api.projectStructure.KaSourceModule
+import org.jetbrains.kotlin.analysis.api.projectStructure.explicitModule
 import org.jetbrains.kotlin.analysis.api.standalone.base.projectStructure.KotlinStaticProjectStructureProvider
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.uast.UFile
@@ -25,6 +31,7 @@ import org.w3c.dom.Document
 import java.io.File
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
+import java.nio.file.Path
 
 /**
  * Lint's command-line entry point with one difference: the compiler environment for a classpath is built once, kept in its
@@ -46,6 +53,8 @@ import java.lang.reflect.Method
  * @param seat where the environment for this run's classpath is kept; the caller holds it for the whole run
  * @param emptyDirectory an existing directory with nothing in it, used as the kept environment's only source root
  * @param file where the content under analysis is on disk, as the lint project lists it
+ * @param beside other Kotlin files of the module by path, served from memory with it, so that what the content uses of them
+ * is read from source and not from the classes the build last compiled
  * @param checkTestSources whether every check also runs on test sources
  * @param everyResource whether the project lists every resource file its module's checks across resources read
  * @param mergedManifest whether the manifest the project lists is the one a build would merge for the module
@@ -55,6 +64,7 @@ class PooledMain(
     private val emptyDirectory: File,
     private val file: File,
     private val content: String,
+    private val beside: Map<Path, String>,
     private val checkTestSources: Boolean,
     private val everyResource: Boolean,
     private val mergedManifest: Boolean,
@@ -74,10 +84,15 @@ class PooledMain(
     /** The issues whose checks gathered what they found across files. */
     val gathered: MutableSet<String> = mutableSetOf()
 
+    /** The issues a build fails on that the run left out because their checks list the module's files, of which the project holds one. */
+    var leftOut: List<String> = emptyList()
+        private set
+
     private val canonical = file.canonicalFile
     private var pooled = false
     private var pin: Any? = null
     private var loaded: KtFile? = null
+    private var classes: InMemoryClasses? = null
 
     override fun run(args: Array<String>): Int {
         try {
@@ -101,6 +116,8 @@ class PooledMain(
             seat.dispose()
             throw failure
         } finally {
+            classes?.files = emptyList()
+            classes = null
             seat.environment?.let { Leftovers.clear(it.ideaProject) }
             pin = null
         }
@@ -138,6 +155,15 @@ class PooledMain(
         }
 
         override fun initializeProjects(driver: LintDriver?, knownProjects: Collection<Project>) {
+            driver?.addLintListener { running, type, _, _ ->
+                if (type == LintListener.EventType.STARTING) {
+                    val configuration = knownProjects.firstOrNull()?.getConfiguration(running)
+                    val checked = running.registry.issues.filter { it.implementation.isAdequate(running.scope) && it.id !in flags.suppressedIds }
+                    val listing = DirectoryReaders.among(checked)
+                    leftOut = listing.filter { configuration?.getSeverity(it)?.isError == true }.map { it.id }.sorted()
+                    flags.suppressedIds += listing.map { it.id }
+                }
+            }
             if (!file.name.endsWith(KOTLIN)) {
                 served = true
             }
@@ -211,11 +237,12 @@ class PooledMain(
                 return UastFacade.convertElementWithParent(source, UFile::class.java) as? UFile
             }
 
-            @OptIn(KaPlatformInterface::class)
+            @OptIn(KaExperimentalApi::class, KaPlatformInterface::class)
             private fun load(): KtFile {
                 val structure = KotlinProjectStructureProvider.getInstance(ideaProject) as KotlinStaticProjectStructureProvider
-                val source = kotlinFile(structure.allModules.filterIsInstance<KaSourceModule>().single(), file.toPath(), content)
+                val source = kotlinFile(structure.allModules.filterIsInstance<KaSourceModule>().single(), file.toPath(), content, beside)
                 pin = analyze(source) { this }
+                classes = InMemoryClasses.of(ideaProject).also { it.files = (source.explicitModule as KaDanglingFileModule).files }
                 return source
             }
         }
