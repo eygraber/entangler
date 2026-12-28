@@ -28,9 +28,26 @@ class CompilerErrorsTest {
     }
 
     @Test
-    fun `a reference that does not resolve is left out with the rest of its line while a build may have code yet to generate`() {
-        val findings = compilerFindings(ERRORS, generating = true)
+    fun `a file with a reference that does not resolve has no findings while a build may have code yet to generate`() {
+        val binding =
+            listOf(
+                CompileError(13, 1, "Unresolved reference 'DialogBinding'.", "UNRESOLVED_REFERENCE"),
+                CompileError(66, 31, "Cannot access 'val File.root: File': it is internal in file.", "INVISIBLE_REFERENCE"),
+            )
 
-        assertThat(findings.map { "${it.line}:${it.column} ${it.rule}" }).containsExactly("9:5 NO_VALUE_FOR_PARAMETER")
+        assertThat(compilerFindings(binding, generating = true)).isEmpty()
+        assertThat(compilerFindings(ERRORS, generating = true)).isEmpty()
+        assertThat(compilerFindings(binding, generating = false).map { it.line }).containsExactly(13, 66).inOrder()
+    }
+
+    @Test
+    fun `a file whose references all resolve keeps its findings while a build may have code yet to generate`() {
+        val resolved = ERRORS.filter { it.kind == "NO_VALUE_FOR_PARAMETER" || it.kind == "CANNOT_INFER_PARAMETER_TYPE" }
+
+        val findings = compilerFindings(resolved, generating = true)
+
+        assertThat(findings.map { "${it.line}:${it.column} ${it.rule}" })
+            .containsExactly("4:9 CANNOT_INFER_PARAMETER_TYPE", "9:5 NO_VALUE_FOR_PARAMETER")
+            .inOrder()
     }
 }

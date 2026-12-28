@@ -4,12 +4,14 @@ import com.toasttab.entangler.bridge.protocol.CompileError
 
 /**
  * Compiler errors as findings, for a file whose errors a build would report too. While a build may have code yet to generate,
- * which [generating] says, a reference that does not resolve is left out with whatever else is on its line: that is how such
- * code shows, and no error of another kind comes of it.
+ * which [generating] says, a file with a reference that does not resolve has none: that is how such code shows, and what the
+ * compiler cannot type for want of it gives errors of other kinds on other lines.
  */
 internal fun compilerFindings(errors: List<CompileError>, generating: Boolean): List<Finding> {
-    val unresolved = errors.filter { error -> UNGENERATED.any(error.kind::startsWith) }.mapTo(mutableSetOf()) { it.line }
-    return errors.filter { !generating || it.line !in unresolved }
+    if (generating && errors.any { error -> UNGENERATED.any(error.kind::startsWith) }) {
+        return emptyList()
+    }
+    return errors
         .map { Finding(COMPILER, it.kind, it.message.replace(LINE_BREAKS, " ").take(SHOWN_LENGTH), it.line, it.column) }
         .sortedWith(compareBy({ it.line }, { it.column }, { it.rule }))
 }

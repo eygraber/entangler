@@ -17,6 +17,7 @@ internal class WiringReader {
     private val patterns = HashMap<Pair<List<String>, List<String>>, Patterns>()
     private val sets = HashMap<List<String>, Set<String>>()
     private val classpaths = HashMap<List<String>, List<String>>()
+    private val compilers = HashMap<CompilerSettings, CompilerSettings>()
 
     /** The model of the build at [build], relative to the checkout, as stored in [source]. */
     fun build(build: String, source: JsonObject): BuildModel {
@@ -82,11 +83,28 @@ internal class WiringReader {
                     baseline = task.str("baseline")?.let(::shared),
                     buildUponDefaultConfig = task.bool("buildUponDefaultConfig"),
                     jvmTarget = task.str("jvmTarget")?.let(::shared),
+                    compiler = task.obj("compiler")?.let(::compiler),
                     sources = trees(task, "sources"),
                     patterns = patterns(task),
                 )
             },
         )
+
+    /** One object for the tasks that report the same settings, which the tasks of a build mostly do. */
+    private fun compiler(source: JsonObject): CompilerSettings {
+        val optIn = source.strings("optIn").takeIf { it.isNotEmpty() }?.let { listOf("-opt-in", it.joinToString(",")) }.orEmpty()
+        val explicitApi = listOfNotNull(source.str("explicitApi")?.let { "-Xexplicit-api=$it" })
+        val settings =
+            CompilerSettings(
+                languageVersion = source.str("languageVersion"),
+                apiVersion = source.str("apiVersion"),
+                arguments = source.strings("arguments") + optIn + explicitApi,
+                plugins = source.strings("plugins"),
+                pluginOptions = source.strings("pluginOptions"),
+                unable = source.str("unable"),
+            )
+        return compilers.getOrPut(settings) { settings.copy(plugins = jars(settings.plugins)) }
+    }
 
     private fun lint(source: JsonObject): LintWiring =
         LintWiring(

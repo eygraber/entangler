@@ -62,6 +62,7 @@ internal class Tree(
  *
  * @property typed whether it runs with type resolution
  * @property checked whether the project's `check` task runs it
+ * @property compiler what the Kotlin compile task of the same sources compiles with, or null when the sync did not report it
  */
 internal class DetektTask(
     val name: String,
@@ -71,6 +72,7 @@ internal class DetektTask(
     val baseline: String?,
     val buildUponDefaultConfig: Boolean,
     val jvmTarget: String?,
+    val compiler: CompilerSettings?,
     private val sources: List<Tree>,
     private val patterns: Patterns,
 ) {
@@ -80,6 +82,28 @@ internal class DetektTask(
     /** Whether this task is set up as [other] is, whatever each reads. */
     fun configuredLike(other: DetektTask): Boolean =
         configs == other.configs && baseline == other.baseline && buildUponDefaultConfig == other.buildUponDefaultConfig
+}
+
+/**
+ * What a Kotlin compile task gives the compiler beside its classpath and JVM target.
+ *
+ * @property arguments the compiler arguments, with the opt-ins and the explicit API mode as arguments
+ * @property plugins the jars of its compiler plugins, as a sync reports jars
+ * @property pluginOptions each as `plugin:<plugin id>:<key>=<value>`, a path inside the checkout starting with [CHECKOUT]
+ * @property unable why Gradle could not resolve the plugins, or null when it could
+ */
+internal data class CompilerSettings(
+    val languageVersion: String?,
+    val apiVersion: String?,
+    val arguments: List<String>,
+    val plugins: List<String>,
+    val pluginOptions: List<String>,
+    val unable: String?,
+) {
+    companion object {
+        /** What stands for the checkout's directory, with the separator after it, in a plugin option. */
+        const val CHECKOUT = "<checkout>/"
+    }
 }
 
 /**
