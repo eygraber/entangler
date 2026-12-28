@@ -57,7 +57,8 @@ fun Project.kotlinModule() {
 
 /** Whether the build runs with a UTF-8 locale, without which a JVM cannot name a file whose path is not ASCII. */
 private fun Project.utf8Locale(): Boolean =
-    listOf("LC_ALL", "LC_CTYPE", "LANG").firstNotNullOfOrNull { providers.environmentVariable(it).orNull?.takeIf(String::isNotEmpty) }
+    listOf("LC_ALL", "LC_CTYPE", "LANG")
+        .firstNotNullOfOrNull { providers.environmentVariable(it).orNull?.takeIf(String::isNotEmpty) }
         ?.contains(Regex("utf-?8", RegexOption.IGNORE_CASE)) == true
 
 /** Compiles the project's Kotlin and Java for the JVM of [version]. */

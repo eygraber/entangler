@@ -314,7 +314,8 @@ class AgainstGradleTest {
                 "check with 3 manifest lines",
                 "lintDebug",
                 "check with 3 manifest lines",
-            ).inOrder()
+            )
+            .inOrder()
         assertThat(declining.manifest.readText()).isEqualTo("<manifest>\n${Scratch.PERMISSION}</manifest>\n")
     }
 
@@ -397,7 +398,8 @@ class AgainstGradleTest {
                 HELD[20],
                 HELD[21],
                 HELD[22],
-            ).inOrder()
+            )
+            .inOrder()
     }
 
     @Test
@@ -412,7 +414,8 @@ class AgainstGradleTest {
             .containsExactly(
                 "        $SCRATCH: the worker: OK [('MagicNumber', 9, 20), $UNDOCUMENTED], Gradle: [$UNDOCUMENTED]",
                 "        $NEIGHBOR: the worker: OK [('MagicNumber', 9, 20)], Gradle: []",
-            ).inOrder()
+            )
+            .inOrder()
     }
 
     @Test
@@ -426,7 +429,8 @@ class AgainstGradleTest {
             .containsExactly(
                 "FAIL  detekt-tr reports what Gradle's detektDebug does in each of the module's 5 files",
                 "FAIL  lint reports what Gradle's lintDebug does in each of the module's 5 files",
-            ).inOrder()
+            )
+            .inOrder()
         assertThat(module.printed).contains("        $NEIGHBOR: the worker: OK [], Gradle: [('MagicNumber', 9, 20)]")
         assertThat(module.printed).contains("        $SCRATCH: the worker: OK [('NewApi', 4, 38)], Gradle: [('NewApi', 4, 39)]")
     }
@@ -455,7 +459,8 @@ class AgainstGradleTest {
                 "FAIL  detekt reports what Gradle's detekt does in each of the module's 5 files",
                 "FAIL  detekt-tr reports what Gradle's detektDebug does in each of the module's 5 files",
                 "FAIL  lint reports what Gradle's lintDebug does in each of the module's 5 files",
-            ).inOrder()
+            )
+            .inOrder()
         assertThat(module.printed.filter { it == "        $NEIGHBOR: the worker: missing [], Gradle: []" }).hasSize(3)
     }
 
@@ -496,7 +501,8 @@ class AgainstGradleTest {
                     listOf("FAIL  and both report UndocumentedPublicClass in the scratch file", "        [false, false]", HELD[9], HELD[10]) +
                     listOf("FAIL  and both report NewApi in the scratch file among the tests", "        [false, false]") +
                     HELD.drop(12)
-            ).inOrder()
+            )
+            .inOrder()
     }
 
     @Test
@@ -522,7 +528,8 @@ class AgainstGradleTest {
             .containsExactly(
                 "FAIL  lint reports what Gradle's lintDebug does in each of the module's 5 files",
                 "FAIL  and both report ResourceType in the scratch file that refers to its own property",
-            ).inOrder()
+            )
+            .inOrder()
         assertThat(module.printed).contains("        ${Scratch.REFERENCE_RELATIVE}: the worker: OK [], Gradle: [$NO_STRING]")
     }
 
@@ -537,7 +544,8 @@ class AgainstGradleTest {
             .containsExactly(
                 "FAIL  lint reports what Gradle's lintDebug does in each of the module's 5 files",
                 "FAIL  and both report ValidFragment in the scratch file that extends a class of its own",
-            ).inOrder()
+            )
+            .inOrder()
         assertThat(module.printed).contains("        ${Scratch.SIBLINGS_RELATIVE}: the worker: OK [], Gradle: [$NO_FRAGMENT]")
     }
 
@@ -651,10 +659,12 @@ class AgainstGradleTest {
 
         listOf(silent, elsewhere, compiling).forEach { it.comparison.variant() }
 
-        assertThat(silent.printed.take(2)).containsExactly(
-            VARIANT_FAILED,
-            "        the worker: [], Gradle: [3:25 Unresolved reference 'debugtools'., 8:26 Unresolved reference 'Probe'.]"
-        ).inOrder()
+        assertThat(silent.printed.take(2))
+            .containsExactly(
+                VARIANT_FAILED,
+                "        the worker: [], Gradle: [3:25 Unresolved reference 'debugtools'., 8:26 Unresolved reference 'Probe'.]"
+            )
+            .inOrder()
         assertThat(elsewhere.printed.first()).isEqualTo(VARIANT_FAILED)
         assertThat(compiling.printed.first()).isEqualTo(VARIANT_FAILED)
     }
