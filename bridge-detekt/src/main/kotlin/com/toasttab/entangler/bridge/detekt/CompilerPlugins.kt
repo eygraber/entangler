@@ -143,8 +143,12 @@ private class CompilerPluginLoader(
 private const val BUNDLED = "org/jetbrains/kotlin/"
 private const val OPTION = "plugin:"
 
-/** Plugins a compile task loads that do nothing for a Kotlin source file, which are left out. */
-private val UNUSED = setOf("kotlin.scripting")
+/**
+ * Plugins a compile task loads that are left out because source compiles without them: scripting does nothing for a Kotlin source
+ * file, and Compose declares nothing. With Compose loaded, a composable function of the file is told apart from its compiled copy
+ * on the classpath, and a call to it is ambiguous.
+ */
+private val UNUSED = setOf("kotlin.scripting", "androidx.compose.compiler.plugins.kotlin")
 
 /**
  * The compiler errors source has without a plugin that compiles with it, by the plugin's id. A plugin not listed can be needed
@@ -152,6 +156,5 @@ private val UNUSED = setOf("kotlin.scripting")
  */
 private val NEEDED_AGAINST =
     mapOf(
-        "org.jetbrains.kotlin.parcelize" to setOf("ABSTRACT_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED"),
-        "androidx.compose.compiler.plugins.kotlin" to emptySet()
+        "org.jetbrains.kotlin.parcelize" to setOf("ABSTRACT_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED")
     )
