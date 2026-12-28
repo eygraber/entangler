@@ -63,9 +63,27 @@ internal fun wholeOf(sources: List<Path>, room: Int): List<Path>? {
     return files.sorted().takeIf { it.isNotEmpty() && it.size <= room && it.all { file -> file.toString().endsWith(KOTLIN) } }
 }
 
+/**
+ * Whether a Kotlin or Java file under [sources] is where the compiler would look for one of [names] that [content] uses: a file
+ * named for it in the content's own package, or a file along the path of an import whose package or own name it is. A name
+ * that follows the file's in an import, a member of what the file declares, does not count.
+ */
+internal fun filed(content: String, sources: List<Path>, names: Set<String>): Boolean {
+    val own = PACKAGE.find(content)?.groupValues?.get(1)?.split('.').orEmpty()
+    val beside = names.map { own + it }
+    val imported =
+        IMPORT.findAll(content).map { it.groupValues[1].split('.') }.flatMap { segments ->
+            (segments.size downTo 1).map { segments.take(it) }.filter { path -> path.any(names::contains) }
+        }
+    return (beside + imported).any { path ->
+        sources.any { directory -> COMPILED.any { directory.resolve(path.joinToString("/") + it).isRegularFile() } }
+    }
+}
+
 private fun built(name: String, outputs: List<Path>): Boolean =
     outputs.any { it.resolve("$name.class").exists() || it.resolve("${name}Kt.class").exists() }
 
 private const val JAVA = ".java"
 private val COMPILED = listOf(KOTLIN, JAVA)
+private val PACKAGE = Regex("""(?m)^package\s+([\w.]+)""")
 private val IMPORT = Regex("""(?m)^import\s+([\w.]+)""")

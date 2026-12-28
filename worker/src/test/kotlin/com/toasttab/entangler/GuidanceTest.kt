@@ -22,6 +22,7 @@ import com.toasttab.entangler.analyzer.api.Outcome
 import com.toasttab.entangler.analyzer.api.Plan
 import com.toasttab.entangler.analyzer.api.Target
 import com.toasttab.entangler.analyzer.api.UNFORMATTED
+import com.toasttab.entangler.analyzer.api.Unbuilt
 import com.toasttab.entangler.analyzer.api.Verdict
 import com.toasttab.entangler.analyzer.api.int
 import com.toasttab.entangler.analyzer.api.list
@@ -91,6 +92,8 @@ private val SYNC_LIMIT = Duration.ofMinutes(2)
 private val IDLE = Duration.ofMinutes(20)
 private const val IGNORING = "class A {\n    fun use() {\n        ignored()\n    }\n}\n"
 private const val UNCOMPILED = "class A {\n    broken\n}\n"
+private const val LACKING = "class A {\n    val fixture = Fixture()\n}\n"
+private val FIXTURES = Unbuilt("lib", "debug test fixtures", emptyList(), ":lib:compileDebugTestFixturesKotlin", "")
 private const val MISTYPED = "class A {\n    fun use() {\n        mistyped()\n    }\n}\n"
 private const val TYPED_PROJECT =
     """{"path": ":app", "dir": "app", "script": "app/build.gradle", "compile": {"models": []}, "sections": {"lint": {"agp": "9.5.1"}}, "tasks": {"detektMain": ["detekt-tr"]}}"""
@@ -221,7 +224,9 @@ private class Typed(
                     target.content.lines().mapIndexedNotNull { index, line ->
                         if ("mistyped()" in line) Finding("kotlin", "NO_VALUE_FOR_PARAMETER", "No value passed", index + 1, 1) else null
                     }
-                if (errors.isNotEmpty()) {
+                if ("Fixture()" in target.content) {
+                    Verdict(Outcome.DEGRADED, emptyList(), "not built here", unbuilt = listOf(FIXTURES))
+                } else if (errors.isNotEmpty()) {
                     Verdict(Outcome.DEGRADED, emptyList(), "${errors.size} compiler errors", errors = errors)
                 } else {
                     Verdict(
@@ -949,6 +954,26 @@ class GuidanceTest {
         assertThat(reason).startsWith("entangler: static analysis could not be completed here for ")
         assertThat(reason).contains(SOURCE)
         assertThat(parseObject(events.file.readLines().last())!!.int("unanalyzed")).isEqualTo(1)
+        assertThat(hook("Stop")).isEqualTo(NOTHING)
+    }
+
+    @Test
+    fun `an edit that uses classes no worktree has built is told so once, with the task that builds them, and does not hold the turn's end`() {
+        sync()
+        typed.on = true
+        synced.main.resolve(SOURCE).writeText(LACKING)
+        val edited = hook("PostToolUse", EDIT)
+        settle()
+
+        val told = edited + hook("UserPromptSubmit")
+
+        assertThat(told).contains(SOURCE)
+        assertThat(told).contains(
+            " uses classes that no worktree of this repository has built: the debug test fixtures of lib. The analyzers that " +
+                "resolve types cannot check it until those are built, and the unresolved references are not errors in your " +
+                "change. This Gradle task builds them: :lib:compileDebugTestFixturesKotlin"
+        )
+        assertThat(hook("UserPromptSubmit")).isEqualTo(NOTHING)
         assertThat(hook("Stop")).isEqualTo(NOTHING)
     }
 

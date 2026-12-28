@@ -182,6 +182,7 @@ interface AnalyzerProvider {
  * would also report
  * @property unsettled whether what the run read besides the content was changing while it ran, as while a build rewrites a
  * module's classes, so that the same run may come out whole once that has ended
+ * @property unbuilt the source sets whose classes are not built that declare names the compiler could not resolve
  */
 class Verdict(
     val outcome: Outcome,
@@ -190,6 +191,7 @@ class Verdict(
     val cold: Boolean = false,
     val errors: List<Finding> = emptyList(),
     val unsettled: Boolean = false,
+    val unbuilt: List<Unbuilt> = emptyList(),
 )
 
 /** How much of what went wrong in a run is kept as its note. */

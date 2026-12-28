@@ -65,6 +65,22 @@ class UnbuiltTest {
     }
 
     @Test
+    fun `a name is filed where a file is named for it in the content's package or along an import, and not as a member`() {
+        val fixtures = root.resolve("src/testFixtures/java")
+        file(fixtures, "app/Built.java")
+        file(fixtures, "app/Helpers.kt")
+        file(fixtures, "app/list/Base.java")
+        file(fixtures, "app/other/Elsewhere.kt")
+
+        assertThat(filed(CONTENT, listOf(fixtures), setOf("Built"))).isTrue()
+        assertThat(filed(CONTENT, listOf(fixtures), setOf("Base"))).isTrue()
+        assertThat(filed(CONTENT, listOf(fixtures), setOf("other"))).isTrue()
+        assertThat(filed(CONTENT, listOf(fixtures), setOf("make"))).isFalse()
+        assertThat(filed(CONTENT, listOf(fixtures), setOf("UUID", "Absent"))).isFalse()
+        assertThat(filed(CONTENT, listOf(main), setOf("Built"))).isFalse()
+    }
+
+    @Test
     fun `a file an import names and the files beside the target are found when the build has no class for them`() {
         file(tests, "app/Helpers.kt")
         file(main, "app/other/Elsewhere.kt")

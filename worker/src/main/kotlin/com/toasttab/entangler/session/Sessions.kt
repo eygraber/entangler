@@ -22,6 +22,7 @@ import com.toasttab.entangler.Roster
 import com.toasttab.entangler.analyzer.api.Finding
 import com.toasttab.entangler.analyzer.api.Ground
 import com.toasttab.entangler.analyzer.api.Outcome
+import com.toasttab.entangler.analyzer.api.Unbuilt
 import com.toasttab.entangler.engine.Analysis
 import com.toasttab.entangler.monotonic
 import com.toasttab.entangler.workspace.Survey
@@ -187,6 +188,9 @@ internal class FileState(
 
     /** The file as it was when the agent was told that an analyzer could not say what is in it, or null when it never was. */
     var unanalyzed: Snapshot? = null
+
+    /** The source sets the agent was last told the file uses and no worktree has built, none when its last analyses named none. */
+    var lacking: List<Unbuilt> = emptyList()
 
     /** The subagent that last changed the file and has not stopped, or null when the file is the session's own agent's. */
     var owner: String? = null
