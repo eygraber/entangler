@@ -349,22 +349,22 @@ class QualityTest {
 
     @Test
     fun `the quality table has a line per model and arm from the first pass, with the arms of a model together`() {
-        val report = qualityReport(SESSIONS.map { json(it) }, GRADES.map { json(it) })
+        val report = qualityReport(SESSIONS.map { row<ResultRow>(it)!! }, GRADES.map { row<QualityGrade>(it)!! })
 
         assertThat(report).isEqualTo(TABLE)
     }
 
     @Test
     fun `a second pass adds how far the two passes are apart over the sessions graded twice`() {
-        val report = qualityReport(SESSIONS.map { json(it) }, (GRADES + AGAIN).map { json(it) })
+        val report = qualityReport(SESSIONS.map { row<ResultRow>(it)!! }, (GRADES + AGAIN).map { row<QualityGrade>(it)!! })
 
         assertThat(report).isEqualTo(TABLE + DISAGREEMENT)
     }
 
     @Test
     fun `there is no quality table without a grade of the first pass`() {
-        assertThat(qualityReport(SESSIONS.map { json(it) }, AGAIN.map { json(it) })).isEmpty()
-        assertThat(qualityReport(SESSIONS.map { json(it) }, emptyList())).isEmpty()
+        assertThat(qualityReport(SESSIONS.map { row<ResultRow>(it)!! }, AGAIN.map { row<QualityGrade>(it)!! })).isEmpty()
+        assertThat(qualityReport(SESSIONS.map { row<ResultRow>(it)!! }, emptyList())).isEmpty()
     }
 
     @Test

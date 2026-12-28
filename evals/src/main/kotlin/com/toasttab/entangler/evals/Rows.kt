@@ -15,39 +15,16 @@
 
 package com.toasttab.entangler.evals
 
-import com.toasttab.entangler.client.has
-import com.toasttab.entangler.client.number
-import com.toasttab.entangler.client.objects
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardOpenOption
 import kotlin.io.path.exists
-import kotlin.io.path.readText
-import kotlin.io.path.useLines
-
-/** What the JSON in [file] holds. */
-internal fun parsed(file: Path): JsonElement =
-    Json.parseToJsonElement(file.readText())
-
-/** The JSON objects in [file], one to a line, and none when there is no such file. */
-internal fun records(file: Path): List<JsonObject> =
-    if (file.exists()) file.useLines { objects(it) } else emptyList()
-
-/** Adds [row] to [file] as a line of its own. */
-internal fun record(file: Path, row: Any) {
-    Files.writeString(file, "$row\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND)
-}
 
 /** Those of [rows] whose session ran and took a turn. */
-internal fun ran(rows: List<JsonObject>): List<JsonObject> =
-    rows.filter { (it["ran"] == null || it.has("ran")) && it.has("turns") }
+internal fun ran(rows: List<ResultRow>): List<ResultRow> =
+    rows.filter { it.ran && it.turns > 0 }
 
 /** The dollars the sessions in [rows] cost, counting those with no known cost as nothing. */
-internal fun spent(rows: List<JsonObject>): Double =
-    rows.sumOf { it.number("cost_usd") ?: 0.0 }
+internal fun spent(rows: List<ResultRow>): Double =
+    rows.sumOf { it.cost ?: 0.0 }
 
 /** [path] with a leading `~` replaced by [home]. */
 internal fun expand(path: String, home: String): String =

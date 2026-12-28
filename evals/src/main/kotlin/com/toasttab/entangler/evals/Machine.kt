@@ -19,6 +19,9 @@ import com.toasttab.entangler.client.Ran
 import com.toasttab.entangler.client.TimedOut
 import com.toasttab.entangler.client.objects
 import com.toasttab.entangler.client.run
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import java.io.File
 import java.lang.management.ManagementFactory
@@ -38,10 +41,12 @@ internal data class Outcome(
     val seconds: Double,
 )
 
-/** An event a harness printed, and how many seconds into its session. */
+/** An event a harness printed, and how many seconds into its session. A line of a session's transcript file. */
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
 internal data class Timed(
-    val at: Double,
-    val event: JsonObject,
+    @EncodeDefault val at: Double = 0.0,
+    @EncodeDefault val event: JsonObject = JsonObject(emptyMap()),
 )
 
 /** A session that ended: the events it printed, how long it ran, its exit status and the end of its error stream. */
