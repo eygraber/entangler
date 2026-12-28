@@ -1,6 +1,8 @@
 package com.toasttab.entangler
 
+import com.toasttab.entangler.workspace.GradleProcess
 import com.toasttab.entangler.workspace.Repo
+import com.toasttab.entangler.workspace.SyncRunner
 import com.toasttab.entangler.workspace.Toolchain
 import com.toasttab.entangler.workspace.Wirings
 import com.toasttab.entangler.workspace.Worktree
@@ -8,6 +10,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
 import java.time.Duration
+import java.time.Instant
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.readLines
@@ -148,7 +151,11 @@ internal class SyncedRepository {
 
     /** A worker's view, which believes nothing an earlier one read. */
     fun wirings(): Wirings =
-        Wirings(home, Disk(Duration.ZERO, UNUSED, ::monotonic), Toolchain(Duration.ZERO), Runnable::run) {}
+        wirings(GradleProcess, Instant::now) {}
+
+    /** A worker's view that has [runner] stand in for Gradle, reads the time from [clock] and writes its log to [log]. */
+    fun wirings(runner: SyncRunner, clock: () -> Instant, log: (String) -> Unit): Wirings =
+        Wirings(home, Disk(Duration.ZERO, UNUSED, ::monotonic), Toolchain(Duration.ZERO), Runnable::run, runner, clock, log)
 
     fun runs(root: Path): Int =
         root.resolve("runs").takeIf { it.exists() }?.readLines()?.size ?: 0
