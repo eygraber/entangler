@@ -465,6 +465,29 @@ class ModuleModelsTest {
     }
 
     @Test
+    fun `sources are given the test and test-fixture directories their model lists, by kind`() {
+        val checkout = Checkout()
+        checkout.model(
+            "debugUnitTest",
+            """<testSourceProviders><sourceProvider javaDirectories="src/test/java:src/test/kotlin" unitTest="true"/>
+               <sourceProvider javaDirectories="src/androidTest/kotlin" androidTest="true"/>
+               <sourceProvider javaDirectories="src/sharedTest/kotlin"/></testSourceProviders>
+               <testFixturesSourceProviders><sourceProvider javaDirectories="src/testFixtures/kotlin" testFixture="true"/>
+               </testFixturesSourceProviders><artifact type="UNIT_TEST"/>""",
+        )
+
+        val app = checkout.root.resolve("app")
+
+        val tests = checkout.find("src/test")!!.facts.tests
+        val main = checkout.find().facts.tests
+
+        assertThat(tests.unit.map { it.toString() }).containsExactly("$app/src/test/java", "$app/src/test/kotlin").inOrder()
+        assertThat(tests.instrumented.map { it.toString() }).containsExactly("$app/src/androidTest/kotlin")
+        assertThat(tests.fixtures.map { it.toString() }).containsExactly("$app/src/testFixtures/kotlin")
+        assertThat(main.unit + main.instrumented + main.fixtures).isEmpty()
+    }
+
+    @Test
     fun `main sources are given the module's resource directories and those its build generates into, and test sources none`() {
         val checkout = Checkout()
         checkout.model(

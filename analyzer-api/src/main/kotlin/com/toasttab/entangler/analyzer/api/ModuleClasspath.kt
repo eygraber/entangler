@@ -49,6 +49,7 @@ enum class SourceKind {
  * @property annotations the annotation archives of the Android libraries on the classpath
  * @property desugaring what the build desugars, in the words of a lint project, or null for lint's default
  * @property backported the files that list what the build desugars, when it desugars the core library
+ * @property tests the module's test and test-fixture source directories
  */
 class SourceFacts(
     val kind: SourceKind,
@@ -56,7 +57,26 @@ class SourceFacts(
     val annotations: List<Path>,
     val desugaring: String?,
     val backported: List<Path>,
+    val tests: TestFolders,
 )
+
+/**
+ * The source directories the lint model lists for a module's tests and test fixtures, whether or not they exist.
+ *
+ * @property unit those of unit tests
+ * @property instrumented those of instrumented tests
+ * @property fixtures those of test fixtures
+ */
+class TestFolders(
+    val unit: List<Path>,
+    val instrumented: List<Path>,
+    val fixtures: List<Path>,
+) {
+    companion object {
+        /** No directory of any kind. */
+        val NONE = TestFolders(emptyList(), emptyList(), emptyList())
+    }
+}
 
 /**
  * What a module's sources compile against, read from the lint model the Android Gradle plugin writes during a build.

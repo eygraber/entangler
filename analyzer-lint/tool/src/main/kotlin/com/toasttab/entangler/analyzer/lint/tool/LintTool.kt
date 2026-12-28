@@ -4,6 +4,7 @@ import com.android.ide.common.resources.ResourceRepository
 import com.android.tools.lint.PooledMain
 import com.android.tools.lint.UastEnvironment
 import com.android.tools.lint.checks.DesugaredMethodLookup
+import com.android.tools.lint.detector.api.AnsweredFolders
 import com.toasttab.entangler.analyzer.api.tool.ToolFinding
 import com.toasttab.entangler.analyzer.api.tool.ToolHalf
 import com.toasttab.entangler.analyzer.api.tool.ToolOutcome
@@ -32,6 +33,7 @@ class LintTool :
     private val seats = Places(InstantSource.system(), Seat::dispose)
 
     init {
+        AnsweredFolders.install()
         EventThread.retire()
     }
 
@@ -73,7 +75,10 @@ class LintTool :
                             settings.sourceSet,
                             settings.resources.map(::File),
                             settings.resourcesStamp,
-                            settings.backported.map(::File)
+                            settings.backported.map(::File),
+                            settings.folders.unitTests.map(::File),
+                            settings.folders.instrumentedTests.map(::File),
+                            settings.folders.testFixtures.map(::File),
                         ),
                     )
                 val exit = main.run(settings.args.toTypedArray())
@@ -154,10 +159,16 @@ class Seat internal constructor(
  * @property resources the directories lint looks the module's resources up in
  * @property resourcesStamp names what [resources] hold
  * @property backported the files that list what the build desugars, when it desugars the core library
+ * @property unitTests the unit-test source directories lint's project answers with
+ * @property instrumentedTests the instrumented-test source directories lint's project answers with
+ * @property testFixtures the test-fixture source directories lint's project answers with
  */
 class Surroundings(
     val sourceSet: String,
     val resources: List<File>,
     val resourcesStamp: String,
     val backported: List<File>,
+    val unitTests: List<File>,
+    val instrumentedTests: List<File>,
+    val testFixtures: List<File>,
 )

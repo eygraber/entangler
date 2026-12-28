@@ -13,6 +13,7 @@ import com.toasttab.entangler.analyzer.api.Outcome
 import com.toasttab.entangler.analyzer.api.Plan
 import com.toasttab.entangler.analyzer.api.SourceKind
 import com.toasttab.entangler.analyzer.api.Target
+import com.toasttab.entangler.analyzer.api.TestFolders
 import com.toasttab.entangler.analyzer.api.Verdict
 import com.toasttab.entangler.analyzer.api.classpaths
 import com.toasttab.entangler.analyzer.api.isResource
@@ -23,6 +24,7 @@ import com.toasttab.entangler.analyzer.api.tool.ToolOutcome
 import com.toasttab.entangler.analyzer.api.tool.ToolReply
 import com.toasttab.entangler.analyzer.api.tool.ToolRequest
 import com.toasttab.entangler.analyzer.api.topLevelNames
+import com.toasttab.entangler.analyzer.lint.settings.LintFolders
 import com.toasttab.entangler.analyzer.lint.settings.LintSettings
 import com.toasttab.entangler.analyzer.lint.settings.LintSource
 import java.nio.file.Path
@@ -58,6 +60,7 @@ internal class LintAnalyzer(
      * @property manifest the manifest lint is given as the module's merged one, or null for a module that has none
      * @property named the module's Kotlin files that a Kotlin file names, which lint reads as source with it
      * @property resources names what the module's resource directories hold, which lint looks resources up in for a Kotlin file
+     * @property folders the module's test and test-fixture source directories that exist, for a Kotlin file
      */
     private class Inputs(
         val target: Target,
@@ -73,6 +76,7 @@ internal class LintAnalyzer(
         val manifest: LintManifest?,
         val named: List<LintSource>,
         val resources: String,
+        val folders: TestFolders,
     )
 
     /**
@@ -137,6 +141,7 @@ internal class LintAnalyzer(
                 val manifest = lintManifest(checkout.root, classpath, disk, mergedFrom)
                 val named = if (kind == Kind.KOTLIN) named(target, classpath) else emptyList()
                 val resources = if (kind == Kind.KOTLIN) held(classpath.facts.resources) else ""
+                val folders = if (kind == Kind.KOTLIN) existing(classpath.facts.tests, disk::exists) else TestFolders.NONE
                 val inputs =
                     Inputs(
                         target,
@@ -152,11 +157,25 @@ internal class LintAnalyzer(
                         manifest,
                         named,
                         resources,
+                        folders,
                     )
                 val settings =
                     loaded + listOf(config, baseline) + (around + beside).map { checkout.root.resolve(it) } + manifest?.reads.orEmpty()
                 val read = sha256(named.joinToString("|") { "${it.path}:${sha256(it.content)}" })
-                val parts = listOf(toolStamp, disk.identity(settings), manifest?.unsure.orEmpty(), environment(inputs), read, resources)
+                val answered =
+                    listOf(folders.unit, folders.instrumented, folders.fixtures).joinToString("#") { directories ->
+                        directories.joinToString("|") { checkout.root.relativize(it).toString() }
+                    }
+                val parts =
+                    listOf(
+                        toolStamp,
+                        disk.identity(settings),
+                        manifest?.unsure.orEmpty(),
+                        environment(inputs),
+                        read,
+                        resources,
+                        answered,
+                    )
                 inputs to parts.joinToString("#")
             }
         val first = runs.first().first
@@ -335,6 +354,7 @@ internal class LintAnalyzer(
                     resources = if (inputs.kind == Kind.KOTLIN) classpath.facts.resources.map { it.toString() } else emptyList(),
                     resourcesStamp = inputs.resources,
                     backported = classpath.facts.backported.map { it.toString() },
+                    folders = lintFolders(inputs.folders, root, shadow.root, shadow.file),
                 )
             val request =
                 ToolRequest(
@@ -392,6 +412,24 @@ internal class LintAnalyzer(
 
     private fun escape(text: String): String =
         text.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;")
+}
+
+/** Those of [folders] that [exists] says are there, which are the ones a build's lint task names to lint. */
+internal fun existing(folders: TestFolders, exists: (Path) -> Boolean): TestFolders =
+    TestFolders(folders.unit.filter(exists), folders.instrumented.filter(exists), folders.fixtures.filter(exists))
+
+/**
+ * What lint's project answers with for [folders] of the checkout at [checkout] when lint reads [file] in the tree at [tree],
+ * which holds the checkout's files at the paths they have in it: each directory, and after it where the tree has it when
+ * [file] is in it there. A check compares these with the file lint reads and with the module's files where they are.
+ */
+internal fun lintFolders(folders: TestFolders, checkout: Path, tree: Path, file: Path): LintFolders {
+    fun answered(directories: List<Path>): List<String> =
+        directories.flatMap { directory ->
+            val kept = tree.resolve(checkout.relativize(directory))
+            listOfNotNull(directory, kept.takeIf(file::startsWith))
+        }.map { it.toString() }
+    return LintFolders(answered(folders.unit), answered(folders.instrumented), answered(folders.fixtures))
 }
 
 /** The resource directories lint is given with the resource file at [relPath]: its source set's and the main source set's. */

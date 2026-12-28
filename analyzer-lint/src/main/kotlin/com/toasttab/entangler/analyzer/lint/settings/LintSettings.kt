@@ -15,6 +15,7 @@ package com.toasttab.entangler.analyzer.lint.settings
  * @property resources the directories lint looks the module's resources up in for a Kotlin file
  * @property resourcesStamp names what [resources] hold
  * @property backported the files that list what the build desugars, when it desugars the core library
+ * @property folders the test and test-fixture source directories lint's project answers with for a Kotlin file
  */
 class LintSettings(
     val args: List<String>,
@@ -28,6 +29,20 @@ class LintSettings(
     val resources: List<String>,
     val resourcesStamp: String,
     val backported: List<String>,
+    val folders: LintFolders,
+)
+
+/**
+ * A module's test and test-fixture source directories, as the build's lint task names them to lint.
+ *
+ * @property unitTests those of unit tests
+ * @property instrumentedTests those of instrumented tests
+ * @property testFixtures those of test fixtures
+ */
+class LintFolders(
+    val unitTests: List<String>,
+    val instrumentedTests: List<String>,
+    val testFixtures: List<String>,
 )
 
 /** A file's content at [path]. */
