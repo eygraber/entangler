@@ -121,6 +121,19 @@ internal object Scratch {
     /** The task that compiles the module's main sources for the variant [VARIANT] does not compile for, and that variant's name. */
     const val VARIANT_TASK = "compileReleaseKotlin"
     const val VARIANT_TOLD = "release"
+    const val REFERENCE_NAME = NAME + "Reference"
+    const val REFERENCE_RELATIVE = "$SOURCE_DIRECTORY/$REFERENCE_NAME.kt"
+
+    /**
+     * A class that passes a property of its own file, which holds a color, where the platform takes a string resource, which
+     * lint forbids. Lint tells only when the reference to the property resolves to the property as Java sees it.
+     */
+    const val REFERENCE =
+        "package $PACKAGE\n\nimport android.content.Context\n\n/** Names a color. */\nclass $REFERENCE_NAME {\n" +
+            "    /** The name [context] has for a color. */\n" +
+            "    fun name(context: Context): String = context.getString(COLOR)\n}\n\n" +
+            "private val COLOR = android.R.color.black\n"
+    const val REFERENCE_RULE = "ResourceType"
     val CHECK_TASKS = listOf("spotlessCheck", "detekt")
 
     /** The analyzers that check a Kotlin file of [MODULE]. */
