@@ -15,15 +15,22 @@ import java.time.Duration
 import java.util.concurrent.Executor
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
-import kotlin.io.path.isRegularFile
 import kotlin.io.path.listDirectoryEntries
 
-/** What lint needs to know from an Android module's manifest. */
+/**
+ * What lint needs to know from an Android module's manifest.
+ *
+ * @property merged where the build that wrote the lint model merges the module's manifests to, whether or not it has
+ * @property root the checkout that build ran in
+ * @property sources the manifests the build merges for the module's main sources, relative to the module, whether or not they exist
+ */
 internal class ManifestFacts(
     val packageName: String,
     val minSdk: String,
     val targetSdk: String,
-    val merged: Path?
+    val merged: Path?,
+    val root: Path,
+    val sources: List<String>,
 )
 
 /** Lint settings as the build wrote them into the module's lint model. */
@@ -48,6 +55,8 @@ internal class LintOptions(
  * found for the source set
  * @property variant the variant the lint model is of, as the build names it
  * @property written when the build wrote the lint model, in epoch milliseconds
+ * @property library whether the build makes a library of the module, and not an application or another module that is built
+ * into one
  */
 internal class ModuleClasspath(
     val module: String,
@@ -68,6 +77,7 @@ internal class ModuleClasspath(
     val checks: List<Path>,
     val variant: String,
     val written: Long,
+    val library: Boolean,
 ) {
     /** Names everything a compiler session for this classpath is built from. Equal for worktrees that share build outputs. */
     val identity: String = sha256(listOf(stamp, module, test, android, compileTarget, boot, entries, friends).joinToString("|"))
@@ -103,6 +113,7 @@ internal class ModuleModels(
     private class Model(
         val place: Located,
         val android: Boolean,
+        val library: Boolean,
         val boot: List<Path>,
         val libraries: List<Library>,
         val checks: List<Path>,
@@ -121,7 +132,8 @@ internal class ModuleModels(
         val main: List<String>,
         val test: List<String>,
         val fixtures: List<String>,
-        val outputs: List<String>
+        val outputs: List<String>,
+        val manifests: List<String>,
     ) {
         /** Whether [sources] are test sources in this model, or null when it does not cover them. */
         fun test(sources: String): Boolean? =
@@ -208,7 +220,7 @@ internal class ModuleModels(
         val covering = locate(sources, project, sources.directory)
         val beyond = if (covering == null) beyond(sources, project) else null
         val place = covering ?: beyond?.let { locate(sources, project, MAIN_SOURCES) }
-        val model = place?.let { known?.model?.takeIf { last -> last.place.stamp == it.stamp } ?: parse(it, sources.module) }
+        val model = place?.let { known?.model?.takeIf { last -> last.place.stamp == it.stamp } ?: parse(it, sources.module, project) }
         return Resolved(model, model?.let { assemble(sources.worktree, project, sources.module, it, known?.classpath, beyond) })
     }
 
@@ -261,18 +273,23 @@ internal class ModuleModels(
                 test = element.sources("testSourceProviders"),
                 fixtures = element.sources("testFixturesSourceProviders"),
                 outputs = element.children("artifact").flatMap { it.getAttribute("classOutputs").split(':') }.filter { it.isNotEmpty() },
+                manifests = element.listed("sourceProviders", "manifests"),
             )
         coverages.put(directory, covered)
         return covered
     }
 
     private fun Element.sources(providers: String): List<String> =
-        children(providers).flatMap { it.children("sourceProvider") }.flatMap { it.getAttribute("javaDirectories").split(':') }.filter {
+        listed(providers, "javaDirectories")
+
+    /** What the source providers under [providers] list as [attribute], relative to the module. */
+    private fun Element.listed(providers: String, attribute: String): List<String> =
+        children(providers).flatMap { it.children("sourceProvider") }.flatMap { it.getAttribute(attribute).split(':') }.filter {
             it.isNotEmpty() &&
                 !it.startsWith("/")
         }
 
-    private fun parse(place: Located, module: String): Model {
+    private fun parse(place: Located, module: String, project: ProjectWiring?): Model {
         val directory = place.directory
         val variant = place.coverage.variant
         val moduleElement = parseXml(directory.resolve(MODEL_MARKER))
@@ -283,11 +300,13 @@ internal class ModuleModels(
         }
         val options = moduleElement.children("lintOptions").firstOrNull()
         val variantElement = parseXml(directory.resolve("$variant.xml"))
-        val android = moduleElement.getAttribute("type") != "JAVA_LIBRARY"
+        val type = moduleElement.getAttribute("type")
+        val android = type != "JAVA_LIBRARY"
         val described = parseXml(directory.resolve("$variant-artifact-libraries.xml")).children("library")
         return Model(
             place = place,
             android = android,
+            library = type in LIBRARIES,
             boot = moduleElement.getAttribute("bootClassPath").split(':').filter { it.isNotEmpty() }.map(Path::of),
             libraries =
             described.filter {
@@ -315,10 +334,9 @@ internal class ModuleModels(
                     packageName = variantElement.getAttribute("package"),
                     minSdk = variantElement.getAttribute("minSdkVersion").substringBefore('.'),
                     targetSdk = variantElement.getAttribute("targetSdkVersion").substringBefore('.'),
-                    merged =
-                    variantElement.getAttribute("mergedManifest").takeIf {
-                        it.isNotEmpty()
-                    }?.let { place.root.resolve("$module/$it") }?.takeIf { it.isRegularFile() },
+                    merged = variantElement.getAttribute("mergedManifest").takeIf { it.isNotEmpty() }?.let { place.root.resolve("$module/$it") },
+                    root = place.root,
+                    sources = (mainCoverage(place.root, project) ?: place.coverage).manifests.ifEmpty { listOf(MAIN_MANIFEST) },
                 )
             } else {
                 null
@@ -397,6 +415,7 @@ internal class ModuleModels(
             checks,
             place.coverage.variant,
             place.coverage.stamp,
+            model.library,
         )
     }
 
@@ -494,3 +513,9 @@ private const val UNIT_TEST = "UnitTest"
 private const val JVM_MAIN = "main"
 private const val JVM_TEST = "test"
 private val MODELED = setOf("main", "test")
+
+/** A module's main manifest where a lint model names none, relative to the module. */
+internal const val MAIN_MANIFEST = "$MAIN_SOURCES/AndroidManifest.xml"
+
+/** The kinds of module a lint model names that the build makes a library of. */
+private val LIBRARIES = setOf("LIBRARY", "JAVA_LIBRARY")
