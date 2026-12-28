@@ -9,6 +9,13 @@ import com.toasttab.entangler.transport.Fronts
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
+import java.io.InputStream
+import java.net.StandardProtocolFamily
+import java.net.UnixDomainSocketAddress
+import java.nio.ByteBuffer
+import java.nio.channels.Channels
+import java.nio.channels.ClosedChannelException
+import java.nio.channels.ServerSocketChannel
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
@@ -55,6 +62,10 @@ class LauncherTest {
     /** What the worker answers a ping with, which a worker answers with its process id. */
     @Volatile
     private var pinged = SAID
+
+    /** What the worker answers any other command with. */
+    @Volatile
+    private var said = SAID
     private val worker =
         Fronts(
             harnesses = listOf(ClaudeCode(), Codex()),
@@ -64,11 +75,13 @@ class LauncherTest {
             },
             admin = {
                 commands += it
-                if (it == listOf("ping")) pinged else SAID
+                if (it == listOf("ping")) pinged else said
             },
             check = { _, _ -> "" },
             onError = { _, failure -> throw failure },
         )
+
+    private var leaving: ServerSocketChannel? = null
 
     private val uid = ProcessBuilder("id", "-u").start().inputStream.readAllBytes().toString(Charsets.UTF_8).trim()
 
@@ -80,11 +93,49 @@ class LauncherTest {
     @AfterEach
     fun remove() {
         worker.close()
+        leaving?.close()
         listOf(home, elsewhere).forEach { it.toFile().deleteRecursively() }
     }
 
+    private val socket
+        get() = runtime.resolve("entangler/$PORT").createDirectories().resolve("worker.sock")
+
     private fun listen() {
-        worker.listenUnix(runtime.resolve("entangler/$PORT").createDirectories().resolve("worker.sock"))
+        worker.listenUnix(socket)
+    }
+
+    /**
+     * Listens where a worker would, as one that goes away: each connection is closed once its request has come, a hook's being
+     * one JSON object with none inside it, after [said].
+     */
+    private fun listenAndLeave(said: String = "") {
+        val server = ServerSocketChannel.open(StandardProtocolFamily.UNIX).bind(UnixDomainSocketAddress.of(socket))
+        leaving = server
+        Thread.ofVirtual().start {
+            try {
+                while (true) {
+                    server.accept().use { channel ->
+                        val request = Channels.newInputStream(channel)
+                        if ("HOOK" in readUntil(request, '\n')) {
+                            readUntil(request, '}')
+                        }
+                        channel.write(ByteBuffer.wrap(said.toByteArray()))
+                    }
+                }
+            } catch (_: ClosedChannelException) {
+            }
+        }
+    }
+
+    private fun readUntil(input: InputStream, end: Char): String {
+        val read = StringBuilder()
+        while (true) {
+            val byte = input.read()
+            if (byte < 0 || byte == end.code) {
+                return read.toString()
+            }
+            read.append(byte.toChar())
+        }
     }
 
     /** Puts a stand-in for `uname` first on the path of the runs that are given [named], which says the system is [system]. */
@@ -152,6 +203,64 @@ class LauncherTest {
 
         assertThat(ran.output).isEqualTo("{}\n")
         assertThat(ran.errors).isEmpty()
+        assertThat(ran.exit).isEqualTo(0)
+    }
+
+    @Test
+    fun `a hook whose worker goes away before it has answered says nothing and does not fail`() {
+        listenAndLeave()
+
+        val ran = run(STOP, "hook", "claude")
+
+        assertThat(ran.output).isEqualTo("{}\n")
+        assertThat(ran.errors).isEmpty()
+        assertThat(ran.exit).isEqualTo(0)
+    }
+
+    @Test
+    fun `a hook does not print a reply its worker left unfinished`() {
+        listenAndLeave(BLOCK.dropLast(1))
+
+        val ran = run(STOP, "hook", "claude")
+
+        assertThat(ran.output).isEqualTo("{}\n")
+        assertThat(ran.errors).isEmpty()
+        assertThat(ran.exit).isEqualTo(0)
+    }
+
+    @Test
+    fun `a command whose worker goes away before it has answered fails and says so`() {
+        listenAndLeave()
+        val logs = where(emptyMap()).getValue("logs")
+
+        val ran = listOf(run("", "check", "A.kt"), run("", "format", "A.kt"), run("", "sync"), run("", "status"), run("", "mode"), run(""))
+
+        ran.forEach {
+            assertThat(it.output).isEmpty()
+            assertThat(it.errors).isEqualTo("entangler: the worker went away before it answered; see $logs/worker.log\n")
+            assertThat(it.exit).isEqualTo(1)
+        }
+    }
+
+    @Test
+    fun `an answer the worker left unfinished is not printed, and the command fails`() {
+        listenAndLeave("A.kt\n  detekt     OK\n")
+
+        val ran = run("", "check", "A.kt")
+
+        assertThat(ran.output).isEmpty()
+        assertThat(ran.errors).startsWith("entangler: the worker went away before it answered")
+        assertThat(ran.exit).isEqualTo(1)
+    }
+
+    @Test
+    fun `an answer that says nothing is an answer`() {
+        said = ""
+        listen()
+
+        val ran = run("", "check", "A.kt")
+
+        assertThat(ran.output + ran.errors).isEmpty()
         assertThat(ran.exit).isEqualTo(0)
     }
 

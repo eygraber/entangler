@@ -9,6 +9,7 @@ import com.toasttab.entangler.harness.McpTool
 import com.toasttab.entangler.harness.Moment
 import com.toasttab.entangler.harness.NOTHING
 import com.toasttab.entangler.harness.Setup
+import com.toasttab.entangler.transport.END
 import com.toasttab.entangler.transport.Fronts
 import com.toasttab.entangler.transport.MCP_TOOL
 import kotlinx.serialization.json.JsonObject
@@ -138,6 +139,18 @@ class FrontsTest {
             assertThrows<BindException> { second.listenHttp(port) }
             assertThat(second.httpPort).isNull()
         }
+    }
+
+    @Test
+    fun `the reply to a request that starts with ASK ends with the end line, and to one that does not it ends as it did`() {
+        val requests = listOf("CMD status\n", "HOOK poster\n$EVENT", "HOOK nobody\n$EVENT", "CHECK 1 /a/B.kt\nx")
+
+        val asked = requests.map { ask(socket, "ASK $it") }
+        val plain = requests.take(2).map { ask(socket, it) }
+
+        assertThat(asked).containsExactly(DONE + END, ANSWER + END, NOTHING + END, TIMINGS + END).inOrder()
+        assertThat(plain).containsExactly(DONE, ANSWER).inOrder()
+        assertThat(commands).containsExactly(listOf("status"), listOf("status"))
     }
 
     @Test

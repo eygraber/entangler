@@ -38,7 +38,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * connection, or run the launcher, which uses a line protocol on the same socket, as benchmarks do.
  *
  * Line protocol requests: `HOOK <harness>` followed by the event's JSON, `CMD <words>`, where words after a tab are separated by
- * tabs, and `CHECK <content bytes> <path>` followed by content to analyze as if it were the file at that path.
+ * tabs, and `CHECK <content bytes> <path>` followed by content to analyze as if it were the file at that path. The reply to a
+ * request whose line starts with `ASK` and a space ends with [END], so that its reader can tell a whole reply, even an empty one,
+ * from a connection that closed before the reply was written.
  *
  * @param harnesses the harnesses whose events are taken
  * @param check analyzes content for a path and returns the timings as JSON
@@ -161,7 +163,9 @@ internal class Fronts(
             }
             return
         }
-        val line = readLine(input)
+        val request = readLine(input)
+        val ended = request.startsWith(ASK)
+        val line = request.removePrefix(ASK)
         val words = line.split(' ').filter { it.isNotEmpty() }
         val reply =
             when (words.firstOrNull()) {
@@ -170,7 +174,7 @@ internal class Fronts(
                 "CHECK" -> checkContent(line, input)
                 else -> ""
             }
-        output.write(reply.toByteArray())
+        output.write((if (ended) reply + END else reply).toByteArray())
         output.flush()
     }
 
@@ -279,6 +283,12 @@ internal class Fronts(
         }
     }
 }
+
+/** What starts the line of a request whose reply is to end with [END]. */
+internal const val ASK = "ASK "
+
+/** The line that ends the reply to a request that starts with [ASK]: the record separator alone. */
+internal const val END = "\u001E\n"
 
 internal const val MCP_TOOL = "static_analysis"
 
