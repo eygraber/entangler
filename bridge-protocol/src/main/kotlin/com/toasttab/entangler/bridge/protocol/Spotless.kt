@@ -10,6 +10,7 @@ interface SpotlessProtocol {
  * @property root the checkout the file is in
  * @property ending the line ending the format leaves
  * @property steps the format's steps, in its order
+ * @property configs each settings file a step may read for the file besides those the steps name, with a name for what it holds now
  */
 class SpotlessRequest(
     val content: String,
@@ -17,6 +18,7 @@ class SpotlessRequest(
     val root: String,
     val ending: String,
     val steps: List<Step>,
+    val configs: Map<String, String>,
 ) {
     /**
      * @property bytes the step as the sync wrote it

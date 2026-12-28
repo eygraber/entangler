@@ -18,10 +18,17 @@ import java.io.ObjectInputStream
 import java.io.ObjectStreamClass
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.write
 
 /**
  * Runs the steps of one Spotless format as the build configured them, on the build's own Spotless: each step is the object the
  * build made, written out by the sync and read back here. Calls may overlap.
+ *
+ * A step keeps what it has read of a settings file, as does the code Spotless loads for it. When a request says such a file
+ * holds something else than at the request before, the kept steps and Spotless's class loaders are let go once no request is
+ * using them, and the steps are read again.
  */
 class SpotlessBridge :
     SpotlessProtocol,
@@ -34,8 +41,18 @@ class SpotlessBridge :
     )
 
     private val idle = ConcurrentHashMap<String, ConcurrentLinkedQueue<FormatterStep>>()
+    private val configs = ConcurrentHashMap<String, String>()
+    private val running = ReentrantReadWriteLock()
 
     override fun format(request: SpotlessRequest): SpotlessReply {
+        val changed = request.configs.count { (file, holds) -> configs.put(file, holds).let { it != null && it != holds } }
+        if (changed > 0) {
+            running.write(::forget)
+        }
+        return running.read { formatted(request) }
+    }
+
+    private fun formatted(request: SpotlessRequest): SpotlessReply {
         val asked = mutableListOf<Asked>()
         try {
             for (step in request.steps) {
@@ -152,12 +169,17 @@ class SpotlessBridge :
         }
     }
 
-    override fun close() {
+    /** Lets go of every kept step and of the class loaders Spotless keeps for the code its steps load. */
+    private fun forget() {
         release()
         try {
             SpotlessCache.clearOnce(Any())
         } catch (_: LinkageError) {
         }
+    }
+
+    override fun close() {
+        forget()
     }
 }
 
