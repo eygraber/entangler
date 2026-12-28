@@ -18,6 +18,7 @@ package com.toasttab.entangler
 import com.toasttab.entangler.analyzer.api.ProjectWiring
 import com.toasttab.entangler.analyzer.api.Target
 import com.toasttab.entangler.engine.AnalyzerHost
+import com.toasttab.entangler.workspace.ProjectReport
 import com.toasttab.entangler.workspace.Repo
 import com.toasttab.entangler.workspace.WiringReader
 import com.toasttab.entangler.workspace.Worktree
@@ -147,7 +148,7 @@ internal class ProtobufBuild {
 
     /** What the project named [name] reported at the last sync. */
     fun project(name: String): ProjectWiring =
-        WiringReader(builtIn.parsers).project("", parseObject(reported.resolve("%$name.json").readText())!!)
+        WiringReader(builtIn.parsers).project("", ProjectReport.of(parseObject(reported.resolve("%$name.json").readText())!!))
 
     /** The Spotless step the last sync wrote as [id]. */
     fun state(id: String): JsonObject =

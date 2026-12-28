@@ -22,14 +22,16 @@ import com.toasttab.entangler.analyzer.api.ProjectWiring
 import com.toasttab.entangler.analyzer.api.SectionParser
 import com.toasttab.entangler.analyzer.api.Sharing
 import com.toasttab.entangler.analyzer.api.Tree
+import com.toasttab.entangler.analyzer.api.TreeReport
 import com.toasttab.entangler.analyzer.api.VariantsApart
-import com.toasttab.entangler.analyzer.api.list
-import com.toasttab.entangler.analyzer.api.lists
-import com.toasttab.entangler.analyzer.api.long
 import com.toasttab.entangler.analyzer.api.obj
 import com.toasttab.entangler.analyzer.api.str
 import com.toasttab.entangler.analyzer.api.strings
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import java.time.Instant
 
 /**
@@ -47,58 +49,52 @@ internal class WiringReader(
     private val classpaths = HashMap<List<String>, List<String>>()
     private val same = HashMap<Any, Any>()
 
-    /** The model of the build at [build], relative to the checkout, as stored in [source]. */
-    fun build(build: String, source: JsonObject): BuildModel {
-        val follows =
-            source.list("follows").filterIsInstance<JsonObject>().mapNotNull { follow ->
-                Follow(
-                    follow.str("tool") ?: return@mapNotNull null,
-                    follow.str("version").orEmpty(),
-                    follow.str("catalog").orEmpty(),
-                    follow.str("key").orEmpty()
-                )
-            }
-        return BuildModel(follows, shared(source.obj(SHARED)), source.list("projects").filterIsInstance<JsonObject>().map { project(build, it) })
-    }
+    /** The model of the build at [build], relative to the checkout, as [stored]. */
+    fun build(build: String, stored: StoredModel): BuildModel =
+        BuildModel(
+            stored.follows.mapNotNull { follow -> follow.tool?.let { Follow(it, follow.version, follow.catalog, follow.key) } },
+            shared(stored.shared),
+            stored.projects.map { project(build, ProjectReport.of(it)) }
+        )
 
     /** What the sections share, as [stored] holds it by the reader's id and then by its own, each read by the reader's parser. */
-    fun shared(stored: JsonObject?): Map<String, Map<String, Any>> =
-        stored?.keys.orEmpty().mapNotNull { section ->
+    fun shared(stored: Map<String, Map<String, JsonObject>>): Map<String, Map<String, Any>> =
+        stored.mapNotNull { (section, held) ->
             val parser = parsers[section] ?: return@mapNotNull null
-            val held = stored?.obj(section)
-            section to held?.keys.orEmpty().mapNotNull { id -> held?.obj(id)?.let { id to parser.shared(it) } }.toMap()
+            section to held.mapNotNull { (id, entry) -> read { parser.shared(entry) }?.let { id to it } }.toMap()
         }.toMap()
 
-    fun project(build: String, source: JsonObject): ProjectWiring =
+    fun project(build: String, report: ProjectReport): ProjectWiring =
         ProjectWiring(
             build = build,
-            path = source.str("path").orEmpty(),
-            dir = text(source.str("dir").orEmpty()),
-            script = source.str("script"),
-            scriptHash = source.str("scriptHash") ?: NO_SCRIPT,
-            sets = if ("sets" in source) texts(source.strings("sets")) else null,
-            synced = Instant.ofEpochMilli(source.long("synced") ?: 0),
-            included = source.strings("included"),
-            compile = source.obj("compile")?.let(::compile),
-            sections = sections(source.obj(SECTIONS)),
-            offers = source.lists("offers"),
-            classes = source.strings("classes"),
-            tasks = source.obj("tasks")?.let { tasks -> tasks.keys.associate { text(it) to sharedSet(tasks.strings(it)) } }.orEmpty(),
-            umbrellas = sharedSet(source.strings("umbrellas")),
+            path = report.path,
+            dir = text(report.dir),
+            script = report.script,
+            scriptHash = report.scriptHash ?: NO_SCRIPT,
+            sets = report.sets?.let(::texts),
+            synced = Instant.ofEpochMilli(report.synced),
+            included = report.included,
+            compile = report.compile?.let { CompileWiring(it.models, it.libraries, it.apart?.let(::apart)) },
+            sections = sections(report.sections),
+            offers = report.offers,
+            classes = report.classes,
+            tasks = report.tasks.entries.associate { (task, analyzers) -> text(task) to sharedSet(analyzers) },
+            umbrellas = sharedSet(report.umbrellas),
         )
 
-    private fun sections(reported: JsonObject?): Map<String, Any> =
-        reported?.keys.orEmpty().mapNotNull { id ->
+    private fun sections(reported: Map<String, JsonObject>): Map<String, Any> =
+        reported.mapNotNull { (id, section) ->
             val parser = parsers[id] ?: return@mapNotNull null
-            reported?.obj(id)?.let { id to parser.project(it, this) }
+            read { parser.project(section, this) }?.let { id to it }
         }.toMap()
 
-    private fun compile(source: JsonObject): CompileWiring =
-        CompileWiring(
-            models = source.strings("models"),
-            libraries = source.obj("libraries")?.let { reported -> reported.keys.associateWith(reported::strings) }.orEmpty(),
-            apart = source.obj("apart")?.let(::apart)
-        )
+    /** What [parse] makes of a section, or null for a section of another shape than its parser reads. */
+    private fun <T : Any> read(parse: () -> T): T? =
+        try {
+            parse()
+        } catch (_: SerializationException) {
+            null
+        }
 
     private fun apart(source: JsonObject): VariantsApart? {
         val from = source.str("from") ?: return null
@@ -113,13 +109,11 @@ internal class WiringReader(
         return VariantsApart(from, kinds)
     }
 
-    override fun trees(source: JsonObject, key: String): List<Tree> =
-        source.list(key).filterIsInstance<JsonObject>().map { Tree(text(it.str("path").orEmpty()), patterns(it)) }
+    override fun trees(reported: List<TreeReport>): List<Tree> =
+        reported.map { Tree(text(it.path), patterns(it.includes, it.excludes)) }
 
-    override fun patterns(source: JsonObject): Patterns =
-        patterns.getOrPut(source.strings("includes") to source.strings("excludes")) {
-            Patterns(source.strings("includes"), source.strings("excludes"))
-        }
+    override fun patterns(includes: List<String>, excludes: List<String>): Patterns =
+        patterns.getOrPut(includes to excludes) { Patterns(includes, excludes) }
 
     override fun text(text: String): String =
         strings.getOrPut(text) { text }
@@ -143,3 +137,89 @@ internal const val SHARED = "shared"
 
 /** The key of a project's part of the model that holds its analyzers' sections, by the ids of their readers. */
 internal const val SECTIONS = "sections"
+
+/**
+ * A build's model as the worker stores it. The projects are kept as the sync reported them, so that what a reader reported
+ * and this worker does not read is stored all the same.
+ *
+ * @property format which layout the model has. One of another layout is not read
+ * @property shared what the sections share, by the reader's id and then by its own
+ */
+@Serializable
+internal class StoredModel(
+    val format: Int = 0,
+    val follows: List<StoredFollow> = emptyList(),
+    val shared: Map<String, Map<String, JsonObject>> = emptyMap(),
+    val projects: List<JsonObject> = emptyList(),
+) {
+    /** The model as the text of its file. */
+    fun text(): String =
+        STORED.encodeToString(this)
+
+    companion object {
+        /** The model [text] holds, or null when it holds none. */
+        fun read(text: String): StoredModel? =
+            try {
+                STORED.decodeFromString<StoredModel>(text)
+            } catch (_: SerializationException) {
+                null
+            }
+    }
+}
+
+@Serializable
+internal class StoredFollow(
+    val tool: String? = null,
+    val version: String = "",
+    val catalog: String = "",
+    val key: String = "",
+)
+
+/**
+ * What a sync reported of one project, but for its analyzers' sections, which their parsers read.
+ *
+ * @property sets the project's source sets, or null for a project whose sync did not say
+ * @property synced when it was synced, in epoch milliseconds
+ */
+@Serializable
+internal class ProjectReport(
+    val path: String = "",
+    val dir: String = "",
+    val script: String? = null,
+    val scriptHash: String? = null,
+    val sets: List<String>? = null,
+    val synced: Long = 0,
+    val included: List<String> = emptyList(),
+    val compile: CompileReport? = null,
+    val sections: Map<String, JsonObject> = emptyMap(),
+    val offers: List<List<String>> = emptyList(),
+    val classes: List<String> = emptyList(),
+    val tasks: Map<String, List<String>> = emptyMap(),
+    val umbrellas: List<String> = emptyList(),
+) {
+    companion object {
+        /** The report [project] holds. Throws a `SerializationException` when it holds none. */
+        fun of(project: JsonObject): ProjectReport =
+            STORED.decodeFromJsonElement<ProjectReport>(project)
+    }
+}
+
+/**
+ * Where a project's compile classpath is described.
+ *
+ * @property apart how the variants differ, which names the usual variant as `from` and each other one by its kind
+ */
+@Serializable
+internal class CompileReport(
+    val models: List<String> = emptyList(),
+    val libraries: Map<String, List<String>> = emptyMap(),
+    val apart: JsonObject? = null,
+)
+
+private val STORED =
+    Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+        isLenient = true
+        encodeDefaults = true
+    }
