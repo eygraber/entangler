@@ -38,7 +38,39 @@ internal class LintOptions(
     val disabled: List<String>,
     val warningsAsErrors: Boolean,
     val checkTestSources: Boolean,
-    val severities: Map<String, String>
+    val severities: Map<String, String>,
+    val ignoreTestSources: Boolean,
+    val ignoreTestFixtures: Boolean,
+)
+
+/** What kind of sources a source set holds, by the names lint has for them. */
+internal enum class SourceKind {
+    MAIN,
+    UNIT_TESTS,
+    INSTRUMENTATION_TESTS,
+    UNKNOWN_TEST,
+    TEST_FIXTURES;
+
+    /** Whether lint runs only its checks for tests on these, unless the build has it check test sources. */
+    val tests: Boolean
+        get() = this == UNIT_TESTS || this == INSTRUMENTATION_TESTS || this == UNKNOWN_TEST
+}
+
+/**
+ * What the Gradle lint task gives lint for a source set besides its classpath, as the lint model names it.
+ *
+ * @property kind what kind of sources lint takes them for
+ * @property resources the module's resource directories, which lint looks resources up in for main sources and no others
+ * @property annotations the annotation archives of the Android libraries on the classpath
+ * @property desugaring what the build desugars, in the words of a lint project, or null for lint's default
+ * @property backported the files that list what the build desugars, when it desugars the core library
+ */
+internal class SourceFacts(
+    val kind: SourceKind,
+    val resources: List<Path>,
+    val annotations: List<Path>,
+    val desugaring: String?,
+    val backported: List<Path>,
 )
 
 /**
@@ -56,6 +88,7 @@ internal class LintOptions(
  * @property variant the variant the sources compile for, as the build names it
  * @property library whether the build makes a library of the module, and not an application or another module that is built
  * into one
+ * @property facts what else the lint model says the Gradle lint task gives lint for the sources
  */
 internal class ModuleClasspath(
     val module: String,
@@ -76,6 +109,7 @@ internal class ModuleClasspath(
     val checks: List<Path>,
     val variant: String,
     val library: Boolean,
+    val facts: SourceFacts,
 ) {
     /** Names everything a compiler session for this classpath is built from. Equal for worktrees that share build outputs. */
     val identity: String = sha256(listOf(stamp, module, test, android, compileTarget, boot, entries, friends).joinToString("|"))
@@ -101,6 +135,7 @@ internal class ModuleClasspath(
             checks,
             variant,
             library,
+            facts,
         )
 }
 
@@ -143,26 +178,42 @@ internal class ModuleModels(
         val compileTarget: String,
         val manifest: ManifestFacts?,
         val lint: LintOptions,
+        val annotations: List<Path>,
+        val desugaring: String?,
+        val backported: List<Path>,
     )
 
     /**
-     * What one lint model is for: the source directories it covers, relative to its module, by kind, and where the build puts
-     * their classes.
+     * What one lint model is for: the source directories it covers, relative to its module, by kind, where the build puts
+     * their classes, and the resource directories of its main sources.
+     *
+     * @property test every directory of test sources
+     * @property unit those of [test] the model marks as unit tests
+     * @property instrumented those of [test] the model marks as instrumented tests
+     * @property resources the resource directories of the main sources
+     * @property generated the directories the build generates resources into
      */
     private class Coverage(
         val stamp: Long,
         val variant: String,
         val main: List<String>,
         val test: List<String>,
+        val unit: List<String>,
+        val instrumented: List<String>,
         val fixtures: List<String>,
         val outputs: List<String>,
         val manifests: List<String>,
+        val resources: List<String>,
+        val generated: List<String>,
     ) {
-        /** Whether [sources] are test sources in this model, or null when it does not cover them. */
-        fun test(sources: String): Boolean? =
+        /** What kind of sources [sources] are in this model, or null when it does not cover them. */
+        fun kind(sources: String): SourceKind? =
             when {
-                main.any { it.under(sources) } || fixtures.any { it.under(sources) } -> false
-                test.any { it.under(sources) } -> true
+                main.any { it.under(sources) } -> SourceKind.MAIN
+                fixtures.any { it.under(sources) } -> SourceKind.TEST_FIXTURES
+                instrumented.any { it.under(sources) } -> SourceKind.INSTRUMENTATION_TESTS
+                unit.any { it.under(sources) } -> SourceKind.UNIT_TESTS
+                test.any { it.under(sources) } -> SourceKind.UNKNOWN_TEST
                 else -> null
             }
 
@@ -176,14 +227,15 @@ internal class ModuleModels(
         val written: Long
     )
 
-    /** A lint model under the checkout at [root] that covers a source set, as test sources or not. */
+    /** A lint model under the checkout at [root] that covers a source set, as sources of [kind]. */
     private class Located(
         val root: Path,
         val directory: Path,
         val coverage: Coverage,
-        val test: Boolean
+        val kind: SourceKind
     ) {
         val stamp = "$directory:${coverage.stamp}"
+        val test = kind.tests
     }
 
     /** A source set no lint model covers: its [directory] relative to the module, and what a sync found it compiles against. */
@@ -317,7 +369,7 @@ internal class ModuleModels(
         fun under(root: Path, locations: List<String>): List<Located> =
             locations.mapNotNull { location ->
                 val place = root.resolve(location)
-                coverage(place)?.let { covered -> covered.test(directory)?.let { Located(root, place, covered, it) } }
+                coverage(place)?.let { covered -> covered.kind(directory)?.let { Located(root, place, covered, it) } }
             }
         val elsewhere = worktree.buildRoots().drop(1)
         return under(worktree.root, asked).firstOrNull()
@@ -341,23 +393,30 @@ internal class ModuleModels(
                 variant = variant,
                 main = element.sources("sourceProviders"),
                 test = element.sources("testSourceProviders"),
+                unit = element.sources("testSourceProviders") { it.getAttribute("unitTest") == "true" },
+                instrumented = element.sources("testSourceProviders") { it.getAttribute("androidTest") == "true" },
                 fixtures = element.sources("testFixturesSourceProviders"),
                 outputs = element.children("artifact").flatMap { it.getAttribute("classOutputs").split(':') }.filter { it.isNotEmpty() },
                 manifests = element.listed("sourceProviders", "manifests"),
+                resources = element.children("sourceProviders").flatMap { it.children("sourceProvider") }.flatMap { it.files("resDirectories") },
+                generated = element.children("artifact").flatMap { it.files("generatedResourceFolders") },
             )
         coverages.put(directory, covered)
         return covered
     }
 
-    private fun Element.sources(providers: String): List<String> =
-        listed(providers, "javaDirectories")
+    private fun Element.sources(providers: String, among: (Element) -> Boolean = { true }): List<String> =
+        listed(providers, "javaDirectories", among)
 
-    /** What the source providers under [providers] list as [attribute], relative to the module. */
-    private fun Element.listed(providers: String, attribute: String): List<String> =
-        children(providers).flatMap { it.children("sourceProvider") }.flatMap { it.getAttribute(attribute).split(':') }.filter {
-            it.isNotEmpty() &&
-                !it.startsWith("/")
+    /** What the source providers under [providers] that are [among] the wanted ones list as [attribute], relative to the module. */
+    private fun Element.listed(providers: String, attribute: String, among: (Element) -> Boolean = { true }): List<String> =
+        children(providers).flatMap { it.children("sourceProvider") }.filter(among).flatMap { it.files(attribute) }.filter {
+            !it.startsWith("/")
         }
+
+    /** The paths the attribute [name] lists. */
+    private fun Element.files(name: String): List<String> =
+        getAttribute(name).split(':').filter { it.isNotEmpty() }
 
     private fun parse(place: Located, module: String, project: ProjectWiring?): Model {
         val directory = place.directory
@@ -373,16 +432,18 @@ internal class ModuleModels(
         val type = moduleElement.getAttribute("type")
         val android = type != "JAVA_LIBRARY"
         val described = parseXml(directory.resolve("$variant-artifact-libraries.xml")).children("library")
+        val compiled = described.filter { it.getAttribute("name") in compileNames }
+        val artifact = variantElement.children("artifact").firstOrNull()
+        val desugars = variantElement.children("buildFeatures").any { it.getAttribute("coreLibraryDesugaring") == "true" }
+        val ownList = place.kind != SourceKind.UNIT_TESTS && place.kind != SourceKind.UNKNOWN_TEST
+        val listed = if (ownList) artifact?.files("desugaredMethodsFiles").orEmpty() else emptyList()
         return Model(
             place = place,
             android = android,
             library = type in LIBRARIES,
             boot = moduleElement.getAttribute("bootClassPath").split(':').filter { it.isNotEmpty() }.map(Path::of),
             libraries =
-            described.filter {
-                it.getAttribute("name") in
-                    compileNames
-            }.mapNotNull { library ->
+            compiled.mapNotNull { library ->
                 val jars = library.getAttribute("jars")
                 val named = library.getAttribute("name")
                 val project = library.getAttribute("project")
@@ -418,7 +479,26 @@ internal class ModuleModels(
                 warningsAsErrors = options?.getAttribute("warningsAsErrors") == "true",
                 checkTestSources = options?.getAttribute("checkTestSources") == "true",
                 severities = options?.descendants("severity").orEmpty().associate { it.getAttribute("id") to it.getAttribute("severity") },
+                ignoreTestSources = options?.getAttribute("ignoreTestSources") == "true",
+                ignoreTestFixtures = options?.getAttribute("ignoreTestFixturesSources") == "true",
             ),
+            annotations =
+            compiled.mapNotNull { library ->
+                val folder = library.getAttribute("folder")
+                val archive = library.getAttribute("externalAnnotations")
+                if (folder.isEmpty() || archive.isEmpty() || library.getAttribute("project").isNotEmpty()) {
+                    null
+                } else {
+                    Path.of(folder).resolve(archive).takeIf { it.exists() }
+                }
+            }.distinct(),
+            desugaring = DESUGARS_LIBRARY.takeIf { desugars },
+            backported =
+            if (desugars) {
+                listed.ifEmpty { variantElement.files("desugaredMethodsFiles") }.map(Path::of).filter { it.exists() }
+            } else {
+                emptyList()
+            },
         )
     }
 
@@ -459,6 +539,14 @@ internal class ModuleModels(
         val main = mainCoverage(place.root, project)?.main
         val tests = if (place.test) place.coverage.test + place.coverage.fixtures else emptyList()
         val visible = (main.orEmpty() + place.coverage.main + tests + listOfNotNull(beyond?.directory)).distinct()
+        val kind = if (beyond == null) place.kind else SourceKind.UNIT_TESTS
+        val resources =
+            if (kind == SourceKind.MAIN) {
+                place.coverage.resources.map(worktree.root.resolve(module)::resolve) +
+                    place.coverage.generated.map(ownRoot.resolve(module)::resolve)
+            } else {
+                emptyList()
+            }
         if (last?.stamp == stamp) {
             return last
         }
@@ -486,6 +574,7 @@ internal class ModuleModels(
             checks,
             place.coverage.variant,
             model.library,
+            SourceFacts(kind, resources, model.annotations, model.desugaring, model.backported),
         )
     }
 
@@ -576,6 +665,7 @@ internal class ModuleModels(
 
 private const val PROJECT = "project:"
 private const val LIBRARY = "library:"
+private const val DESUGARS_LIBRARY = "full"
 private const val LINT_CHECKS = "lint:"
 
 /** How a lint model names a library that is a project of the build: this, the project's path, and after two colons the variant. */

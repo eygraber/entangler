@@ -26,7 +26,11 @@ android {
         checkTestSources = true
         warningsAsErrors = false
         abortOnError = true
-        error += setOf("HardcodedText", "ContentDescription")
+        error += setOf("HardcodedText", "ContentDescription", "InflateParams", "VisibleForTests")
+    }
+
+    testFixtures {
+        enable = true
     }
 }
 
@@ -45,6 +49,8 @@ spotless {
 
 dependencies {
     implementation(project(":core"))
+    implementation("androidx.annotation:annotation:1.9.1")
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
 
     debugImplementation(project(":debugtools"))
 }

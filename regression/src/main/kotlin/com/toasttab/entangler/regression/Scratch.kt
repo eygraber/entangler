@@ -181,6 +181,36 @@ internal object Scratch {
             "    /** The current time where the platform can tell it. */\n" +
             "    fun now(): Long = if (modern()) java.time.Instant.now().toEpochMilli() + count else 0\n}\n"
     const val SIBLINGS_RULE = "ValidFragment"
+    const val GIVEN_NAME = NAME + "Given"
+    const val GIVEN_RELATIVE = "$SOURCE_DIRECTORY/$GIVEN_NAME.kt"
+
+    /**
+     * A class that fills a string of the app's that takes two numbers with one, reads a picture from a kind of stream its
+     * library has no name for, and inflates a layout of the platform's with no parent. Lint tells the first from the module's
+     * resources and the second from the library's annotation archive, both of which a build gives it beside the file. It says
+     * nothing of the third, which it reports only for a layout it has read among the module's own.
+     */
+    const val GIVEN =
+        "package $PACKAGE\n\nimport android.content.Context\nimport android.view.LayoutInflater\nimport android.view.View\n" +
+            "import androidx.exifinterface.media.ExifInterface\nimport java.io.InputStream\n\n" +
+            "/** Uses what lint reads beside the file. */\nclass $GIVEN_NAME {\n" +
+            "    /** How many tasks are left, as [context] words it. */\n" +
+            "    fun left(context: Context): String = context.getString(R.string.tasks_left, 1)\n\n" +
+            "    /** The details of the picture in [stream]. */\n" +
+            "    fun details(stream: InputStream): ExifInterface = ExifInterface(stream, 5)\n\n" +
+            "    /** A row of the platform's for [context]. */\n" +
+            "    fun row(context: Context): View = LayoutInflater.from(context).inflate(android.R.layout.simple_list_item_1, null)\n}\n"
+    val GIVEN_RULES = listOf("StringFormatMatches", "WrongConstant")
+    const val FIXTURE_NAME = NAME + "Fixture"
+    const val FIXTURE_RELATIVE = "app/src/testFixtures/kotlin/com/example/todo/$FIXTURE_NAME.kt"
+
+    /**
+     * A class among the app's test fixtures that calls what the app keeps for its tests. Lint forbids the call in main sources
+     * and allows it in test fixtures, which a build marks as test sources.
+     */
+    const val FIXTURE =
+        "package $PACKAGE\n\n/** Starts a test from no reminders. */\nclass $FIXTURE_NAME {\n" +
+            "    /** Forgets what [reminders] counted. */\n    fun fresh(reminders: Reminders) = reminders.reset()\n}\n"
     val CHECK_TASKS = listOf("spotlessCheck", "detekt")
 
     /** The analyzers that check a Kotlin file of [MODULE]. */
