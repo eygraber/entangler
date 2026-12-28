@@ -89,9 +89,7 @@ class TreesTest {
     fun `collections joined together are read one by one, so a tree among them keeps its patterns`() {
         val joined = project.fileTree("src") { it.include("*.kt") } + project.files("notes.txt")
 
-        assertThat(
-            reader.trees(joined)
-        )
+        assertThat(reader.trees(joined))
             .containsExactly(mapOf("path" to "src", "includes" to listOf("*.kt")), mapOf("path" to "notes.txt"))
             .inOrder()
     }

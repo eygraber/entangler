@@ -164,34 +164,36 @@ internal fun operationUnderWay(root: Path): Boolean =
  *
  * @return null when git cannot report on the checkout, or a merge or rebase is unfinished in it
  */
-internal fun readSurvey(root: Path, since: String?, entered: FileTime, seen: Map<String, FileTime>): Survey? =
-    runCatching {
-        if (operationUnderWay(root)) {
-            return null
-        }
-        val tree = readTreeState(root) ?: return null
-        val commits = if (since != null && tree.commit != null && tree.commit != since) readCommitsSince(root, since) else emptyList()
-        val changed = linkedMapOf<String, String?>()
-        val modified = mutableMapOf<String, FileTime>()
-        var passed = true
-        for ((files, revision, floor) in commits.map { Triple(it.files, "${it.id}^", null) } + Triple(tree.present, "HEAD", entered)) {
-            val fresh =
-                files.filter { isSource(it) && it !in changed }.mapNotNull { relPath ->
-                    val written = runCatching { Files.getLastModifiedTime(root.resolve(relPath)) }.getOrNull()
-                    val after = seen[relPath] ?: floor
-                    written?.takeIf { after == null || it > after }?.let { relPath to it }
-                }
-            val taken = fresh.take(MAX_DISCOVERED - changed.size)
-            val before = readCommitted(root, revision, taken.map { it.first }) ?: return null
-            taken.forEach { (relPath, written) ->
-                changed[relPath] = before[relPath]
-                modified[relPath] = written
+internal fun readSurvey(root: Path, since: String?, entered: FileTime, seen: Map<String, FileTime>): Survey? {
+    val survey =
+        runCatching {
+            if (operationUnderWay(root)) {
+                return null
             }
-            passed = passed && (floor != null || taken.size == fresh.size)
+            val tree = readTreeState(root) ?: return null
+            val commits = if (since != null && tree.commit != null && tree.commit != since) readCommitsSince(root, since) else emptyList()
+            val changed = linkedMapOf<String, String?>()
+            val modified = mutableMapOf<String, FileTime>()
+            var passed = true
+            for ((files, revision, floor) in commits.map { Triple(it.files, "${it.id}^", null) } + Triple(tree.present, "HEAD", entered)) {
+                val fresh =
+                    files.filter { isSource(it) && it !in changed }.mapNotNull { relPath ->
+                        val written = runCatching { Files.getLastModifiedTime(root.resolve(relPath)) }.getOrNull()
+                        val after = seen[relPath] ?: floor
+                        written?.takeIf { after == null || it > after }?.let { relPath to it }
+                    }
+                val taken = fresh.take(MAX_DISCOVERED - changed.size)
+                val before = readCommitted(root, revision, taken.map { it.first }) ?: return null
+                taken.forEach { (relPath, written) ->
+                    changed[relPath] = before[relPath]
+                    modified[relPath] = written
+                }
+                passed = passed && (floor != null || taken.size == fresh.size)
+            }
+            Survey(tree.commit.takeIf { passed } ?: since, changed, modified, tree.present.toSet())
         }
-        Survey(tree.commit.takeIf { passed } ?: since, changed, modified, tree.present.toSet())
-    }
-        .getOrNull()
+    return survey.getOrNull()
+}
 
 /** The commit the worktree at [root] is at, or null when git names none. */
 internal fun readHead(root: Path): String? =
@@ -205,10 +207,7 @@ internal fun readHead(root: Path): String? =
  */
 internal fun readCommitsSince(root: Path, since: String): List<Commit> {
     val moves =
-        git(
-            root,
-            listOf("reflog", "show", "-n", REFLOG_LIMIT.toString(), "--format=%H %gs", "HEAD")
-        )
+        git(root, listOf("reflog", "show", "-n", REFLOG_LIMIT.toString(), "--format=%H %gs", "HEAD"))
             ?.lines()
             .orEmpty()
             .filter(String::isNotEmpty)

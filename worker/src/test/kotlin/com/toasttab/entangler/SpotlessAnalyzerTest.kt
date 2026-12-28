@@ -168,9 +168,7 @@ class SpotlessAnalyzerTest {
     fun `every editorconfig from a file's directory up could apply to it`() {
         val configs = editorConfigs(Path.of("/checkout/app/src/A.kt")).map { it.toString() }
 
-        assertThat(
-            configs
-        )
+        assertThat(configs)
             .containsExactly("/checkout/app/src/.editorconfig", "/checkout/app/.editorconfig", "/checkout/.editorconfig", "/.editorconfig")
             .inOrder()
     }

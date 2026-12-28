@@ -417,9 +417,7 @@ internal class Sessions(
 /** What [future] has by [deadline], a [monotonic] reading, or has now when that has passed. Null when it has nothing, or failed. */
 internal fun <T : Any> await(future: CompletableFuture<out T?>, deadline: Duration): T? {
     val remaining = deadline - monotonic()
-    return runCatching {
-        if (remaining.isPositive) future.get(remaining.toNanos(), TimeUnit.NANOSECONDS) else future.getNow(null)
-    }
+    return runCatching { if (remaining.isPositive) future.get(remaining.toNanos(), TimeUnit.NANOSECONDS) else future.getNow(null) }
         .getOrNull()
 }
 

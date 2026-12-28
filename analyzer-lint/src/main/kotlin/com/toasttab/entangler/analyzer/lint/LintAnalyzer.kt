@@ -277,9 +277,7 @@ internal class LintAnalyzer(
 
     /** Every `lint.xml` that could apply to the target, from its directory up, whether or not it exists. */
     private fun directoryConfigs(target: Target): List<String> =
-        generateSequence(target.relPath.substringBeforeLast('/', "")) {
-            it.substringBeforeLast('/', "")
-        }
+        generateSequence(target.relPath.substringBeforeLast('/', "")) { it.substringBeforeLast('/', "") }
             .takeWhile { it.isNotEmpty() }
             .map { "$it/lint.xml" }
             .toList()

@@ -133,9 +133,7 @@ class HooksTest {
     fun `a reply that decides on a command or changes its input intervened, by those keys`() {
         val specific = """{"permissionDecision": "deny", "updatedInput": {"command": "true"}, "additionalContext": "No."}"""
 
-        assertThat(
-            reply("""{"hookSpecificOutput": $specific}""")
-        )
+        assertThat(reply("""{"hookSpecificOutput": $specific}"""))
             .isEqualTo(Reply(Effect.TOLD, "No.", listOf("permissionDecision", "updatedInput")))
         assertThat(reply("""{"hookSpecificOutput": {"updatedInput": null}}""").intervened).containsExactly("updatedInput")
         assertThat(reply("""{"permissionDecision": "deny"}""").intervened).isEmpty()

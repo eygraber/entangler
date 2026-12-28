@@ -66,9 +66,7 @@ class BufAnalyzerTest {
 
     @Test
     fun `only protobuf in a directory the build lints is buf's`() {
-        assertThat(
-            analyzer.plan(repository.target("$EXTRACTED/acme/shared/v1/shared.proto", protobuf("shared", "Shared")))
-        )
+        assertThat(analyzer.plan(repository.target("$EXTRACTED/acme/shared/v1/shared.proto", protobuf("shared", "Shared"))))
             .isEqualTo(Plan.NotApplicable)
         assertThat(analyzer.plan(repository.target("service/build.gradle", "plugins {}\n"))).isEqualTo(Plan.NotApplicable)
         assertThat(analyzer.plan(repository.target("unbuilt/acme/unbuilt/v1/item.proto", protobuf("unbuilt")))).isEqualTo(Plan.NotApplicable)
@@ -85,9 +83,7 @@ class BufAnalyzerTest {
     @Test
     fun `an import is read from where a build extracted the protobuf of the project's dependencies`() {
         val importing =
-            protobuf(
-                "service"
-            )
+            protobuf("service")
                 .replace("message Item {\n", "import \"acme/shared/v1/shared.proto\";\n\nmessage Item {\n  acme.shared.v1.Shared shared = 2;\n")
 
         assertThat(findings(repository.item("service"), importing)).isEmpty()
@@ -96,9 +92,7 @@ class BufAnalyzerTest {
     @Test
     fun `an import that fails while no worktree has extracted the dependencies' protobuf is not held against the file`() {
         val importing =
-            protobuf(
-                "local"
-            )
+            protobuf("local")
                 .replace("message Item {\n", "import \"acme/shared/v1/shared.proto\";\n\nmessage Item {\n  acme.shared.v1.Shared shared = 2;\n")
         val degraded = analysis(repository.item("local"), importing)
 
@@ -147,10 +141,7 @@ class BufAnalyzerTest {
         val item = repository.item("service")
         linked.root.resolve(item).writeText(unformatted("service", "Other"))
         val checked =
-            assertInstanceOf(
-                Plan.Run::class.java,
-                SpotlessAnalyzer(repository.host).plan(repository.target(item, protobuf("service"), linked))
-            )
+            assertInstanceOf(Plan.Run::class.java, SpotlessAnalyzer(repository.host).plan(repository.target(item, protobuf("service"), linked)))
                 .body()
 
         assertWithMessage(checked.note).that(checked.outcome).isEqualTo(Outcome.OK)
