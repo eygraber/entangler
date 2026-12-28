@@ -92,7 +92,8 @@ private fun ProjectReader.spotless(states: MutableMap<String, String>): Entry? {
 
 /** The jars of Spotless and its own library among those [loader] and the loaders above it load from. */
 private fun ProjectReader.libraries(loader: ClassLoader?): List<String> =
-    generateSequence(loader) { it.parent }.flatMap { (it as? URLClassLoader)?.urLs.orEmpty().asSequence() }
+    generateSequence(loader) { it.parent }
+        .flatMap { (it as? URLClassLoader)?.urLs.orEmpty().asSequence() }
         .map { File(it.toURI()) }
         .filter { SPOTLESS_JAR.matches(it.name) }
         .map(::rel)

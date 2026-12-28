@@ -56,7 +56,8 @@ internal object RebuiltJars {
                             VirtualFileManager.getInstance().getFileSystem(
                                 StandardFileSystems.JAR_PROTOCOL
                             ) as CoreJarFileSystem
-                            ).clearHandlersCache()
+                            )
+                            .clearHandlersCache()
                     }
                 } catch (failure: Throwable) {
                     if (!reported) {

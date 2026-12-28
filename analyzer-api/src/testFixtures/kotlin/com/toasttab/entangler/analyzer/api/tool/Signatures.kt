@@ -45,7 +45,8 @@ private fun named(type: Class<*>): List<Class<*>> =
             type.declaredMethods.filterNot { it.isSynthetic }.flatMap { it.genericParameterTypes.toList() + it.genericReturnType } +
             type.declaredFields.map { it.genericType } +
             type.genericInterfaces + listOfNotNull(type.genericSuperclass)
-        ).flatMap(::classes) + type.declaredClasses + type.permittedSubclasses.orEmpty()
+        )
+        .flatMap(::classes) + type.declaredClasses + type.permittedSubclasses.orEmpty()
 
 /**
  * Every class a call between the two halves of an analyzer can name: [roots] followed into what they name in turn, as far as

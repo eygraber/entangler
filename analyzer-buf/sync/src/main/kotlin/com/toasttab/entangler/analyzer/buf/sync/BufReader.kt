@@ -81,7 +81,9 @@ private fun ProjectReader.buf(): Entry? {
 /** Each protobuf directory of the workspace the plugin sets up, under the name the plugin gives it there. */
 private fun ProjectReader.modules(lintTask: Task): List<Entry> {
     val mangle =
-        lintTask.javaClass.classLoader.loadClass("build.buf.gradle.ProtobufGradlePluginSupportKt").methods
+        lintTask.javaClass.classLoader
+            .loadClass("build.buf.gradle.ProtobufGradlePluginSupportKt")
+            .methods
             .first { it.name == "makeMangledRelativizedPathStr" }
     val linted = lintTask.read<FileCollection>("candidateProtoDirs").files
     return task("writeWorkspaceYaml").read<FileCollection>("candidateProtoDirs").files.map {
