@@ -139,8 +139,8 @@ data class Unbuilt(
  * into one
  * @property facts what else the lint model says the Gradle lint task gives lint for the sources
  * @property unbuilt the source sets the sources compile against whose classes are not among [entries]
- * @property stale the Kotlin files of the source sets whose classes among [entries] another variant or another worktree built
- * that were written after those classes and, for another worktree's, differ from its copy
+ * @property stale the Kotlin files of the test fixtures whose classes among [entries] stand for a jar that is gone, that were
+ * written after those classes and, when another worktree built them, differ from its copy
  */
 data class ModuleClasspath(
     val module: String,

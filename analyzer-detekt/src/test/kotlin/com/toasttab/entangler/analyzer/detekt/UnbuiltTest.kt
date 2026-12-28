@@ -50,21 +50,6 @@ class UnbuiltTest {
         unbuilt(own, CONTENT, listOf(main, tests), listOf(classes)).map { root.relativize(it).toString() }
 
     @Test
-    fun `a source set is compiled whole when it is Kotlin alone, holds a file and fits`() {
-        val fixtures = root.resolve("src/testFixtures/kotlin")
-        val first = file(fixtures, "app/Fixture.kt")
-        val second = file(fixtures, "app/more/Other.kt")
-        file(fixtures, "app/notes.txt")
-
-        assertThat(wholeOf(listOf(fixtures, root.resolve("src/testFixtures/java")), 2)).containsExactly(first, second).inOrder()
-        assertThat(wholeOf(listOf(fixtures), 1)).isNull()
-        assertThat(wholeOf(listOf(root.resolve("src/absent")), 2)).isNull()
-
-        file(fixtures, "app/Legacy.java")
-        assertThat(wholeOf(listOf(fixtures), 5)).isNull()
-    }
-
-    @Test
     fun `a name is filed where a file is named for it in the content's package or along an import, and not as a member`() {
         val fixtures = root.resolve("src/testFixtures/java")
         file(fixtures, "app/Built.java")
