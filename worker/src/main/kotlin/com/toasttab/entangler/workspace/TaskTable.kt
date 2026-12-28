@@ -75,6 +75,10 @@ internal class TaskTable(
         }
     }
 
+    /** What the analyzers behind the tasks say they report besides what the tasks' names say. */
+    fun also(): List<String> =
+        covered.values.flatten().distinct().mapNotNull { roster.of(it)?.standIn?.also }
+
     /** What the analyzers behind the tasks say they leave to them. */
     fun exceptions(): List<String> =
         covered.values.flatten().distinct().mapNotNull { roster.of(it)?.standIn?.exception }

@@ -28,6 +28,8 @@ import com.toasttab.entangler.analyzer.api.builtFrom
 internal class DetektStandIn(
     private val typed: Boolean
 ) : StandIn {
+    override val also = COMPILED.takeIf { typed }
+
     /**
      * Not where the project's tasks of the kind are configured differently from one another. With types, not without the lint
      * model the module's classpath is read from either.
@@ -83,3 +85,7 @@ private const val COMPOSE = "compose-detekt"
 private val COMPOSE_GROUPS = listOf("io.nlopez.compose.rules")
 private const val COMPOSE_MODULE = "io.nlopez.compose.rules:detekt:"
 private val BASELINED = Regex("""<ID>[^:<]+:([^:<]+):""")
+
+private const val COMPILED =
+    "Compiler errors in the Kotlin files you change are reported the same way, so compile through Gradle only to check other " +
+        "files that use what you changed."

@@ -1170,7 +1170,21 @@ class GuidanceTest {
 
         assertThat(started).contains("The analyzers behind the Gradle tasks detekt check each source file you change")
         assertThat(started).doesNotContain("lint")
+        assertThat(started).doesNotContain("Compiler errors")
         assertThat(hook("UserPromptSubmit")).isEqualTo(NOTHING)
+    }
+
+    @Test
+    fun `a session in a checkout whose detekt tasks resolve types is told that compiler errors are reported too`() {
+        synced.report(synced.main, ROOT_PROJECT, TYPED_PROJECT, emptyMap())
+        sync()
+
+        val started = said(hook("SessionStart"))
+
+        assertThat(started).contains(
+            "by name. Compiler errors in the Kotlin files you change are reported the same way, so compile through Gradle only to " +
+                "check other files that use what you changed. To verify files yourself"
+        )
     }
 
     @Test

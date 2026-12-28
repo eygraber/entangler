@@ -26,6 +26,13 @@ interface StandIn {
     val exception: String?
         get() = null
 
+    /**
+     * What an agent is told the analyzer reports besides what its tasks' names say, as a sentence, or null when that is
+     * nothing.
+     */
+    val also: String?
+        get() = null
+
     /** Whether the analyzer says here what its tasks in [project] say. A task that runs one that does not is not stood in for. */
     fun able(project: ProjectWiring): Boolean =
         true
