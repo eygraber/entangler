@@ -13,6 +13,7 @@ import org.jetbrains.kotlin.fileClasses.javaFileFacadeFqName
 import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtEnumEntry
 import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.resolve.jvm.KotlinFinderMarker
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -21,12 +22,16 @@ import java.util.concurrent.atomic.AtomicBoolean
  * classpath, where a file held in memory is not: a class it declares would be found as the build last compiled it, or not at
  * all in a new file, and a check that follows a class to its supertypes would stop there.
  *
+ * It is marked as a finder of Kotlin classes, which keeps it from the compiler: the compiler reads Kotlin classes from class
+ * files and source, and looks only Java classes up through the project's finders.
+ *
  * The files of one run are served at a time. The caller sets [files] for a run and clears them afterwards, while nothing is
  * being analyzed.
  */
 internal class InMemoryClasses private constructor(
     private val project: Project
-) : PsiElementFinder() {
+) : PsiElementFinder(),
+    KotlinFinderMarker {
     private var declared: Map<String, KtClassOrObject> = emptyMap()
     private var facades: Map<String, KtFile> = emptyMap()
 
