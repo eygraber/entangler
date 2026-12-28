@@ -290,9 +290,7 @@ internal fun compilerErrors(printed: String, file: Path): Set<CompilerError> =
 
 /** Runs the module's [tasks] as [gradle] does and returns the end of what Gradle wrote to its error stream. */
 internal fun gradleErrors(worktree: Path, tasks: List<String>): String =
-    run(listOf("./gradlew", "--continue", "--console=plain", "-q") + tasks.map { "${Scratch.MODULE}:$it" }, worktree)
-        .errors
-        .takeLast(GRADLE_OUTPUT_KEPT)
+    ran(worktree, tasks).errors.takeLast(GRADLE_OUTPUT_KEPT)
 
 /** A Gradle task that runs an analyzer on the module's main sources, and where under the module it writes its [report]. */
 private data class Task(
@@ -302,9 +300,10 @@ private data class Task(
 
 /** Runs the module's [tasks], all of them even when one fails, as a task that finds a problem does. Returns the end of what Gradle printed. */
 internal fun gradle(worktree: Path, tasks: List<String>): String =
+    ran(worktree, tasks).output.takeLast(GRADLE_OUTPUT_KEPT)
+
+private fun ran(worktree: Path, tasks: List<String>) =
     run(listOf("./gradlew", "--continue", "--console=plain", "-q") + tasks.map { "${Scratch.MODULE}:$it" }, worktree)
-        .output
-        .takeLast(GRADLE_OUTPUT_KEPT)
 
 private fun files(directory: Path, suffix: String): List<Path> =
     Files.walk(directory).use { paths ->

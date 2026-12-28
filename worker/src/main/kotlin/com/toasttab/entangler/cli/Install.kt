@@ -44,7 +44,6 @@ import kotlin.io.path.writeText
  */
 internal class Install(
     private val home: Home,
-    port: Int,
     private val userHome: Path,
     private val harnesses: List<Harness>,
 ) {
@@ -54,7 +53,7 @@ internal class Install(
             prettyPrint = true
             prettyPrintIndent = "  "
         }
-    private val origin = "http://127.0.0.1:$port"
+    private val origin = "http://127.0.0.1:${home.port}"
     private val link = userHome.resolve(".entangler")
 
     /** The addresses this tool's HTTP hooks post to, on whichever port an installation listened. */

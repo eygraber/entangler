@@ -6,6 +6,7 @@ import com.toasttab.entangler.Home
 import com.toasttab.entangler.Refreshed
 import com.toasttab.entangler.UNUSED
 import com.toasttab.entangler.analyzer.api.TIMED_OUT
+import com.toasttab.entangler.analyzer.api.sha256
 import com.toasttab.entangler.list
 import com.toasttab.entangler.long
 import com.toasttab.entangler.monotonic
@@ -385,12 +386,8 @@ internal class Wirings(
         return listed.split(NUL).filter { it.isNotEmpty() && root.resolve(it).isRegularFile() }.distinct().sorted()
     }
 
-    /**
-     * Asks for a sync of the build, for the file at [relPath].
-     *
-     * @return whether a sync of the build waits once this returns
-     */
-    private fun request(worktree: Worktree, build: String, relPath: String, reason: String): Boolean {
+    /** Asks for a sync of the build, for the file at [relPath]. */
+    private fun request(worktree: Worktree, build: String, relPath: String, reason: String) {
         val key = key(worktree, build)
         val module = worktree.moduleOf(relPath)
         val found = find(worktree, build)
@@ -408,16 +405,16 @@ internal class Wirings(
                 } else if (line.follow == null) {
                     line.follow = relPath
                 }
-                return line.waiting
+                return
             }
             if (line.waiting) {
-                return true
+                return
             }
             val now = clock()
             val last = attempts[key]
             val rest = if (last?.failed == true) FAILED_REST else REST
             if (last != null && last.asked == asked && Duration.between(last.at, now) < rest) {
-                return false
+                return
             }
             line.waiting = true
             attempts[key] = Attempt(now, running = true, failed = false, asked, last?.saidFor(asked))
@@ -425,7 +422,6 @@ internal class Wirings(
         }
         log("sync of ${worktree.root} ${shown(build)} asked for: $reason")
         syncing.execute { run(worktree, build, relPath) }
-        return true
     }
 
     /**

@@ -18,12 +18,12 @@ class AgentsTest {
     }
 
     @Test
-    fun `Claude Code is run with the executable and on the model that are named, the model first when asked`() {
-        val named = CLAUDE.copy(command = "claude-alt", model = "sonnet", tools = "Bash,Read", budget = "15", modelFirst = true)
+    fun `Claude Code is run with the executable and on the model that are named`() {
+        val named = CLAUDE.copy(command = "claude-alt", model = "sonnet", tools = "Bash,Read", budget = "15")
 
         assertThat(named.words("Do it."))
             .containsExactly(
-                "claude-alt", "-p", "Do it.", "--model", "sonnet", "--strict-mcp-config", "--allowedTools", "Bash,Read", "--output-format",
+                "claude-alt", "-p", "Do it.", "--strict-mcp-config", "--model", "sonnet", "--allowedTools", "Bash,Read", "--output-format",
                 "stream-json", "--verbose", "--no-session-persistence", "--max-budget-usd", "15",
             ).inOrder()
     }

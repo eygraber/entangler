@@ -75,7 +75,7 @@ class SourceFacts(
  * into one
  * @property facts what else the lint model says the Gradle lint task gives lint for the sources
  */
-class ModuleClasspath(
+data class ModuleClasspath(
     val module: String,
     val test: Boolean,
     val android: Boolean,
@@ -101,25 +101,5 @@ class ModuleClasspath(
 
     /** This classpath as the sources have it for [variant], which compiles against [entries] where this one's variant does against its own. */
     fun of(variant: String, entries: List<Path>): ModuleClasspath =
-        ModuleClasspath(
-            module,
-            test,
-            android,
-            boot,
-            entries,
-            friends,
-            compileTarget,
-            manifest,
-            lint,
-            origin,
-            "$stamp|$variant|${entries.hashCode()}",
-            sources,
-            compiled,
-            uses,
-            modeled,
-            checks,
-            variant,
-            library,
-            facts,
-        )
+        copy(variant = variant, entries = entries, stamp = "$stamp|$variant|${entries.hashCode()}")
 }
