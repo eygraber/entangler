@@ -1,3 +1,18 @@
+/*
+ * Copyright (c) 2026 Toast, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 package com.toasttab.entangler
 
 import com.toasttab.entangler.analyzer.api.ProjectWiring
@@ -21,6 +36,9 @@ import kotlin.io.path.writeText
 internal val KTLINT: String = System.getProperty("entangler.ktlint")
 
 internal const val RULES = "com.example:rules:1.0"
+
+/** The license header of a [FormattedBuild], which Spotless fills with a year. */
+internal const val HEADER = "# Copyright (c) \$YEAR Example\n"
 
 /** What a [FormattedBuild] prints each time Gradle configures it. */
 internal const val CONFIGURED = "configured the fixture"
@@ -95,7 +113,8 @@ internal val detektRepository: Path by lazy {
 
 /**
  * A build whose root project is a Kotlin project that runs detekt and, through Spotless, ktlint with [ruleSet], a limit on line
- * length that the build sets and a rule that its `.editorconfig` turns off. A second format tidies text files. Its repositories
+ * length that the build sets and a rule that its `.editorconfig` turns off. A second format tidies text files and a third puts
+ * [HEADER] on others. Its repositories
  * are [ktlintRepository] and a directory of its own that publishes `com.example:rules:1.0`. It also adds a jar to every
  * configuration named for Spotless, as builds did to hand Spotless a rule set before Spotless 8.5.0 stopped creating such
  * configurations. Its `other` project has Spotless and nothing else, so nothing has set up its format before a sync asks.
@@ -134,6 +153,10 @@ internal class FormattedBuild(
                     trimTrailingWhitespace()
                     endWithNewline()
                 }
+                format 'licensed', {
+                    target 'licensed/*.txt'
+                    licenseHeaderFile(file('header.txt'), '[a-z]')
+                }
             }
 
             configurations.matching { it.name.startsWith('spotless') }.configureEach {
@@ -146,6 +169,7 @@ internal class FormattedBuild(
             tasks.register('everything') { dependsOn 'detekt', ':other:prepare' }
             """.trimIndent()
         )
+        root.resolve("header.txt").writeText(HEADER)
         root.resolve(".editorconfig").writeText("root = true\n\n[*.kt]\nktlint_standard_filename = disabled\n")
         root.resolve("other").createDirectories().resolve("build.gradle").writeText(
             """
