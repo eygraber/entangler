@@ -65,10 +65,11 @@ private fun finished(outcome: Outcome, errors: List<Finding>) =
 class SessionsTest {
     private var now = Duration.ZERO
     private val released = mutableListOf<String>()
+    private val deadlines = FakeDeadlines()
 
     /** Sessions kept for an hour that rest after twenty idle minutes by [now], each of which held two compiler sessions. */
     private fun sessions(): Sessions =
-        Sessions(Duration.ofHours(1), IDLE, { now }) {
+        Sessions(Duration.ofHours(1), IDLE, { now }, Never) {
             released += it
             2
         }
@@ -125,6 +126,53 @@ class SessionsTest {
     }
 
     @Test
+    fun `a session rests when the idle time after its last event has passed, with nothing asking it to`() {
+        val sessions = Sessions(Duration.ofHours(1), IDLE, deadlines::now, deadlines) { 0 }
+        val early = sessions.get("early")
+        deadlines.pass(IDLE - Duration.ofSeconds(1))
+        val late = sessions.get("late")
+
+        deadlines.pass(Duration.ofSeconds(1))
+        val first = listOf(early.resting, late.resting)
+        deadlines.pass(IDLE)
+
+        assertThat(first).containsExactly(true, false).inOrder()
+        assertThat(late.resting).isTrue()
+        assertThat(deadlines.size).isEqualTo(0)
+    }
+
+    @Test
+    fun `each event of a session moves the time it rests at`() {
+        val sessions = Sessions(Duration.ofHours(1), IDLE, deadlines::now, deadlines) { 0 }
+        val session = sessions.get("s")
+        repeat(3) {
+            deadlines.pass(IDLE - Duration.ofSeconds(1))
+            sessions.get("s")
+        }
+        val waiting = deadlines.size
+        deadlines.pass(IDLE - Duration.ofSeconds(1))
+        val early = session.resting
+
+        deadlines.pass(Duration.ofSeconds(1))
+
+        assertThat(waiting).isEqualTo(1)
+        assertThat(early).isFalse()
+        assertThat(session.resting).isTrue()
+    }
+
+    @Test
+    fun `a session that is forgotten has no deadline left waiting`() {
+        val sessions = Sessions(Duration.ofMinutes(5), IDLE, deadlines::now, deadlines) { 0 }
+        sessions.get("s")
+
+        deadlines.pass(Duration.ofMinutes(6))
+        val left = sessions.size
+
+        assertThat(left).isEqualTo(0)
+        assertThat(deadlines.size).isEqualTo(0)
+    }
+
+    @Test
     fun `a session whose event is being handled does not rest`() {
         val sessions = sessions()
         val session = sessions.get("s")
@@ -150,7 +198,7 @@ class SessionsTest {
 
     @Test
     fun `a file stays with the session that edited it while that session sends events`() {
-        val sessions = Sessions(Duration.ofHours(1), IDLE, ::monotonic) { 0 }
+        val sessions = Sessions(Duration.ofHours(1), IDLE, ::monotonic, Never) { 0 }
         val editor = sessions.get("editor")
         val other = sessions.get("other")
 
@@ -162,7 +210,7 @@ class SessionsTest {
 
     @Test
     fun `a file is free again once the session that edited it has gone quiet`() {
-        val sessions = Sessions(Duration.ofHours(1), IDLE, ::monotonic) { 0 }
+        val sessions = Sessions(Duration.ofHours(1), IDLE, ::monotonic, Never) { 0 }
         val editor = sessions.get("editor")
         val other = sessions.get("other")
         sessions.edits(editor, edited)

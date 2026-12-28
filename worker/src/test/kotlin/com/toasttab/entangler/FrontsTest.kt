@@ -47,6 +47,7 @@ import java.nio.channels.SocketChannel
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 private const val EVENT = """{"hook_event_name":"Stop","session_id":"s"}"""
 private const val ANSWER = """{"decision":"block","reason":"r"}"""
@@ -112,6 +113,7 @@ class FrontsTest {
     private val events = CopyOnWriteArrayList<Event>()
     private val commands = CopyOnWriteArrayList<List<String>>()
     private val checks = CopyOnWriteArrayList<Pair<String, String>>()
+    private val connections = AtomicInteger()
     private val fronts =
         Fronts(
             harnesses = HARNESSES,
@@ -127,6 +129,7 @@ class FrontsTest {
                 checks += path to content
                 TIMINGS
             },
+            connections = { connections.incrementAndGet() },
             onError = { _, failure -> throw failure },
         )
     private val directories = mutableListOf<Path>()
@@ -159,7 +162,7 @@ class FrontsTest {
         assertThat(fronts.httpPort).isNull()
         val listened = port
         assertThat(fronts.httpPort).isEqualTo(listened)
-        Fronts(HARNESSES, { Answer() }, { DONE }, { _, _ -> TIMINGS }) { _, failure -> throw failure }.use { second ->
+        Fronts(HARNESSES, { Answer() }, { DONE }, { _, _ -> TIMINGS }, {}) { _, failure -> throw failure }.use { second ->
             assertThrows<BindException> { second.listenHttp(port) }
             assertThat(second.httpPort).isNull()
         }
@@ -257,7 +260,7 @@ class FrontsTest {
     @Test
     fun `a hook that fails answers that it has nothing to say`() {
         val failures = CopyOnWriteArrayList<String>()
-        Fronts(HARNESSES, { error("broken") }, { "" }, { _, _ -> "" }) { what, _ -> failures += what }.use { failing ->
+        Fronts(HARNESSES, { error("broken") }, { "" }, { _, _ -> "" }, {}) { what, _ -> failures += what }.use { failing ->
             assertThat(ask(socketPath().also(failing::listenUnix), "HOOK poster\n$EVENT")).isEqualTo(NOTHING)
         }
 
@@ -310,8 +313,9 @@ class FrontsTest {
             client.call("""{"jsonrpc":"2.0","id":1,"method":"ping"}""")
 
             assertThat(fronts.mcpConnections.get()).isEqualTo(1)
+            assertThat(connections.get()).isEqualTo(1)
         }
 
-        await { fronts.mcpConnections.get() == 0 }
+        await { fronts.mcpConnections.get() == 0 && connections.get() == 2 }
     }
 }

@@ -15,6 +15,7 @@
 
 package com.toasttab.entangler.engine
 
+import com.toasttab.entangler.Deadlines
 import com.toasttab.entangler.Stats
 import com.toasttab.entangler.analyzer.api.Analyzer
 import com.toasttab.entangler.analyzer.api.KOTLIN
@@ -41,6 +42,10 @@ import java.util.concurrent.atomic.AtomicReference
  * arrive.
  * @param holders which agent sessions use the compiler sessions the analyzers keep alive
  * @param now the clock runs are timed by, a reading like [monotonic]'s
+ * @param deadlines where each run's limit waits while the run is under way
+ * @param runLimit how long a run may take
+ * @param stalled told what a run was when it has taken longer than the limit. Each repeat of a first run counts from its own start.
+ * @param ended told when a run has ended, with the repeats of a first run
  */
 internal class Scheduler(
     private val analyzers: List<Analyzer>,
@@ -50,13 +55,33 @@ internal class Scheduler(
     private val history: SessionHistory,
     private val holders: Holders,
     private val now: () -> Duration,
+    private val deadlines: Deadlines,
+    private val runLimit: Duration,
+    private val stalled: (String) -> Unit,
+    private val ended: () -> Unit,
     private val onError: (String, Throwable) -> Unit,
 ) {
-    private class Started(
-        val what: String,
-        @Volatile var at: Duration
+    private inner class Started(
+        val what: String
     ) {
+        @Volatile
+        var at = now()
+            private set
         val ended = CompletableFuture<Unit>()
+        private var limit = deadlines.after(runLimit) { stalled(what) }
+
+        @Synchronized
+        fun again() {
+            limit.cancel()
+            at = now()
+            limit = deadlines.after(runLimit) { stalled(what) }
+        }
+
+        @Synchronized
+        fun end() {
+            limit.cancel()
+            ended.complete(Unit)
+        }
     }
 
     private val executor = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("analysis-", 1).factory())
@@ -107,10 +132,6 @@ internal class Scheduler(
     /** How many runs have not finished, an analyzer's repeats of its first run among them. */
     fun underWay(): Int =
         unfinished.size
-
-    /** A run that started longer than [limit] ago and has not finished, when there is one. Each repeat of a first run counts from its own start. */
-    fun stalled(limit: Duration): String? =
-        unfinished.firstOrNull { now() - it.at > limit }?.what
 
     /** Waits for every run that is under way to end, an analyzer's repeats of its first run among them. */
     fun settle() {
@@ -170,7 +191,7 @@ internal class Scheduler(
 
     private fun fly(analyzer: Analyzer, target: Target, key: String, plan: Plan.Run): CompletableFuture<Analysis> {
         val flight = CompletableFuture<Analysis>()
-        val started = Started("${analyzer.id} on ${target.relPath}", now())
+        val started = Started("${analyzer.id} on ${target.relPath}")
         unfinished += started
         executor.execute {
             try {
@@ -192,13 +213,14 @@ internal class Scheduler(
                 }
                 if (warmUpRuns > 0 && analysis.verdict.outcome == Outcome.OK && target.relPath.endsWith(KOTLIN) && warmed.add(analyzer.id)) {
                     repeat(warmUpRuns) {
-                        started.at = now()
+                        started.again()
                         attempt(plan.body)
                     }
                 }
             } finally {
                 unfinished -= started
-                started.ended.complete(Unit)
+                started.end()
+                attempt(ended)
             }
         }
         return flight

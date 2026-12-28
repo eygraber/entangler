@@ -52,6 +52,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.InstantSource
 import java.util.ServiceLoader
+import java.util.concurrent.CountDownLatch
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteIfExists
 import kotlin.io.path.name
@@ -72,6 +73,7 @@ internal class Worker(
     private val home: Home
 ) {
     private val log = WorkerLog(home.logs.resolve("worker.log"))
+    private val deadlines = Timers(log::failure)
     private val watching = FileSystems.getDefault().newWatchService()
     private val watcher = DirectoryWatcher(watching, notified(watching), log::failure)
     private val worktrees = Worktrees(watcher)
@@ -110,17 +112,23 @@ internal class Worker(
             history = SessionHistory(settings.sessionIdle, InstantSource.system()),
             holders = Holders(settings.agentLimit),
             now = ::monotonic,
+            deadlines = deadlines,
+            runLimit = RUN_LIMIT,
+            stalled = ::stalled,
+            ended = { trims.note() },
             onError = log::failure,
         )
+    private val trims: Trailing = Trailing(deadlines, settings.sessionIdle, TRIM_STEP, ::monotonic, ::trim)
+    private val idle: Quiet = Quiet(deadlines, settings.idleLimit, ::monotonic, ::idled)
     private val events = Journal(home.logs, "events")
-    private val sessions = Sessions(SESSION_KEPT, settings.agentIdle, ::monotonic, scheduler::released)
+    private val sessions = Sessions(SESSION_KEPT, settings.agentIdle, ::monotonic, deadlines, scheduler::released)
     private val guidance = Guidance(worktrees, wirings, scheduler, roster, sessions, events, settings, stats, home.launcher, HEARD_WITHIN)
     private val updates =
         Updates(BuildConfig.COMMIT, home.update, home.launcher, InstantSource.system()) {
             if (home.source && gitDirectory(home.root) != null) mainCommit(home.root) else null
         }
     private val check = Check(worktrees, wirings, scheduler)
-    private val fronts: Fronts = Fronts(HARNESSES, ::hook, { commands.run(it) }, check::timings, log::failure)
+    private val fronts: Fronts = Fronts(HARNESSES, ::hook, { commands.run(it) }, check::timings, { idle.resume() }, log::failure)
     private val commands =
         Commands(
             home,
@@ -135,8 +143,9 @@ internal class Worker(
             HARNESSES,
         )
     private var collected = Duration.ZERO
-    private var statsWritten = Instant.now()
-    private var swept = Instant.EPOCH
+    private var measured = monotonic()
+    private var statsWritten = measured
+    private var swept: Duration? = null
 
     /** Held for as long as this is the machine's worker. A field, so that it is not collected and released while the worker runs. */
     private var lock: FileLock? = null
@@ -165,56 +174,81 @@ internal class Worker(
         }
         fronts.listenUnix(home.socket)
         log.line("ready pid=${ProcessHandle.current().pid()} port=${fronts.httpPort}")
-        while (true) {
-            Thread.ofVirtual().name("updates").start(updates::refresh)
-            Thread.sleep(HOUSEKEEPING)
-            scheduler.stalled(RUN_LIMIT)?.let {
-                log.line("$it has run for more than ${RUN_LIMIT.toMinutes()} minutes, so this worker ends and the next event starts another")
-                exitProcess(1)
-            }
-            if (fronts.mcpConnections.get() == 0 && Duration.between(guidance.lastEvent, Instant.now()) > settings.idleLimit) {
-                log.line("idle exit")
-                exitProcess(0)
-            }
-            sessions.rest()
-            scheduler.trim(settings.sessionIdle)
-            tidy()
-            measure()
+        Thread.ofVirtual().name("updates").start(updates::refresh)
+        Thread.ofVirtual().name("sweep").start(::tidy)
+        idle.touch()
+        CountDownLatch(1).await()
+    }
+
+    private fun stalled(run: String) {
+        log.line("$run has run for more than ${RUN_LIMIT.toMinutes()} minutes, so this worker ends and the next event starts another")
+        exitProcess(1)
+    }
+
+    /** Ends the worker that has heard no event for the idle limit, unless a harness holds an MCP connection open. */
+    private fun idled() {
+        if (fronts.mcpConnections.get() == 0) {
+            log.line("idle exit")
+            exitProcess(0)
         }
     }
 
-    /** Once an hour, deletes what has lain in the scratch directory for a day and is not the running worker's. */
+    /** Closes what the analyzers have not used for the idle time, the kept trees among them, and sweeps the scratch directory. */
+    private fun trim() {
+        scheduler.trim(settings.sessionIdle)
+        tidy()
+    }
+
+    /** Deletes what has lain in the scratch directory for a day and is not the running worker's, when the last sweep is an hour old. */
+    @Synchronized
     private fun tidy() {
-        val time = Instant.now()
-        if (Duration.between(swept, time) >= SWEEP_EVERY) {
-            swept = time
-            sweep(home.scratch, SCRATCH_OWNED, SCRATCH_KEPT, InstantSource.system()).forEach { log.line("deleted $it, unused for a day") }
+        val time = monotonic()
+        if (swept?.let { time - it < SWEEP_EVERY } == true) {
+            return
         }
+        swept = time
+        sweep(home.scratch, SCRATCH_OWNED, SCRATCH_KEPT, InstantSource.system()).forEach { log.line("deleted $it, unused for a day") }
     }
 
-    /** Records what the process is using, when anything happened since the last time, and every ten minutes writes the stats down. */
+    /**
+     * Records what the process is using when the last record is half a minute old, and writes the stats down when the last
+     * writing is ten minutes old. Called for each event, so that a worker nothing happens to records nothing.
+     */
+    @Synchronized
     private fun measure() {
+        val time = monotonic()
+        val since = time - measured
+        if (since < MEASURE_EVERY) {
+            return
+        }
         val collecting = Duration.ofMillis(ManagementFactory.getGarbageCollectorMXBeans().sumOf { it.collectionTime })
-        val time = Instant.now()
-        if (Duration.between(guidance.lastEvent, time) < HOUSEKEEPING) {
-            val runtime = Runtime.getRuntime()
-            stats.record("heap used MB", (runtime.totalMemory() - runtime.freeMemory()) / MEGABYTE)
+        val runtime = Runtime.getRuntime()
+        stats.record("heap used MB", (runtime.totalMemory() - runtime.freeMemory()) / MEGABYTE)
+        if (since < MEASURE_EVERY.multipliedBy(2)) {
             stats.record("collecting µs per half minute", collecting - collected)
         }
         collected = collecting
-        if (Duration.between(statsWritten, time) >= STATS_EVERY) {
+        measured = time
+        if (time - statsWritten >= STATS_EVERY) {
             statsWritten = time
-            stats.flush()
+            Thread.ofVirtual().name("stats").start(stats::flush)
         }
     }
 
     private fun hook(event: Event): Answer {
         val started = monotonic()
+        idle.touch()
+        trims.note()
         try {
             val answer = guidance.handle(event)
-            val difference = if (event.moment in SESSION_OPENERS && settings.mode() != Mode.OFF) updates.tell(event.session) else null
+            val opening = event.moment in SESSION_OPENERS
+            if (opening) {
+                Thread.ofVirtual().name("updates").start(updates::refresh)
+            }
+            val difference = if (opening && settings.mode() != Mode.OFF) updates.tell(event.session) else null
             return if (difference == null) answer else answer.copy(notice = difference)
         } finally {
+            measure()
             stats.record("hook µs|${event.harness.name}|${event.moment.label}", monotonic() - started)
             stats.record("sessions active within a minute", sessions.active(ACTIVE).toLong())
         }
@@ -230,7 +264,8 @@ private val SCRATCH_OWNED = setOf("shadow", "baseline", "empty")
 private val SCRATCH_KEPT = Duration.ofDays(1)
 private val SWEEP_EVERY = Duration.ofHours(1)
 internal const val MEGABYTE = 1024 * 1024
-private val HOUSEKEEPING = Duration.ofSeconds(30)
+private val MEASURE_EVERY = Duration.ofSeconds(30)
+private val TRIM_STEP = Duration.ofSeconds(30)
 
 /** How long a run may take before the worker gives itself up: a run that hangs cannot be ended alone, and holds up the runs behind it. */
 private val RUN_LIMIT = Duration.ofMinutes(5)
