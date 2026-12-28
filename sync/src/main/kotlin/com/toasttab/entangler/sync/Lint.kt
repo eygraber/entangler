@@ -5,6 +5,7 @@ import org.codehaus.groovy.ast.builder.AstBuilder
 import org.gradle.api.artifacts.Configuration
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
 import org.gradle.api.artifacts.result.UnresolvedDependencyResult
 import org.gradle.api.attributes.Attribute
 import org.gradle.api.file.FileCollection
@@ -152,7 +153,7 @@ private fun ProjectReader.kinds(variants: List<String>): List<String> {
  * `test` that is when the build script was written after the lint models in [directories] were, or when none was written: a
  * model says nothing of a dependency added since. For each of the other [kinds] it is always. Null when there is nothing to
  * say. A library from a repository is its jars, and another project of the build is `project:<path>`, since what it offers
- * may not be built. The lint checks an Android library ships are each `lint:<jar>`.
+ * may not be built, and `fixtures:<path>` as well when the sources use its test fixtures. The lint checks an Android library ships are each `lint:<jar>`.
  */
 private fun ProjectReader.libraries(variants: List<String>, kinds: List<String>, directories: List<String>): Entry? {
     val written = directories.maxOfOrNull { File(File(checkout, it), "module.xml").lastModified() } ?: 0
@@ -177,9 +178,16 @@ private fun ProjectReader.libraries(variants: List<String>, kinds: List<String>,
                         configuration.incoming.resolutionResult.allComponents.mapNotNull { it.id as? ProjectComponentIdentifier }
                             .filter { it.build.buildPath == ":" && it.projectPath != project.path }
                             .map { "project:${it.projectPath}" }
+                    val fixtures =
+                        configuration.incoming.resolutionResult.allDependencies.filterIsInstance<ResolvedDependencyResult>()
+                            .filter { dependency -> dependency.resolvedVariant.capabilities.any { it.name.endsWith(TEST_FIXTURES) } }
+                            .mapNotNull { it.selected.id as? ProjectComponentIdentifier }
+                            .filter { it.build.buildPath == ":" && it.projectPath != project.path }
+                            .map { "$FIXTURES${it.projectPath}" }
+                            .distinct()
                     val jars = artifacts(if (android) "android-classes-jar" else "jar").map { it.path }
                     val checks = if (android) artifacts("android-lint").map { "lint:${it.path}" } else emptyList()
-                    projects + jars + checks
+                    projects + fixtures + jars + checks
                 } catch (_: Exception) {
                     null
                 }
@@ -286,6 +294,8 @@ private fun only(configuration: Configuration, components: Set<String>): List<St
 
 private const val COMPILE_CLASSPATH = "CompileClasspath"
 private const val PROJECT = "project:"
+private const val FIXTURES = "fixtures:"
+private const val TEST_FIXTURES = "-test-fixtures"
 private const val LIBRARY = "library:"
 private const val ANDROID_CLASSES = "android-classes-jar"
 

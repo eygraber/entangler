@@ -161,6 +161,15 @@ class ModuleModelsTest {
     }
 
     @Test
+    fun `the test fixtures of a project a sync found the sources to use are on the classpath where a build compiled them`() {
+        val checkout = Checkout(""""libraries": {"main": ["fixtures::extra", "fixtures::plain"], "test": []}, """)
+        checkout.file("extra/build/classesTestFixtures/Fixture.class", COMPILED)
+
+        assertThat(checkout.entries()).contains("extra/build/classesTestFixtures")
+        assertThat(checkout.entries().none { it.startsWith("plain/build/classesTestFixtures") }).isTrue()
+    }
+
+    @Test
     fun `what a sync found is on the classpath of the next request, however lately the classpath was looked at`() {
         val before = Checkout()
         val after = Checkout(""""libraries": {"main": ["ADDED"], "test": []}, """)
