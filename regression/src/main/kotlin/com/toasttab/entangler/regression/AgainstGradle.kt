@@ -30,8 +30,12 @@ internal class AgainstGradle : CliktCommand(name = "against-gradle") {
         resources too, so it also holds for lint on every XML resource of the module's main sources, which are four scratch
         layouts: one with three problems, the same layout for a wide screen with none, one for a wide screen alone, which is
         a problem, and one that names a view of the first layout and a view no layout has. Then holds when the worker's format command leaves an unformatted scratch file as the module's Spotless task
-        leaves it. Last, holds when the worker says a scratch file that uses what only the debug variant compiles against does
-        not compile for release, with the errors the module's release compilation reports, at the same places.
+        leaves it. Then holds when the worker says a scratch file that uses what only the debug variant compiles against does
+        not compile for release, with the errors the module's release compilation reports, at the same places. Last, a scratch
+        file calls what needs a permission the manifest does not ask for and posts a notification: lint must report both as the
+        module's lint task does, the second only because the module is an application. The manifest is then given the
+        permission, and lint must stop reporting the first before any build has merged the manifest, and report what the lint
+        task does once one has.
 
         Gradle is run only here, to be compared with: the worker never runs it to answer. Builds the to-do app first, which needs
         an Android SDK, and takes as long as those Gradle tasks do.
@@ -41,7 +45,9 @@ internal class AgainstGradle : CliktCommand(name = "against-gradle") {
         val status =
             withTodo(
                 telling = false,
-                scratch = listOf(Scratch.RELATIVE, Scratch.REFERENCE_RELATIVE, TEST_RELATIVE, Scratch.VARIANT_RELATIVE) + Scratch.LAYOUTS.keys
+                scratch =
+                listOf(Scratch.RELATIVE, Scratch.REFERENCE_RELATIVE, TEST_RELATIVE, Scratch.VARIANT_RELATIVE, Scratch.MANIFEST_RELATIVE) +
+                    Scratch.LAYOUTS.keys
             ) { prepared ->
                 val worktree = prepared.worktree
                 val testPath = worktree.resolve(TEST_RELATIVE)
@@ -62,6 +68,14 @@ internal class AgainstGradle : CliktCommand(name = "against-gradle") {
                 worktree.resolve(Scratch.RELATIVE).deleteExisting()
                 worktree.resolve(Scratch.VARIANT_RELATIVE).writeText(Scratch.VARIANT)
                 comparison.variant()
+                worktree.resolve(Scratch.VARIANT_RELATIVE).deleteExisting()
+                val manifest = worktree.resolve(Scratch.MANIFEST_FILE)
+                val held = manifest.readText()
+                try {
+                    comparison.manifest()
+                } finally {
+                    manifest.writeText(held)
+                }
             }
         throw ProgramResult(status)
     }
@@ -155,6 +169,47 @@ internal class GradleComparison(
             "the worker says the file that uses what only debug has does not compile for ${Scratch.VARIANT_TOLD}, " +
                 "as Gradle's ${Scratch.VARIANT_TASK} does"
         checks.expect(told.isNotEmpty() && told == reported, what, "the worker: ${told.sorted()}, Gradle: ${reported.sorted()}\n$said")
+    }
+
+    /**
+     * Compares lint on the scratch file that needs a permission and posts a notification with the module's lint task: as the
+     * manifest is, where both must report the two, and once the manifest asks for the permission, where the worker must stop
+     * reporting it before a build has merged the manifest and say what the task says after.
+     */
+    fun manifest() {
+        val path = worktree.resolve(Scratch.MANIFEST_RELATIVE)
+        val manifest = worktree.resolve(Scratch.MANIFEST_FILE)
+        val task = TASKS.getValue("lint").name
+        path.writeText(Scratch.MANIFEST_USES)
+        val without = linted(path)
+        val reported = lintTask()
+        val both = listOf(Scratch.PERMISSION_RULE, Scratch.APPLICATION_RULE).all { rule ->
+            without.reports(rule) &&
+                reported.any { it.rule == rule }
+        }
+        val first = "lint reports ${Scratch.PERMISSION_RULE} and ${Scratch.APPLICATION_RULE} in an application's file as Gradle's $task does"
+        checks.expect(both && without.outcome == "OK" && without.findings == reported, first, compared(without, reported))
+        manifest.writeText(manifest.readText().replace("</manifest>", "${Scratch.PERMISSION}</manifest>"))
+        val unmerged = linted(path)
+        val after = lintTask()
+        val merged = linted(path)
+        val gone = !unmerged.reports(Scratch.PERMISSION_RULE) && after.none { it.rule == Scratch.PERMISSION_RULE }
+        val second = "once the manifest asks for the permission, lint does not report ${Scratch.PERMISSION_RULE} before a build merges it"
+        checks.expect(gone, second, compared(unmerged, after))
+        val last = "and reports what Gradle's $task does once one has"
+        checks.expect(merged.outcome == "OK" && merged.findings == after && after.isNotEmpty(), last, compared(merged, after))
+    }
+
+    /** What lint of the worker says of the file at [path]. */
+    private fun linted(path: Path): Analysis =
+        checked(launcher(listOf("check", path.toString())))[worktree.relativize(path).toString()]?.get("lint") ?: MISSING
+
+    /** What the module's lint task reports in the scratch file that needs a permission, or nothing when it wrote no report. */
+    private fun lintTask(): Set<Finding> {
+        val report = worktree.resolve(MODULE_DIRECTORY).resolve(TASKS.getValue("lint").report)
+        report.deleteIfExists()
+        val _ = gradle(listOf(TASKS.getValue("lint").name))
+        return if (report.exists()) lintReport(report, worktree, MODULE_DIRECTORY)[Scratch.MANIFEST_RELATIVE].orEmpty() else emptySet()
     }
 
     /** Compares the unformatted scratch file as the worker's format command leaves it with the file as the module's format task leaves it. */

@@ -17,6 +17,8 @@ internal class TaskTable(
     private val counts = mutableMapOf<String, Int>()
     private val reads: Map<String, List<Tree>>
     private val formatted: Collection<Tree>
+    private val beyond = projects.filter { it.lint?.dependencies == true }
+    private val directories = projects.map { it.dir }
 
     init {
         val umbrellas = projects.flatMapTo(mutableSetOf()) { it.umbrellas }
@@ -102,6 +104,19 @@ internal class TaskTable(
                 (!isSource(file) && others.any { it.covers(file) })
         }
     }
+
+    /**
+     * The path of the first project whose lint task [name] a command runs and that judges one of [files] from outside it: a
+     * project whose lint also judges the projects it depends on, as part of itself, by its own manifest, SDK levels and lint
+     * settings. The analyzer here judges a file as its own project's lint does. [asked] are the tasks the command names, with
+     * their project paths where it gives them. A task named without one runs in every project.
+     */
+    fun judgedBeyond(name: String, asked: Collection<String>, files: List<String>): String? =
+        beyond.firstOrNull { project ->
+            project.tasks[name].orEmpty().contains(LINT) &&
+                asked.any { it == name || ":${it.trimStart(':')}" == "${project.path.trimEnd(':')}:$name" } &&
+                files.any { file -> directories.filter { it.isEmpty() || file.startsWith("$it/") }.maxByOrNull { it.length } != project.dir }
+        }?.path
 
     /** The project directory a jar under a `build` directory is built from, or null for a coordinate. */
     private fun sourceOf(artifact: String): String? =

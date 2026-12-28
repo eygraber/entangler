@@ -31,7 +31,7 @@ Nothing is stored if build logic, a project's build script or a version catalog 
 |---|---|
 | detekt version, plugins, tasks, configs, baseline, JVM target and source patterns | `dev.detekt.gradle.Detekt`, the `detekt` extension and `detektPlugins` |
 | The jars detekt runs from, and those of its rules | `detektClasspath` and `pluginClasspath` of the project's first detekt task, which the plugin fills from the `detekt` and `detektPlugins` configurations |
-| Lint version, config, baseline, custom checks and lint-model locations | Android lint tasks, DSL and `lintChecks` |
+| Lint version, config, baseline, custom checks, lint-model locations and whether it also lints the projects it depends on | Android lint tasks, DSL (`checkDependencies` among it) and `lintChecks` |
 | The jars lint runs from | `lintTool.classpath` of the project's first task that runs lint, which the Android Gradle plugin fills from its `androidLintTool` configuration (`com.android.tools.lint:lint-gradle`). Without such a task, that configuration |
 | Libraries and the lint checks they ship, for a build script newer than the lint model | The compile classpaths |
 | Spotless formats, encoding, line endings, targets, exclusions, steps and libraries | Spotless's extension and format tasks |

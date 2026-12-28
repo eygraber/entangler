@@ -84,7 +84,7 @@ internal class GradleAdvice(
         val worktree = event.cwd?.let { worktrees.ranIn(command, it) } ?: return null
         val table = wirings.of(worktree).tasks
         val covered = asked.distinct().filter { it in table.covered }.associateWith(table.covered::getValue).ifEmpty { return null }
-        val review = review(session, worktree, table, covered)
+        val review = review(session, worktree, table, covered, gradleTaskPaths(command))
         val findings = review.findings
         val verdict =
             when {
@@ -120,13 +120,15 @@ internal class GradleAdvice(
     /**
      * Runs the analyzers behind [covered], Gradle tasks with the analyzers each runs, on the source files the branch changes. A
      * task is left out of the answer when the branch changes something it reads and its analyzers do not, when the branch changes
-     * more files than its analyzers are asked to take at once, or when one of them could not check a file. The compiler errors
+     * more files than its analyzers are asked to take at once, when it is the lint of a project among [paths], the tasks as the
+     * command names them, that also judges the files the branch changes in the projects it depends on, or when one of its
+     * analyzers could not check a file. The compiler errors
      * type resolution vouches for are findings of the tasks that run it, which a build would fail on too. Lint is also run on
      * what a deleted resource file leaves behind for other configurations, where everything it finds counts as the branch's.
      * Nothing is answered when not every changed file is known, a source file cannot be read, or one's build is not synced as
      * the checkout is now.
      */
-    private fun review(session: Session, worktree: Worktree, table: TaskTable, covered: Map<String, Set<String>>): Review {
+    private fun review(session: Session, worktree: Worktree, table: TaskTable, covered: Map<String, Set<String>>, paths: List<String>,): Review {
         val root = worktree.root
         if (operationUnderWay(root)) {
             return unchecked("a merge or rebase is unfinished", 0)
@@ -137,12 +139,14 @@ internal class GradleAdvice(
         wirings.prefer(worktree, covered.filterValues { LINT in it }.keys, sources)
         val read = changes.files - settled(root, changes).toSet()
         val unable =
-            covered.mapValues { (_, analyzers) ->
+            covered.mapValues { (task, analyzers) ->
                 val alsoRead = table.alsoReads(analyzers, read)
                 val limit = if (analyzers.any(COMPILING::contains)) MAX_REVIEWED_COMPILING else MAX_REVIEWED
+                val beyond = if (LINT in analyzers) table.judgedBeyond(task, paths, sources) else null
                 when {
                     alsoRead != null -> "the branch changes $alsoRead"
                     sources.size > limit -> "the branch changes ${sources.size} source files"
+                    beyond != null -> "the lint of $beyond also judges the projects it depends on, which the branch changes"
                     else -> null
                 }
             }
