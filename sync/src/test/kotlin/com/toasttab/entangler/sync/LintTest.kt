@@ -36,7 +36,8 @@ internal abstract class ShippedChecks : TransformAction<TransformParameters.None
 /** Stands in for the build's lint settings. */
 internal class LintSettings(
     val lintConfig: Any?,
-    val baseline: Any?
+    val baseline: Any?,
+    val checkDependencies: Boolean = false
 )
 
 /** The lint tasks the Android Gradle plugin registers for a project with a debug and a release variant, whose `lint` runs [usual]. */
@@ -98,6 +99,7 @@ class LintTest {
                 "checks" to listOf("build-logic/lint-checks/build/libs/lint-checks.jar"),
                 "config" to "lint.xml",
                 "baseline" to "lint-baseline.xml",
+                "dependencies" to false,
                 "models" to listOf("build/intermediates/lint_model/Release", "build/intermediates/lint_model/Debug"),
                 "libraries" to null,
                 "apart" to null,
@@ -342,6 +344,18 @@ class LintTest {
         assertThat(bare["config"]).isNull()
         assertThat(bare["baseline"]).isNull()
         assertThat(bare["checks"]).isEqualTo(emptyList<String>())
+    }
+
+    @Test
+    fun `lint that also judges the projects a project depends on is reported as such`() {
+        androidLint(project)
+        project.extensions.add("android", Android(LintSettings(null, null, checkDependencies = true)))
+        val other = checkout.child("other")
+        androidLint(other)
+        other.extensions.add("android", "no lint settings here")
+
+        assertThat(checkout.reported().at("lint")["dependencies"]).isEqualTo(true)
+        assertThat(checkout.reported(other).at("lint")["dependencies"]).isEqualTo(false)
     }
 
     @Test

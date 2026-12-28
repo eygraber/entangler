@@ -102,6 +102,7 @@ internal class WiringReader {
             groovy = shared(source.strings("groovy")),
             classpath = jars(source.strings("classpath")),
             unable = source.str("unable"),
+            dependencies = source.bool("dependencies"),
         )
 
     private fun apart(source: JsonObject): VariantsApart? {

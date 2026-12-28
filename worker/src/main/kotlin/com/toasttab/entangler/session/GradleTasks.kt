@@ -6,13 +6,17 @@ package com.toasttab.entangler.session
  * the tasks of a Gradle that is pointed at another directory: which build that is, is the shell's to resolve.
  */
 internal fun gradleTasks(command: String): List<String> =
+    gradleTaskPaths(command).map { it.substringAfterLast(':') }
+
+/** [gradleTasks] with the project path the command gives each task: `:app:detekt` where it says so, and `detekt` where it does not. */
+internal fun gradleTaskPaths(command: String): List<String> =
     GRADLE.findAll(command.replace(HEREDOC, " $3\n").replace(QUOTED, " quoted ")).flatMap { invocation ->
         val words = invocation.groupValues[1].split(SPACE).filter(String::isNotEmpty)
         if (words.any(ELSEWHERE::contains)) {
             return@flatMap emptyList()
         }
         words.filterIndexed { index, word -> !word.startsWith("-") && words.getOrNull(index - 1) !in OPTIONS_WITH_A_VALUE && TASK.matches(word) }
-    }.filterNot { it == "quoted" }.map { it.substringAfterLast(':') }.toList()
+    }.filterNot { it == "quoted" }.toList()
 
 private val HEREDOC = Regex("""<<-?\s*(['"]?)(\w+)\1([^\n]*)\n.*?\n[ \t]*\2(?=\n|$)""", RegexOption.DOT_MATCHES_ALL)
 private val QUOTED = Regex("""'[^']*'|"(?:\\.|[^"\\])*"""")

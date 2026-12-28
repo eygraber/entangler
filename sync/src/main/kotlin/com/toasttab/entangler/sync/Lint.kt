@@ -86,6 +86,7 @@ internal fun ProjectReader.lint(): Lint? {
             "checks" to declared(project.configurations.findByName("lintChecks")),
             "config" to setting(dsl, "lintConfig"),
             "baseline" to setting(dsl, "baseline"),
+            "dependencies" to checksDependencies(dsl),
             "models" to directories,
             "libraries" to libraries(variants, kinds, directories),
             "apart" to apart(variants, lintTypes),
@@ -323,6 +324,14 @@ private fun ProjectReader.dsl(): Any? =
 /** The project's `android` extension, or null when it is not an Android project. */
 private fun ProjectReader.android(): Any? =
     project.extensions.findByName("android")
+
+/** Whether the build's lint settings have the project's lint also judge the projects it depends on, as part of itself. */
+private fun checksDependencies(dsl: Any?): Boolean =
+    try {
+        dsl?.readOrNull<Boolean>("checkDependencies") == true
+    } catch (_: Exception) {
+        false
+    }
 
 private fun ProjectReader.setting(dsl: Any?, name: String): String? =
     try {

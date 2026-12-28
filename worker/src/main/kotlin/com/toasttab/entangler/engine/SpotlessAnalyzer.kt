@@ -37,13 +37,15 @@ internal class SpotlessAnalyzer(
      *
      * @property loaded the jars of Spotless and of the bridge
      * @property loader names those jars as they are now and the content of the jars a worktree built that the steps load
-     * @property settings names the steps and the content of the other files of the checkout that they read
+     * @property settings names the steps and the content of the other files that they read
+     * @property configs every `.editorconfig` that could apply to the file, with a name for what it holds now
      */
     private class Setup(
         val loaded: List<Path>,
         val loader: String,
         val formats: List<Format>,
-        val settings: String
+        val settings: String,
+        val configs: Map<String, String>,
     )
 
     /** What one format makes of a file. */
@@ -109,11 +111,13 @@ internal class SpotlessAnalyzer(
         val local = steps.flatMap { it.local.values }.distinct()
         val named =
             formats.joinToString(",") { format -> "${format.name}:${format.ending.map(Char::code)}:${format.steps.joinToString("+") { it.id }}" }
+        val configs = editorConfigs(worktree.root.resolve(target.relPath)).associate { it.toString() to disk.identity(listOf(it)) }
         return Setup(
             loaded = lib + bridge,
             loader = "${disk.stamp(lib + bridge)}#${disk.identity(local.filter(::isJar))}",
             formats = formats,
-            settings = "$named#${disk.identity(local.filterNot(::isJar))}",
+            settings = "$named#${disk.identity(local.filterNot(::isJar))}#${configs.values.joinToString("|")}",
+            configs = configs,
         )
     }
 
@@ -151,6 +155,7 @@ internal class SpotlessAnalyzer(
                     val local = it.local.mapValues { (_, file) -> file.toString() }
                     SpotlessRequest.Step(it.name, it.id, it.state.bytes, local, copy?.takeIf { _ -> it.name in READ_THE_FILE }?.toString())
                 },
+                configs = setup.configs,
             )
         val reply =
             when (val answer = loaders.ask(setup.loader, setup.loaded) { it.format(request) }) {
@@ -199,7 +204,15 @@ internal class SpotlessAnalyzer(
         Plan.Skip("steps", "the synced model does not hold the Spotless step $state: run bin/entangle sync")
 }
 
+/**
+ * Every `.editorconfig` that could apply to [file], from its directory up to the top of the file system, whether or not it
+ * exists. A formatter reads them where they are, beside the one a step names.
+ */
+internal fun editorConfigs(file: Path): List<Path> =
+    generateSequence(file.parent) { it.parent }.map { it.resolve(EDITORCONFIG) }.toList()
+
 private const val BRIDGE_JAR = "bridge-spotless.jar"
+private const val EDITORCONFIG = ".editorconfig"
 
 /** The jars the bridge needs beside Spotless's own: the Kotlin library it is written in and the logging Spotless calls. */
 private val BESIDE = listOf("kotlin-stdlib-", "slf4j-api-", "slf4j-nop-")

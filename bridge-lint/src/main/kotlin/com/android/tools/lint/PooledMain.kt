@@ -3,7 +3,9 @@ package com.android.tools.lint
 import com.android.tools.lint.client.api.LintDriver
 import com.android.tools.lint.client.api.LintRequest
 import com.android.tools.lint.client.api.UastParser
+import com.android.tools.lint.detector.api.Issue
 import com.android.tools.lint.detector.api.JavaContext
+import com.android.tools.lint.detector.api.PartialResult
 import com.android.tools.lint.detector.api.Project
 import com.android.tools.lint.detector.api.Scope
 import com.toasttab.entangler.bridge.Leftovers
@@ -19,6 +21,7 @@ import org.jetbrains.kotlin.analysis.api.standalone.base.projectStructure.Kotlin
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.uast.UFile
 import org.jetbrains.uast.UastFacade
+import org.w3c.dom.Document
 import java.io.File
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
@@ -32,7 +35,11 @@ import java.lang.reflect.Method
  *
  * Lint is told the scope of what it was given, which it infers from the files the project lists as an editor's lint does for an
  * open file. Each issue declares the scopes it can be told from, so lint itself leaves out the checks that need more, where
- * the entry point would run every check that does not need all of a project's sources, resources or classes.
+ * the entry point would run every check that does not need all of a project's sources, resources or classes. A manifest that
+ * may not be the one a build would merge is not among what lint is told it was given.
+ *
+ * The run notes whether a check read the merged manifest, and which issues' checks gathered what they found to judge an
+ * application by at the end: in this run they gathered from one file.
  *
  * It lives in lint's package because the client it extends is package-private.
  *
@@ -41,6 +48,7 @@ import java.lang.reflect.Method
  * @param file where the content under analysis is on disk, as the lint project lists it
  * @param checkTestSources whether every check also runs on test sources
  * @param everyResource whether the project lists every resource file its module's checks across resources read
+ * @param mergedManifest whether the manifest the project lists is the one a build would merge for the module
  */
 class PooledMain(
     private val seat: Seat,
@@ -49,6 +57,7 @@ class PooledMain(
     private val content: String,
     private val checkTestSources: Boolean,
     private val everyResource: Boolean,
+    private val mergedManifest: Boolean,
 ) : Main() {
     /** Whether the run used an environment that an earlier run built. */
     var reused = false
@@ -57,6 +66,13 @@ class PooledMain(
     /** Whether lint took the file from memory. A run that did not is not a valid result. */
     var served = false
         private set
+
+    /** Whether a check read the module's merged manifest. */
+    var readManifest = false
+        private set
+
+    /** The issues whose checks gathered what they found across files. */
+    val gathered: MutableSet<String> = mutableSetOf()
 
     private val canonical = file.canonicalFile
     private var pooled = false
@@ -105,7 +121,20 @@ class PooledMain(
             if (everyResource) {
                 given += Scope.ALL_RESOURCE_FILES
             }
+            if (!mergedManifest) {
+                given -= Scope.MANIFEST
+            }
             request.setScope(given)
+        }
+
+        override fun getMergedManifest(project: Project): Document? {
+            readManifest = true
+            return super.getMergedManifest(project)
+        }
+
+        override fun getPartialResults(project: Project, issue: Issue): PartialResult {
+            gathered += issue.id
+            return super.getPartialResults(project, issue)
         }
 
         override fun initializeProjects(driver: LintDriver?, knownProjects: Collection<Project>) {

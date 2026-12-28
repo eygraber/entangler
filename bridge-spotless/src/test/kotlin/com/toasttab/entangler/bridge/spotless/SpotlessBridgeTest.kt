@@ -103,6 +103,22 @@ private class Naming : FormatterStep {
     }
 }
 
+/** Puts what [read] held when the step first ran in front of the content. */
+private class Remembering(
+    private val read: File
+) : FormatterStep {
+    private var held: String? = null
+
+    override fun getName(): String =
+        "remembering"
+
+    override fun format(rawUnix: String, file: File): String =
+        (held ?: read.readText().also { held = it }) + rawUnix
+
+    override fun close() {
+    }
+}
+
 private fun step(made: FormatterStep, local: Map<String, String> = emptyMap(), file: String? = null): SpotlessRequest.Step {
     val bytes = ByteArrayOutputStream()
     ObjectOutputStream(bytes).use { it.writeObject(made) }
@@ -110,7 +126,7 @@ private fun step(made: FormatterStep, local: Map<String, String> = emptyMap(), f
 }
 
 private fun reply(content: String, steps: List<SpotlessRequest.Step>, root: Path, ending: String): SpotlessReply =
-    SpotlessBridge().format(SpotlessRequest(content, "$root/src/A.kt", root.toString(), ending, steps))
+    SpotlessBridge().format(SpotlessRequest(content, "$root/src/A.kt", root.toString(), ending, steps, emptyMap()))
 
 private fun ask(
     content: String,
@@ -196,6 +212,32 @@ class SpotlessBridgeTest {
 
         assertThat(ask("fine\n", listOf(step(heading)), root).content).isEqualTo("// in the checkout\nfine\n")
         assertThat(redirected.content).isEqualTo("// elsewhere\nfine\n")
+    }
+
+    @Test
+    fun `a step is read again once a settings file holds something else, and is kept until then`() {
+        val root = Files.createTempDirectory("bridge").toRealPath()
+        val header = root.resolve("header.txt")
+        val steps = listOf(step(Remembering(File("$MARK/header.txt"))))
+        val bridge = SpotlessBridge()
+
+        fun ask(holds: String): String =
+            (
+                bridge.format(
+                    SpotlessRequest("fine\n", "$root/src/A.kt", root.toString(), "\n", steps, mapOf("$root/settings" to holds))
+                ) as SpotlessFormatted
+                )
+                .content
+
+        header.writeText("// one\n")
+        val first = ask("one")
+        header.writeText("// two\n")
+        val kept = ask("one")
+        val again = ask("two")
+
+        assertThat(first).isEqualTo("// one\nfine\n")
+        assertThat(kept).isEqualTo("// one\nfine\n")
+        assertThat(again).isEqualTo("// two\nfine\n")
     }
 
     @Test

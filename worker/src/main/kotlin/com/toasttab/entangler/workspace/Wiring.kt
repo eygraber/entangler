@@ -153,6 +153,7 @@ internal class VariantsApart(
  * @property groovy the jars of the Groovy the build's Gradle runs on, with which lint reads a Groovy build script
  * @property classpath the jars the Android Gradle plugin runs lint from, as the build's Gradle resolved them
  * @property unable why Gradle could not resolve those jars, or null when it did
+ * @property dependencies whether the project's lint also judges the projects it depends on, as part of itself
  */
 internal class LintWiring(
     val agp: String?,
@@ -166,7 +167,8 @@ internal class LintWiring(
     val variants: Map<String, List<String>>,
     val groovy: List<String>,
     val classpath: List<String>,
-    val unable: String?
+    val unable: String?,
+    val dependencies: Boolean,
 ) {
     /** The lint version the project runs: the one its build names, else the one of its Android Gradle plugin. */
     val runs: String? = version ?: agp?.let(::lintVersion)
