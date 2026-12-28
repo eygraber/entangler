@@ -16,6 +16,8 @@
 package com.toasttab.entangler.client
 
 import kotlinx.serialization.json.JsonObject
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.net.StandardProtocolFamily
 import java.net.UnixDomainSocketAddress
 import java.nio.channels.Channels
@@ -27,13 +29,32 @@ import kotlin.io.path.useLines
 class Worker(
     private val installation: Installation
 ) {
-    /** Sends [request] over the worker's socket and returns its whole reply. */
+    /**
+     * Sends [request] over the worker's socket and returns its reply, read up to the line the worker ends a reply with and
+     * no further. Throws when the connection closes before that line.
+     */
     fun ask(request: String): String =
         SocketChannel.open(StandardProtocolFamily.UNIX).use { channel ->
             channel.connect(UnixDomainSocketAddress.of(installation.socket))
-            Channels.newOutputStream(channel).write(request.toByteArray())
+            Channels.newOutputStream(channel).write("$ASK$request".toByteArray())
             channel.shutdownOutput()
-            Channels.newInputStream(channel).readAllBytes().decodeToString()
+            val input = Channels.newInputStream(channel).buffered()
+            val reply = ByteArrayOutputStream()
+            var last = -1
+            while (true) {
+                val byte = input.read()
+                if (byte < 0) {
+                    throw IOException("the worker went away before it answered")
+                }
+                if (last == SEPARATOR && byte == '\n'.code) {
+                    break
+                }
+                if (last >= 0) {
+                    reply.write(last)
+                }
+                last = byte
+            }
+            reply.toString(Charsets.UTF_8)
         }
 
     /** What the launcher prints when run with [words], whether or not it succeeds. */
@@ -68,4 +89,8 @@ class Worker(
 fun sessionOf(events: List<JsonObject>): String? =
     events.firstNotNullOfOrNull { event -> SESSION_KEYS.firstNotNullOfOrNull { key -> event.text(key)?.takeIf { it.isNotEmpty() } } }
 
+private const val ASK = "ASK "
+
+/** The byte that, alone on a line, ends the worker's reply to a request that starts with [ASK]. */
+private const val SEPARATOR = 0x1E
 private val SESSION_KEYS = listOf("session_id", "thread_id")
