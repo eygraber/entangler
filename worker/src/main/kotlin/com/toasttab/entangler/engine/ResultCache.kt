@@ -26,9 +26,15 @@ import java.util.concurrent.CompletableFuture
 internal class ResultCache(
     memoryLimit: Int
 ) {
-    private val memory = Caffeine.newBuilder().maximumSize(
-        memoryLimit.toLong()
-    ).executor(Runnable::run).recordStats().buildAsync<String, Analysis>()
+    private val memory =
+        Caffeine
+            .newBuilder()
+            .maximumSize(
+                memoryLimit.toLong()
+            )
+            .executor(Runnable::run)
+            .recordStats()
+            .buildAsync<String, Analysis>()
 
     /** The result for [key] that is being computed or is in memory. */
     fun known(key: String): CompletableFuture<Analysis>? =

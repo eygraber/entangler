@@ -125,8 +125,13 @@ internal class Shadows(
 ) {
     private val counter = AtomicLong()
     private val kept =
-        Caffeine.newBuilder().expireAfterAccess(idle).ticker { now().toNanos() }.executor(Runnable::run)
-            .removalListener<String, Shadow> { _, shadow, _ -> shadow?.discard() }.build<String, Shadow>()
+        Caffeine
+            .newBuilder()
+            .expireAfterAccess(idle)
+            .ticker { now().toNanos() }
+            .executor(Runnable::run)
+            .removalListener<String, Shadow> { _, shadow, _ -> shadow?.discard() }
+            .build<String, Shadow>()
 
     /** What [block] makes of a file that holds [content] at [relPath] in a tree of its own, which is deleted afterwards. */
     @OptIn(kotlin.io.path.ExperimentalPathApi::class)

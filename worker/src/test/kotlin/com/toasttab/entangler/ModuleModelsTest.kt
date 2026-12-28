@@ -55,7 +55,9 @@ private class Checkout(
     val added: Path = file("external/added.jar", COMPILED)
     val shipped: Path = file("external/later/lint.jar", COMPILED)
     val model =
-        MODEL.replace(""""compile": {"models": ["app/""", """"compile": {$libraries"models": ["app/""").replace("ADDED", added.toString())
+        MODEL
+            .replace(""""compile": {"models": ["app/""", """"compile": {$libraries"models": ["app/""")
+            .replace("ADDED", added.toString())
             .replace("SHIPPED", shipped.toString())
     val wiring =
         Wiring(listOf(WiringReader(builtIn.parsers).build("", StoredModel.read(model)!!)), emptyList(), builtIn, { NO_SCRIPT }) { Instant.EPOCH }
@@ -140,7 +142,8 @@ class ModuleModelsTest {
                 "plain/build/libs/plain.jar",
                 "external/external.jar",
                 "app/build/classes",
-            ).inOrder()
+            )
+            .inOrder()
         assertThat(checkout.find().friends.map { checkout.root.relativize(it).toString() }).containsExactly("app/build/classes")
     }
 
@@ -196,18 +199,13 @@ class ModuleModelsTest {
         wiring =
             Wiring(
                 listOf(
-                    WiringReader(
-                        builtIn.parsers
-                    ).build("", StoredModel.read(after.model.replace(after.added.toString(), before.added.toString()))!!)
+                    WiringReader(builtIn.parsers)
+                        .build("", StoredModel.read(after.model.replace(after.added.toString(), before.added.toString()))!!)
                 ),
                 emptyList(),
                 builtIn,
-                {
-                    NO_SCRIPT
-                }
-            ) {
-                Instant.EPOCH
-            }
+                { NO_SCRIPT }
+            ) { Instant.EPOCH }
 
         val synced = models.find(before.worktree, "app", "src/main")!!.entries
 
@@ -224,7 +222,8 @@ class ModuleModelsTest {
 
         assertThat(modeled.find().checks.map { modeled.root.relativize(it).toString() }).containsExactly("external/ships/lint.jar")
         assertThat(synced.find().checks.map { synced.root.relativize(it).toString() })
-            .containsExactly("external/ships/lint.jar", "external/later/lint.jar").inOrder()
+            .containsExactly("external/ships/lint.jar", "external/later/lint.jar")
+            .inOrder()
         assertThat(synced.entries().none { it.endsWith("lint.jar") }).isTrue()
     }
 
@@ -364,7 +363,8 @@ class ModuleModelsTest {
                 "lib/build/jar/debug/classes.jar",
                 "lib/build/jar/debug/R.jar",
                 "app/build/classes",
-            ).inOrder()
+            )
+            .inOrder()
         assertThat(release.variant).isEqualTo("release")
         assertThat(release.friends).isEqualTo(usual.friends)
         assertThat(release.identity).isNotEqualTo(usual.identity)
@@ -481,7 +481,8 @@ class ModuleModelsTest {
                 SourceKind.INSTRUMENTATION_TESTS,
                 SourceKind.UNKNOWN_TEST,
                 SourceKind.TEST_FIXTURES,
-            ).inOrder()
+            )
+            .inOrder()
     }
 
     @Test

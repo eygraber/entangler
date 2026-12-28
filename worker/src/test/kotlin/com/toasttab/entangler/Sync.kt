@@ -25,7 +25,8 @@ import java.nio.file.Path
  * Each project's report goes into [reported].
  */
 internal fun syncOf(root: Path, reported: Path, vararg more: String): GradleRunner =
-    GradleRunner.create()
+    GradleRunner
+        .create()
         .withProjectDir(root.toFile())
         .withPluginClasspath(System.getProperty("entangler.syncPlugins").split(File.pathSeparator).map(::File))
         .withArguments(

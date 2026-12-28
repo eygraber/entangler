@@ -59,10 +59,12 @@ internal class WiringReader(
 
     /** What the sections share, as [stored] holds it by the reader's id and then by its own, each read by the reader's parser. */
     fun shared(stored: Map<String, Map<String, JsonObject>>): Map<String, Map<String, Any>> =
-        stored.mapNotNull { (section, held) ->
-            val parser = parsers[section] ?: return@mapNotNull null
-            section to held.mapNotNull { (id, entry) -> read { parser.shared(entry) }?.let { id to it } }.toMap()
-        }.toMap()
+        stored
+            .mapNotNull { (section, held) ->
+                val parser = parsers[section] ?: return@mapNotNull null
+                section to held.mapNotNull { (id, entry) -> read { parser.shared(entry) }?.let { id to it } }.toMap()
+            }
+            .toMap()
 
     fun project(build: String, report: ProjectReport): ProjectWiring =
         ProjectWiring(
@@ -83,10 +85,12 @@ internal class WiringReader(
         )
 
     private fun sections(reported: Map<String, JsonObject>): Map<String, Any> =
-        reported.mapNotNull { (id, section) ->
-            val parser = parsers[id] ?: return@mapNotNull null
-            read { parser.project(section, this) }?.let { id to it }
-        }.toMap()
+        reported
+            .mapNotNull { (id, section) ->
+                val parser = parsers[id] ?: return@mapNotNull null
+                read { parser.project(section, this) }?.let { id to it }
+            }
+            .toMap()
 
     /** What [parse] makes of a section, or null for a section of another shape than its parser reads. */
     private fun <T : Any> read(parse: () -> T): T? =
@@ -100,11 +104,16 @@ internal class WiringReader(
         val from = source.str("from") ?: return null
         val kinds =
             (source.keys - "from").associateWith { kind ->
-                source.obj(kind)?.let { variants ->
-                    variants.keys.mapNotNull { variant ->
-                        variants.obj(variant)?.let { variant to Apart(it.strings("lacks"), it.strings("has")) }
-                    }.toMap()
-                }.orEmpty()
+                source
+                    .obj(kind)
+                    ?.let { variants ->
+                        variants.keys
+                            .mapNotNull { variant ->
+                                variants.obj(variant)?.let { variant to Apart(it.strings("lacks"), it.strings("has")) }
+                            }
+                            .toMap()
+                    }
+                    .orEmpty()
             }
         return VariantsApart(from, kinds)
     }

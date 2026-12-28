@@ -58,7 +58,8 @@ class BufAnalyzerTest {
         for (name in PROJECTS) {
             val reported = findings(repository.item(name), protobuf(name).replace("message Item", "message item"))
 
-            assertWithMessage(name).that(reported)
+            assertWithMessage(name)
+                .that(reported)
                 .containsExactly(Finding("buf", "MESSAGE_PASCAL_CASE", "Message name \"item\" should be PascalCase, such as \"Item\".", 5, 9))
         }
     }
@@ -67,7 +68,8 @@ class BufAnalyzerTest {
     fun `only protobuf in a directory the build lints is buf's`() {
         assertThat(
             analyzer.plan(repository.target("$EXTRACTED/acme/shared/v1/shared.proto", protobuf("shared", "Shared")))
-        ).isEqualTo(Plan.NotApplicable)
+        )
+            .isEqualTo(Plan.NotApplicable)
         assertThat(analyzer.plan(repository.target("service/build.gradle", "plugins {}\n"))).isEqualTo(Plan.NotApplicable)
         assertThat(analyzer.plan(repository.target("unbuilt/acme/unbuilt/v1/item.proto", protobuf("unbuilt")))).isEqualTo(Plan.NotApplicable)
     }
@@ -85,7 +87,8 @@ class BufAnalyzerTest {
         val importing =
             protobuf(
                 "service"
-            ).replace("message Item {\n", "import \"acme/shared/v1/shared.proto\";\n\nmessage Item {\n  acme.shared.v1.Shared shared = 2;\n")
+            )
+                .replace("message Item {\n", "import \"acme/shared/v1/shared.proto\";\n\nmessage Item {\n  acme.shared.v1.Shared shared = 2;\n")
 
         assertThat(findings(repository.item("service"), importing)).isEmpty()
     }
@@ -95,7 +98,8 @@ class BufAnalyzerTest {
         val importing =
             protobuf(
                 "local"
-            ).replace("message Item {\n", "import \"acme/shared/v1/shared.proto\";\n\nmessage Item {\n  acme.shared.v1.Shared shared = 2;\n")
+            )
+                .replace("message Item {\n", "import \"acme/shared/v1/shared.proto\";\n\nmessage Item {\n  acme.shared.v1.Shared shared = 2;\n")
         val degraded = analysis(repository.item("local"), importing)
 
         assertThat(degraded.outcome).isEqualTo(Outcome.DEGRADED)
@@ -109,7 +113,8 @@ class BufAnalyzerTest {
         for (name in listOf("local", "schema")) {
             val reported = findings(repository.item(name), unformatted(name))
 
-            assertWithMessage(name).that(reported)
+            assertWithMessage(name)
+                .that(reported)
                 .containsExactly(
                     Finding("buf", "format", "buf would rewrite this file, starting at this line, which would read: message Item {", 5, 0)
                 )
@@ -141,10 +146,12 @@ class BufAnalyzerTest {
         val linked = repository.linked()
         val item = repository.item("service")
         linked.root.resolve(item).writeText(unformatted("service", "Other"))
-        val checked = assertInstanceOf(
-            Plan.Run::class.java,
-            SpotlessAnalyzer(repository.host).plan(repository.target(item, protobuf("service"), linked))
-        ).body()
+        val checked =
+            assertInstanceOf(
+                Plan.Run::class.java,
+                SpotlessAnalyzer(repository.host).plan(repository.target(item, protobuf("service"), linked))
+            )
+                .body()
 
         assertWithMessage(checked.note).that(checked.outcome).isEqualTo(Outcome.OK)
         assertThat(checked.findings).isEmpty()

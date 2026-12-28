@@ -120,7 +120,8 @@ internal class Snapshot(
      * one of them has not finished by [deadline].
      */
     fun grounded(analyzer: String, deadline: Duration): Boolean? =
-        roster.under(analyzer)
+        roster
+            .under(analyzer)
             .mapNotNull { (ground, by) -> analyses[by]?.let { ground to (await(it, deadline) ?: return null).verdict.outcome } }
             .all { (ground, outcome) -> ground.holds(outcome) }
 
@@ -333,7 +334,11 @@ internal class Sessions(
 ) {
     private val editors = ConcurrentHashMap<Path, Session>()
     private val sessions =
-        Caffeine.newBuilder().expireAfterAccess(kept).ticker { now().toNanos() }.executor(Runnable::run)
+        Caffeine
+            .newBuilder()
+            .expireAfterAccess(kept)
+            .ticker { now().toNanos() }
+            .executor(Runnable::run)
             .removalListener<String, Session> { _, session, _ -> editors.values.removeIf { it === session } }
             .build<String, Session>()
     private val rests = AtomicInteger()
@@ -414,7 +419,8 @@ internal fun <T : Any> await(future: CompletableFuture<out T?>, deadline: Durati
     val remaining = deadline - monotonic()
     return runCatching {
         if (remaining.isPositive) future.get(remaining.toNanos(), TimeUnit.NANOSECONDS) else future.getNow(null)
-    }.getOrNull()
+    }
+        .getOrNull()
 }
 
 /** Identifies a finding by what it says about which line of text, so it survives the line moving. */

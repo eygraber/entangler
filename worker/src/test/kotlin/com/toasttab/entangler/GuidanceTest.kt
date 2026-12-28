@@ -1096,7 +1096,8 @@ class GuidanceTest {
         assertThat(withImage).isEqualTo(NOTHING)
         assertThat(
             parseObject(events.file.readLines().last())!!.obj("tasks")!!.str("verdict")
-        ).isEqualTo("not checked, the branch changes $IMAGE")
+        )
+            .isEqualTo("not checked, the branch changes $IMAGE")
     }
 
     @Test
@@ -1221,7 +1222,8 @@ class GuidanceTest {
 
         assertThat(
             said(hook("SessionStart"))
-        ).contains("One exception: lint here reads Kotlin files, a module's own build scripts and its XML resources")
+        )
+            .contains("One exception: lint here reads Kotlin files, a module's own build scripts and its XML resources")
     }
 
     @Test
@@ -1448,7 +1450,8 @@ class GuidanceTest {
         assertThat(second).isEqualTo(naming(OTHER))
         assertThat(
             holding(hook("Stop"))
-        ).contains("2 files have static-analysis findings from this session. Run ${home.launcher} check $SOURCE $OTHER and")
+        )
+            .contains("2 files have static-analysis findings from this session. Run ${home.launcher} check $SOURCE $OTHER and")
     }
 
     @Test

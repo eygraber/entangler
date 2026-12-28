@@ -70,13 +70,16 @@ internal fun catalogVersions(catalog: Path): Map<String, String> =
 /** The `[versions]` table of the catalog [toml]: each plain version, and for a rich version the one it requires, pins or prefers. */
 internal fun catalogVersions(toml: TomlTable): Map<String, String> {
     val versions = toml.getTable("versions") ?: return emptyMap()
-    return versions.keySet().mapNotNull { name ->
-        when (val value = versions.get(listOf(name))) {
-            is String -> name to value
-            is TomlTable -> RICH_VERSION_KEYS.firstNotNullOfOrNull(value::getString)?.let { name to it }
-            else -> null
+    return versions
+        .keySet()
+        .mapNotNull { name ->
+            when (val value = versions.get(listOf(name))) {
+                is String -> name to value
+                is TomlTable -> RICH_VERSION_KEYS.firstNotNullOfOrNull(value::getString)?.let { name to it }
+                else -> null
+            }
         }
-    }.toMap()
+        .toMap()
 }
 
 /** The version keys the libraries and plugins of the catalog [toml] refer to, by the Maven group of each library and the id of each plugin. */

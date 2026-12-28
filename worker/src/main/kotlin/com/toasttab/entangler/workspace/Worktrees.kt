@@ -43,9 +43,15 @@ internal class Repo(
         listed.get(main) {
             listOf(main) +
                 main.resolve(".git/worktrees").takeIf { it.isDirectory() }?.listDirectoryEntries().orEmpty().mapNotNull { entry ->
-                    entry.resolve("gitdir").takeIf {
-                        it.isRegularFile()
-                    }?.readText()?.trim()?.let { entry.resolve(it).normalize().parent }?.takeIf { it.isDirectory() }
+                    entry
+                        .resolve("gitdir")
+                        .takeIf {
+                            it.isRegularFile()
+                        }
+                        ?.readText()
+                        ?.trim()
+                        ?.let { entry.resolve(it).normalize().parent }
+                        ?.takeIf { it.isDirectory() }
                 }
         }
 }
@@ -62,13 +68,15 @@ internal class Worktree(
 
     /** The closest directory above [relPath] that has a build script, relative to the root, or null when only the root has one. */
     fun moduleOf(relPath: String): String? =
-        modules.get(relPath.substringBeforeLast('/', "")) { start ->
-            var directory = start
-            while (directory.isNotEmpty() && BUILD_SCRIPTS.none { root.resolve("$directory/$it").exists() }) {
-                directory = directory.substringBeforeLast('/', "")
+        modules
+            .get(relPath.substringBeforeLast('/', "")) { start ->
+                var directory = start
+                while (directory.isNotEmpty() && BUILD_SCRIPTS.none { root.resolve("$directory/$it").exists() }) {
+                    directory = directory.substringBeforeLast('/', "")
+                }
+                directory
             }
-            directory
-        }.ifEmpty { null }
+            .ifEmpty { null }
 }
 
 /**

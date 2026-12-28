@@ -75,9 +75,12 @@ internal class Scheduler(
         val asked = now()
         stats.record("gap before a check µs", asked - lastCheck.getAndSet(asked))
         stats.record("jobs under way at a check", unfinished.size.toLong())
-        return analyzers.filter {
-            it.id in only
-        }.mapNotNull { analyzer -> submit(analyzer, target, holder)?.let { analyzer.id to it } }.toMap()
+        return analyzers
+            .filter {
+                it.id in only
+            }
+            .mapNotNull { analyzer -> submit(analyzer, target, holder)?.let { analyzer.id to it } }
+            .toMap()
     }
 
     /**
@@ -146,11 +149,12 @@ internal class Scheduler(
         return when (plan) {
             Plan.NotApplicable -> null
 
-            is Plan.Skip -> answered(
-                analyzer,
-                "skipped, ${plan.code}",
-                CompletableFuture.completedFuture(Analysis(Verdict(Outcome.SKIPPED, emptyList(), plan.reason), Duration.ZERO, false))
-            )
+            is Plan.Skip ->
+                answered(
+                    analyzer,
+                    "skipped, ${plan.code}",
+                    CompletableFuture.completedFuture(Analysis(Verdict(Outcome.SKIPPED, emptyList(), plan.reason), Duration.ZERO, false))
+                )
 
             is Plan.Run -> run(analyzer, target, plan)
         }

@@ -52,13 +52,19 @@ internal class TaskTable(
 
     /** Up to four of each analyzer's task names, those found in the most projects, for telling an agent which tasks repeat the analyzers. */
     fun common(): List<String> =
-        roster.analyzers.sortedBy { it.rank }.flatMap { analyzer ->
-            val names = covered.filterValues { analyzer.id in it }.keys
-            val most = names.maxOfOrNull(counts::getValue) ?: 0
-            names.filter {
-                counts.getValue(it) * 2 >= most
-            }.sortedWith(compareBy({ -counts.getValue(it) }, { it.length }, { it })).take(COMMON_PER_ANALYZER)
-        }.distinct()
+        roster.analyzers
+            .sortedBy { it.rank }
+            .flatMap { analyzer ->
+                val names = covered.filterValues { analyzer.id in it }.keys
+                val most = names.maxOfOrNull(counts::getValue) ?: 0
+                names
+                    .filter {
+                        counts.getValue(it) * 2 >= most
+                    }
+                    .sortedWith(compareBy({ -counts.getValue(it) }, { it.length }, { it }))
+                    .take(COMMON_PER_ANALYZER)
+            }
+            .distinct()
 
     /**
      * The first of [files] that a task running [analyzers] reads and no analyzer here does, by what each of them says its
@@ -69,7 +75,8 @@ internal class TaskTable(
         val told = analyzers.mapNotNull(unread::get)
         return files.firstOrNull { file ->
             told.any {
-                it.kind(file) || it.trees.any { tree -> tree.covers(file) } ||
+                it.kind(file) ||
+                    it.trees.any { tree -> tree.covers(file) } ||
                     (!isSource(file) && it.unseen.any { tree -> tree.covers(file) })
             }
         }
@@ -90,12 +97,14 @@ internal class TaskTable(
      * where it gives them. A task named without one runs in every project.
      */
     fun judgedBeyond(analyzer: String, name: String, asked: Collection<String>, files: List<String>): String? =
-        projects.firstOrNull { project ->
-            roster.of(analyzer)?.standIn?.judgesDependencies(project) == true &&
-                project.tasks[name].orEmpty().contains(analyzer) &&
-                asked.any { it == name || ":${it.trimStart(':')}" == "${project.path.trimEnd(':')}:$name" } &&
-                files.any { file -> directories.filter { it.isEmpty() || file.startsWith("$it/") }.maxByOrNull { it.length } != project.dir }
-        }?.path
+        projects
+            .firstOrNull { project ->
+                roster.of(analyzer)?.standIn?.judgesDependencies(project) == true &&
+                    project.tasks[name].orEmpty().contains(analyzer) &&
+                    asked.any { it == name || ":${it.trimStart(':')}" == "${project.path.trimEnd(':')}:$name" } &&
+                    files.any { file -> directories.filter { it.isEmpty() || file.startsWith("$it/") }.maxByOrNull { it.length } != project.dir }
+            }
+            ?.path
 }
 
 private const val COMMON_PER_ANALYZER = 4
