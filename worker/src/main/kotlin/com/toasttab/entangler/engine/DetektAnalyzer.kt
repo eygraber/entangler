@@ -26,7 +26,8 @@ import java.time.Duration
  *
  * The classpath holds the module's own classes as they were last compiled, and those of the modules it uses. With type
  * resolution, the module's Kotlin files written since then go along with the file, and the main sources the checkout has
- * changed in the modules it uses, so a declaration changed in one of them is seen as it is now.
+ * changed in the modules it uses, so a declaration changed in one of them is seen as it is now. The module's files that the
+ * file names go along too while there is room, so a rule that reads a declaration's source finds it.
  *
  * @param loaders shared by both detekt analyzers, so they run in one class loader
  */
@@ -101,7 +102,8 @@ internal class DetektAnalyzer(
         val rest = listOf(full, disk.identity(plugins), disk.identity(configs), task.buildUponDefaultConfig, task.jvmTarget).joinToString("|")
         val setup = sha256("$rest|${classpath?.identity}")
         val behind = classpath?.let { uncompiled(target, it) }.orEmpty()
-        val beside = behind.take(MAX_BESIDE).sortedBy { it.relPath }
+        val named = classpath?.let { named(target, it) }.orEmpty()
+        val beside = (behind.take(MAX_BESIDE) + named).distinctBy { it.relPath }.take(MAX_BESIDE).sortedBy { it.relPath }
         val generating = classpath?.takeIf { behind.size <= MAX_BESIDE }?.let { generating(target, it) }
         val inputs =
             Inputs(
@@ -186,6 +188,14 @@ internal class DetektAnalyzer(
         return (unbuilt(own, target.content, classpath.sources, classpath.friends) + newest)
             .distinct()
             .take(MAX_BESIDE + 1)
+            .mapNotNull { file -> readSource(file)?.let { DetektSource(root.relativize(file).toString(), it) } }
+    }
+
+    /** The module's Kotlin files that the target names, each as it is on disk, which the rules read as source and not as classes. */
+    private fun named(target: Target, classpath: ModuleClasspath): List<DetektSource> {
+        val root = target.worktree.root
+        return named(root.resolve(target.relPath), target.content, classpath.sources) { host.disk.names(it, ::topLevelNames) }
+            .take(MAX_NAMED_SOURCES)
             .mapNotNull { file -> readSource(file)?.let { DetektSource(root.relativize(file).toString(), it) } }
     }
 

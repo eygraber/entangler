@@ -2,6 +2,7 @@ package com.toasttab.entangler.engine
 
 import com.toasttab.entangler.bridge.protocol.LintProtocol
 import com.toasttab.entangler.bridge.protocol.LintRequest
+import com.toasttab.entangler.bridge.protocol.LintSource
 import com.toasttab.entangler.descendants
 import com.toasttab.entangler.parseXml
 import com.toasttab.entangler.sha256
@@ -12,6 +13,7 @@ import com.toasttab.entangler.workspace.MAIN_SOURCES
 import com.toasttab.entangler.workspace.ModuleClasspath
 import com.toasttab.entangler.workspace.PROJECT_SCRIPTS
 import com.toasttab.entangler.workspace.isResource
+import com.toasttab.entangler.workspace.readSource
 import java.nio.file.Path
 import java.time.Duration
 import kotlin.io.path.createDirectories
@@ -40,6 +42,7 @@ internal class LintAnalyzer(
      * @property config the build's lint configuration, relative to the checkout
      * @property around the other files of the checkout the run reads where they are, relative to it
      * @property beside the other resource files lint is given with a resource file, relative to the checkout
+     * @property named the module's Kotlin files that a Kotlin file names, which lint reads as source with it
      */
     private class Inputs(
         val target: Target,
@@ -52,6 +55,7 @@ internal class LintAnalyzer(
         val kind: Kind,
         val around: List<String>,
         val beside: List<String>,
+        val named: List<LintSource>,
     )
 
     /**
@@ -126,14 +130,22 @@ internal class LintAnalyzer(
         val runs =
             classpaths.map { classpath ->
                 val loaded = checks + classpath.checks
-                val inputs = Inputs(target, lint.config, toolClasspath, toolStamp, loaded, baseline, classpath, kind, around, beside)
+                val named = if (kind == Kind.KOTLIN) named(target, classpath) else emptyList()
+                val inputs = Inputs(target, lint.config, toolClasspath, toolStamp, loaded, baseline, classpath, kind, around, beside, named)
                 val settings = loaded + listOf(config, baseline) + (around + beside).map { worktree.root.resolve(it) }
-                inputs to listOf(toolStamp, disk.identity(settings), environment(inputs)).joinToString("#")
+                val read = sha256(named.joinToString("|") { "${it.path}:${sha256(it.content)}" })
+                inputs to listOf(toolStamp, disk.identity(settings), environment(inputs), read).joinToString("#")
             }
         val first = runs.first().first
         val kept = Plan.Session("$id:${environment(first)}", "$id:${first.classpath.origin}", runs.map { environment(it.first) })
         return Plan.Run(runs.joinToString("+") { it.second }, kept) { together(runs.map { analyze(it.first) }) }
     }
+
+    /** The module's Kotlin files that the target names, up to [MAX_NAMED_SOURCES], each as it is on disk. */
+    private fun named(target: Target, classpath: ModuleClasspath): List<LintSource> =
+        named(target.worktree.root.resolve(target.relPath), target.content, classpath.sources) { host.disk.names(it, ::topLevelNames) }
+            .take(MAX_NAMED_SOURCES)
+            .mapNotNull { file -> readSource(file)?.let { LintSource(file.toString(), it) } }
 
     /** What lint finds for every variant the file is linted for: each finding once, or the first run that did not come out whole. */
     private fun together(verdicts: List<Verdict>): Verdict =
@@ -263,6 +275,7 @@ internal class LintAnalyzer(
                     empty = emptyDirectory.toString(),
                     path = shadow.file.toString(),
                     content = target.content,
+                    beside = inputs.named,
                     checkTestSources = options.checkTestSources,
                     everyResource = inputs.kind == Kind.RESOURCE,
                 )

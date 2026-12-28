@@ -16,52 +16,50 @@ import org.jetbrains.kotlin.psi.KtFile
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Finds the classes a file held in memory declares when Java looks a class up by name, ahead of what the project finds. A
+ * Finds the classes that files held in memory declare when Java looks a class up by name, ahead of what the project finds. A
  * supertype or an expression's type is resolved by its name, and the project looks names up in its source roots and on its
  * classpath, where a file held in memory is not: a class it declares would be found as the build last compiled it, or not at
  * all in a new file, and a check that follows a class to its supertypes would stop there.
  *
- * One file is served at a time. The caller sets [file] for a run and clears it afterwards, while nothing is being analyzed.
+ * The files of one run are served at a time. The caller sets [files] for a run and clears them afterwards, while nothing is
+ * being analyzed.
  */
 internal class InMemoryClasses private constructor(
     private val project: Project
 ) : PsiElementFinder() {
     private var declared: Map<String, KtClassOrObject> = emptyMap()
+    private var facades: Map<String, KtFile> = emptyMap()
 
-    /** The file whose classes are found, or null for none. Setting it forgets what the project found under the names concerned. */
-    var file: KtFile? = null
+    /** The files whose classes are found. Setting them forgets what the project found under the names concerned. */
+    var files: List<KtFile> = emptyList()
         set(value) {
-            val before = names()
+            val before = declared.keys + facades.keys
             field = value
-            declared = value?.let(::classes).orEmpty()
-            forget(before + names())
+            declared = classes(value)
+            facades = value.associateBy { it.javaFileFacadeFqName.asString() }
+            forget(before + declared.keys + facades.keys)
         }
 
     override fun findClass(qualifiedName: String, scope: GlobalSearchScope): PsiClass? =
-        declared[qualifiedName]?.toLightClass() ?: facade(qualifiedName) ?: synthetic(qualifiedName)
+        declared[qualifiedName]?.toLightClass() ?: facades[qualifiedName]?.findFacadeClass() ?: synthetic(qualifiedName)
 
     override fun findClasses(qualifiedName: String, scope: GlobalSearchScope): Array<PsiClass> =
         findClass(qualifiedName, scope)?.let { arrayOf(it) } ?: PsiClass.EMPTY_ARRAY
 
-    override fun getClasses(psiPackage: PsiPackage, scope: GlobalSearchScope): Array<PsiClass> {
-        val source = file?.takeIf { it.packageFqName.asString() == psiPackage.qualifiedName } ?: return PsiClass.EMPTY_ARRAY
-        val topLevel = source.declarations.filterIsInstance<KtClassOrObject>().mapNotNull { it.toLightClass() }
-        return (topLevel + listOfNotNull(source.findFacadeClass())).toTypedArray()
-    }
+    override fun getClasses(psiPackage: PsiPackage, scope: GlobalSearchScope): Array<PsiClass> =
+        files.filter { it.packageFqName.asString() == psiPackage.qualifiedName }.flatMap { source ->
+            source.declarations.filterIsInstance<KtClassOrObject>().mapNotNull { it.toLightClass() } + listOfNotNull(source.findFacadeClass())
+        }.toTypedArray()
 
     override fun getClassNames(psiPackage: PsiPackage, scope: GlobalSearchScope): Set<String> =
         getClasses(psiPackage, scope).mapNotNullTo(mutableSetOf()) { it.name }
-
-    /** The class that holds the file's top-level functions and properties, when [qualifiedName] is its name. */
-    private fun facade(qualifiedName: String): PsiClass? =
-        file?.findFacadeClass()?.takeIf { it.qualifiedName == qualifiedName }
 
     /** A class the compiler adds inside a declared one, such as an interface's default implementations. */
     private fun synthetic(qualifiedName: String): PsiClass? =
         declared[qualifiedName.substringBeforeLast('.', "")]?.toLightClass()
             ?.findInnerClassByName(qualifiedName.substringAfterLast('.'), false)
 
-    private fun classes(source: KtFile): Map<String, KtClassOrObject> {
+    private fun classes(sources: List<KtFile>): Map<String, KtClassOrObject> {
         val found = mutableMapOf<String, KtClassOrObject>()
 
         fun take(declarations: List<Any>) {
@@ -70,12 +68,9 @@ internal class InMemoryClasses private constructor(
                 take(type.declarations)
             }
         }
-        take(source.declarations)
+        sources.forEach { take(it.declarations) }
         return found
     }
-
-    private fun names(): Set<String> =
-        declared.keys + listOfNotNull(file?.javaFileFacadeFqName?.asString())
 
     /**
      * Removes [names], and the classes inside them, from the project's record of the classes it has found by name, which it

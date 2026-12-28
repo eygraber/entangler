@@ -38,6 +38,7 @@ internal class Disk(
     private val hashes = kept<String>(unused, now)
     private val texts = kept<String>(unused, now)
     private val packages = kept<Set<String>>(unused, now)
+    private val names = kept<Set<String>>(unused, now)
 
     /**
      * Names each file's path, modification time and size, and for a directory the names of its entries too: two entries added
@@ -64,6 +65,10 @@ internal class Disk(
         val stamp = stamp(file)
         return if (stamp == MISSING) null else remembered(texts, file, stamp) { Files.readString(file) }
     }
+
+    /** What [told] makes of the text of [file], which is asked of a file for one thing only. Nothing when it cannot be read. */
+    fun names(file: Path, told: (String) -> Set<String>): Set<String> =
+        remembered(names, file, stamp(file)) { runCatching { told(Files.readString(file)) }.getOrDefault(emptySet()) }
 
     /** The packages the jar or class directory at [classes] has a class of, by their dotted names. None when it cannot be read. */
     fun packages(classes: Path): Set<String> =
