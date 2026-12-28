@@ -19,22 +19,11 @@ import com.toasttab.entangler.FRESH
 import com.toasttab.entangler.Fresh
 import com.toasttab.entangler.Roster
 import com.toasttab.entangler.analyzer.api.ProjectWiring
+import com.toasttab.entangler.analyzer.api.Reported
+import com.toasttab.entangler.analyzer.api.ResolvedTool
 import com.toasttab.entangler.analyzer.api.StepState
 import com.toasttab.entangler.analyzer.api.Synced
 import java.time.Instant
-
-/**
- * An analyzer as a project's build resolved it.
- *
- * @property jars the jars it runs from, as the sync reported them
- * @property unable why Gradle could not resolve them, or null when it did
- */
-internal data class ResolvedTool(
-    val name: String,
-    val version: String?,
-    val jars: List<String>,
-    val unable: String?
-)
 
 /** A tool version that the catalog at [catalog], relative to the checkout, pinned under [key] when the model was synced. */
 internal class Follow(
@@ -86,7 +75,9 @@ internal class Wiring(
 
     private val projects by lazy { models.flatMap { it.latest() } }
 
-    val tasks: TaskTable by lazy { TaskTable(projects, models.flatMap { it.states.values }, roster) }
+    private val reported by lazy { Reported(projects, models.flatMap { it.states.values }) }
+
+    val tasks: TaskTable by lazy { TaskTable(reported, roster) }
 
     override fun <T : Any> nearest(relPath: String, pick: (ProjectWiring) -> T?): T? =
         holding(relPath).firstNotNullOfOrNull(pick)
@@ -136,24 +127,14 @@ internal class Wiring(
     fun at(dir: String): ProjectWiring? =
         models.firstNotNullOfOrNull { current(it, dir) }
 
-    /** Every analyzer the projects' builds resolved jars for, each once for each version and set of jars. */
+    /** Every tool the projects' builds resolved jars for, each once for each version and set of jars. */
     fun tools(): List<ResolvedTool> =
-        projects.flatMap { project ->
-            val detekt = project.detekt
-            listOfNotNull(
-                detekt?.let { ResolvedTool(DETEKT, it.version, it.classpath, it.unable) },
-                detekt?.pluginClasspath?.takeIf { it.isNotEmpty() }?.let { ResolvedTool(DETEKT_RULES, null, it, null) },
-                project.lint?.let { ResolvedTool(LINT, it.runs, it.classpath, it.unable) },
-            )
-        }.distinct().sortedWith(compareBy({ it.name }, { it.version.orEmpty() }))
+        projects.flatMap { project -> roster.analyzers.flatMap { it.tooling.tools(project) } }
+            .distinct().sortedWith(compareBy({ it.name }, { it.version.orEmpty() }))
 
     /** Every rule jar the projects name that is built in the repository. A published one that Gradle fetched is not. */
     fun artifacts(): Set<String> =
-        (
-            projects.flatMap { it.detekt?.plugins.orEmpty() + it.lint?.checks.orEmpty() } +
-                models.flatMap { it.states.values }.flatMap { it.local }
-            )
-            .filterTo(sortedSetOf()) { it.endsWith(".jar") && !it.startsWith('/') }
+        roster.analyzers.flatMap { it.tooling.artifacts(reported) }.filterTo(sortedSetOf()) { it.endsWith(".jar") && !it.startsWith('/') }
 
     private fun holding(relPath: String): List<ProjectWiring> =
         holders.get(relPath.substringBeforeLast('/', "")) { start ->
@@ -174,22 +155,6 @@ internal class Wiring(
 internal const val NO_SCRIPT = "none"
 internal val BUILD_SCRIPTS = listOf("build.gradle", "build.gradle.kts")
 internal val SETTINGS = listOf("settings.gradle", "settings.gradle.kts")
-
-/** The Gradle scripts in a project's directory that are the project's own, which lint reads when the project runs it. */
-internal val PROJECT_SCRIPTS = BUILD_SCRIPTS + SETTINGS
-internal const val SPOTLESS = "spotless"
-internal const val DETEKT = "detekt"
-
-/** What the jars of the rules a build adds to detekt are listed as. */
-internal const val DETEKT_RULES = "detekt rules"
-
-/** detekt with type resolution. */
-internal const val DETEKT_TYPED = "detekt-tr"
-internal const val LINT = "lint"
-internal const val BUF = "buf"
-
-/** The files buf reads its settings from, in a module or above the modules of a workspace. */
-internal val BUF_SETTINGS = listOf("buf.yaml", "buf.work.yaml", "buf.lock")
 
 /** The source set of the project at [dir] that holds the file at [relPath]: the directory under the project's `src`, or null. */
 private fun sourceSet(relPath: String, dir: String): String? =

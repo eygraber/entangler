@@ -21,6 +21,7 @@ import com.toasttab.entangler.Home
 import com.toasttab.entangler.Refreshed
 import com.toasttab.entangler.Roster
 import com.toasttab.entangler.UNUSED
+import com.toasttab.entangler.analyzer.api.Reported
 import com.toasttab.entangler.analyzer.api.TIMED_OUT
 import com.toasttab.entangler.analyzer.api.sha256
 import com.toasttab.entangler.list
@@ -649,36 +650,18 @@ internal class Wirings(
             .flatMap { it.list("steps") }.filterIsInstance<JsonObject>().mapNotNull { it.str("state") }
 
     /**
-     * For each tool version the projects name, the catalog key that pins it, when exactly one key that a library of the tool's
-     * group refers to has that version. The same goes for each file Gradle fetched for Spotless and its steps, under the name of
-     * Spotless, and for the buf executable, under the name of buf. A model is for the versions those keys pin: it holds the
-     * jars Gradle resolved with them.
+     * For each version the analyzers say the projects run them with, the catalog key that pins it, when exactly one key that a
+     * library of its groups refers to has that version. A model is for the versions those keys pin: it holds what Gradle
+     * resolved with them.
      */
     private fun follows(root: Path, build: String, projects: List<JsonObject>, states: Collection<JsonObject>): List<Follow> {
-        val tools =
-            projects.flatMapTo(mutableSetOf()) { project ->
-                val detekt = project.obj("detekt")
-                listOfNotNull(
-                    detekt?.str("version")?.let { Tool.DETEKT to it },
-                    project.obj("lint")?.str("agp")?.let { Tool.ANDROID_LINT to it },
-                ) +
-                    detekt?.strings("plugins").orEmpty().mapNotNull(::composeDetektVersion).map { Tool.COMPOSE_DETEKT to it }
-            }.map { (tool, version) -> Triple(tool.key, tool.groups, version) }
-        val loaded =
-            (
-                (projects.flatMap { it.obj("spotless")?.strings("lib").orEmpty() } + states.flatMap { it.strings("fetched") }).map {
-                    SPOTLESS to
-                        it
-                } +
-                    projects.mapNotNull { it.obj("buf")?.str("exe") }.map { BUF to it }
-                )
-                .mapNotNullTo(mutableSetOf()) { (tool, file) ->
-                    FETCHED.find(file)?.let { Triple(tool, listOf(it.groupValues[1]), it.groupValues[2]) }
-                }
+        val reader = WiringReader()
+        val reported = Reported(projects.map { reader.project(build, it) }, states.map(reader::state))
+        val versions = roster.analyzers.flatMapTo(mutableSetOf()) { it.tooling.versions(reported) }
         val catalogs =
             catalogs(build).filter { root.resolve(it).exists() }
                 .map { catalog -> Toml.parse(root.resolve(catalog)).let { Triple(catalog, catalogVersions(it), catalogReferences(it)) } }
-        return (tools + loaded).mapNotNull { (tool, groups, version) ->
+        return versions.mapNotNull { (tool, groups, version) ->
             catalogs.firstNotNullOfOrNull { (catalog, pinned, references) ->
                 val keys = references.filterKeys { it in groups }.values.flatten().distinct().filter { pinned[it] == version }
                 keys.singleOrNull()?.let { Follow(tool, version, catalog, it) }
@@ -756,7 +739,6 @@ private const val SYNC_LOG = "sync.log"
 private const val STATES = "states"
 
 /** A file in Gradle's cache of fetched modules: its group and its version. */
-private val FETCHED = Regex("/modules-2/files-2\\.1/([^/]+)/[^/]+/([^/]+)/[0-9a-f]+/[^/]+$")
 private const val ROOT_BUILD = "root"
 private val LOGIC = BUILD_SCRIPTS + SETTINGS + listOf("gradle.properties", "gradle/*.gradle", "gradle/*.gradle.kts", "buildSrc")
 

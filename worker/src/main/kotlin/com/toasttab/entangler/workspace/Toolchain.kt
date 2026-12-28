@@ -16,7 +16,6 @@
 package com.toasttab.entangler.workspace
 
 import com.toasttab.entangler.Fresh
-import com.toasttab.entangler.analyzer.api.LintWiring
 import org.tomlj.Toml
 import org.tomlj.TomlTable
 import java.nio.file.Files
@@ -25,35 +24,6 @@ import java.nio.file.attribute.FileTime
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.exists
-
-/**
- * An analyzer whose version a build's catalog can pin.
- *
- * @property key names the analyzer in a model's `follows`
- * @property groups the Maven groups and plugin ids a version catalog lists the analyzer's version under
- */
-internal enum class Tool(
-    val key: String,
-    val groups: List<String>
-) {
-    DETEKT("detekt", listOf("dev.detekt")),
-    COMPOSE_DETEKT("compose-detekt", listOf("io.nlopez.compose.rules")),
-
-    /** Its version follows the Android Gradle plugin's, which is what the groups name. See [lintVersion]. */
-    ANDROID_LINT("android-lint", listOf("com.android.tools.build", "com.android.application", "com.android.library")),
-}
-
-/** The version of the compose rules that [coordinate] has a build run as a detekt plugin, or null when it names something else. */
-internal fun composeDetektVersion(coordinate: String): String? =
-    coordinate.removePrefix(COMPOSE_DETEKT_MODULE).takeIf { it != coordinate }
-
-/** The lint version an Android Gradle plugin version runs: its own with 23 added to the major version. */
-internal fun lintVersion(agp: String): String? =
-    agp.substringBefore('.').toIntOrNull()?.let { "${it + AGP_TO_LINT_MAJOR}.${agp.substringAfter('.')}" }
-
-/** The lint version the project runs: the one its build names, else the one of its Android Gradle plugin. */
-internal val LintWiring.runs: String?
-    get() = version ?: agp?.let(::lintVersion)
 
 /**
  * Reads what a version catalog pins, and locates the rule artifacts a worktree or a donor has built.
@@ -127,5 +97,3 @@ internal fun catalogReferences(toml: TomlTable): Map<String, Set<String>> {
 }
 
 private val RICH_VERSION_KEYS = listOf("require", "strictly", "prefer")
-private const val COMPOSE_DETEKT_MODULE = "io.nlopez.compose.rules:detekt:"
-private const val AGP_TO_LINT_MAJOR = 23

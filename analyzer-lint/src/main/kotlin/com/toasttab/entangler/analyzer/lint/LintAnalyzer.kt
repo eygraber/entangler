@@ -68,6 +68,7 @@ internal class LintAnalyzer(
     override val cost = COST
     override val restsOn = setOf(Ground.SOURCE, Ground.COMPILES)
     override val standIn = LintStandIn
+    override val tooling = LintTooling
 
     /**
      * What a run needs besides the content.
@@ -487,7 +488,7 @@ internal fun declaredInSources(module: Path, message: String, exists: (Path) -> 
 private val SEVERITY_FLAGS = listOf("--fatal" to "FATAL", "--error" to "ERROR", "--warning" to "WARNING", "--info" to "INFORMATIONAL")
 private const val INTERNAL_ERROR = "LintError"
 private const val GROOVY_SCRIPT = ".gradle"
-private const val XML = ".xml"
+internal const val XML = ".xml"
 private const val UNREPORTED = "the build was synced before a sync reported lint's jars: sync again"
 
 /** Issues lint raises about the baseline and the checks it loaded, not about the file. */
@@ -511,7 +512,7 @@ private const val COST = 50
 private const val TOOL_HALF = "analyzer-lint-tool.jar"
 
 /** The Gradle scripts in a project's directory that are the project's own, which lint reads when the project runs it. */
-private val PROJECT_SCRIPTS = listOf("build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts")
+internal val PROJECT_SCRIPTS = listOf("build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts")
 
 /** The version catalog a build script's dependencies name, relative to the checkout. */
 private const val CATALOG = "gradle/libs.versions.toml"

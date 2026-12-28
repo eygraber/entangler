@@ -134,9 +134,17 @@ interface Analyzer {
     val restsOn: Set<Ground>
         get() = setOf(Ground.SOURCE)
 
+    /** Where the analyzer's tasks come among the other analyzers' when an agent is told of them, lowest first. */
+    val rank: Int
+        get() = cost
+
     /** How the analyzer stands in for the Gradle tasks that run it. */
     val standIn: StandIn
         get() = StandIn.Whole
+
+    /** What a build resolved for the analyzer to run with. */
+    val tooling: Tooling
+        get() = Tooling.None
 
     fun plan(target: Target): Plan
 

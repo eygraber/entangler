@@ -86,10 +86,6 @@ internal class Survey(
 internal fun isSource(relPath: String): Boolean =
     SOURCE_SUFFIXES.any(relPath::endsWith) || isResource(relPath)
 
-/** Whether the file at [relPath] is a resource file of a source set that is not XML, such as an image or a font. */
-internal fun isBinaryResource(relPath: String): Boolean =
-    IN_RESOURCES.containsMatchIn(relPath) && !relPath.endsWith(".xml")
-
 /** What [file] holds, or null when it is no regular file or holds more than an analyzer is given. */
 internal fun readSource(file: Path): String? =
     runCatching { file.takeIf { Files.isRegularFile(it) && Files.size(it) <= MAX_FILE_BYTES }?.readText() }.getOrNull()
@@ -227,13 +223,13 @@ internal fun readBranchChanges(root: Path, tree: TreeState): BranchChanges? {
 
 /**
  * The names of the files that the baseline entries the checkout at [root] has added to or taken out of [baseline] since [base]
- * are about: a detekt entry names its file after its rule, and a lint entry in its location. Null when git cannot say.
+ * are about, where [about] reads the files a line's entries are about. Null when git cannot say.
  */
-internal fun readBaselineChanges(root: Path, base: String, baseline: String): Set<String>? {
+internal fun readBaselineChanges(root: Path, base: String, baseline: String, about: (String) -> List<String>): Set<String>? {
     val diff = git(root, listOf("diff", "--unified=0", "--no-renames", base, "--", baseline)) ?: return null
     return diff.lineSequence()
         .filter { (it.startsWith("+") || it.startsWith("-")) && !it.startsWith("+++") && !it.startsWith("---") }
-        .flatMap { line -> BASELINE_FILE.findAll(line).map { it.groupValues[1].ifEmpty { it.groupValues[2] }.substringAfterLast('/') } }
+        .flatMap { line -> about(line).map { it.substringAfterLast('/') } }
         .toSet()
 }
 
@@ -358,7 +354,6 @@ private const val LINE_FEED: Byte = 10
 private const val UNTRACKED_LIMIT = 5_000
 private const val MAX_DISCOVERED = 40
 private const val MAX_FILE_BYTES = 1_000_000L
-private val IN_RESOURCES = Regex("""(^|/)src/[^/]+/res/[^/]+/[^/]+$""")
 private val SOURCE_SUFFIXES = listOf(KOTLIN, ".kts", ".java", ".proto", ".toml", ".gradle")
 private const val UNTRACKED = '?'
 private const val COMMIT_HEADER = "# branch.oid "
@@ -370,4 +365,3 @@ private val COMMIT_MOVES = listOf("commit", "cherry-pick")
 
 /** In `git status --porcelain=v2`, how many space-separated fields come before the path, by the entry's first character. */
 private val FIELDS_BEFORE_PATH = mapOf('1' to 8, 'u' to 10, UNTRACKED to 1)
-private val BASELINE_FILE = Regex("""<ID>[^:<]+:([^:<]+):|file="([^"]+)"""")

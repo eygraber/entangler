@@ -26,6 +26,18 @@ interface StandIn {
     val exception: String?
         get() = null
 
+    /** Whether the analyzer says here what its tasks in [project] say. A task that runs one that does not is not stood in for. */
+    fun able(project: ProjectWiring): Boolean =
+        true
+
+    /** What the analyzer's tasks read that the analyzer here does not. */
+    fun unread(reported: Reported): Unread =
+        Unread.NOTHING
+
+    /** The files that the entries on [line], a line of a baseline the analyzer reads, are about. */
+    fun baselined(line: String): List<String> =
+        emptyList()
+
     /** The variants the task named [task] of [project] runs the analyzer for. Empty for a task that names none. */
     fun variants(project: ProjectWiring, task: String): List<String> =
         emptyList()

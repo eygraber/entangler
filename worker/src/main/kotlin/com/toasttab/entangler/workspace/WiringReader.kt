@@ -60,13 +60,9 @@ internal class WiringReader {
                     follow.str("key").orEmpty()
                 )
             }
-        val states =
-            source.obj("states")?.entries?.mapNotNull { (id, state) ->
-                (state as? JsonObject)?.let {
-                    id to
-                        StepState(Base64.getDecoder().decode(it.str("bytes").orEmpty()), it.strings("local"), it.strings("fetched"))
-                }
-            }.orEmpty().toMap()
+        val states = source.obj("states")?.entries?.mapNotNull { (id, state) ->
+            (state as? JsonObject)?.let { id to state(it) }
+        }.orEmpty().toMap()
         return BuildModel(
             follows,
             states,
@@ -75,6 +71,10 @@ internal class WiringReader {
             }
         )
     }
+
+    /** A Spotless step as a sync reported it in [source]. */
+    fun state(source: JsonObject): StepState =
+        StepState(Base64.getDecoder().decode(source.str("bytes").orEmpty()), source.strings("local"), source.strings("fetched"))
 
     fun project(build: String, source: JsonObject): ProjectWiring =
         ProjectWiring(
