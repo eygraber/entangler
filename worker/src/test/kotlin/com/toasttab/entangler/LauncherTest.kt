@@ -34,9 +34,12 @@ import java.nio.channels.ServerSocketChannel
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteIfExists
+import kotlin.io.path.writeText
 
 private const val PING = """{"jsonrpc":"2.0","id":1,"method":"ping"}"""
 private const val PONG = """{"jsonrpc":"2.0","id":1,"result":{}}"""
@@ -100,11 +103,17 @@ class LauncherTest {
             onError = { _, failure -> throw failure },
         )
 
+    /** Counted down when the worker that replaces the first is first asked anything, which a bridge does once its connection has ended. */
+    private val asked = CountDownLatch(1)
+
     private val replaced =
         Fronts(
             harnesses = listOf(ClaudeCode(), Codex()),
             hook = { Answer(hold = "r") },
-            admin = { "another\n" },
+            admin = {
+                asked.countDown()
+                "another\n"
+            },
             check = { _, _ -> "" },
             connections = {},
             onError = { _, failure -> throw failure },
@@ -246,6 +255,7 @@ class LauncherTest {
         worker.close()
         socket.deleteIfExists()
         replaced.listenUnix(socket)
+        asked.await(1, TimeUnit.MINUTES)
         bridge.outputStream.write("$PING\n".toByteArray())
         bridge.outputStream.flush()
         val second = replies.readLine()
@@ -256,19 +266,20 @@ class LauncherTest {
     }
 
     @Test
-    fun `a hook says nothing and reaches no worker where the variable its not word names is set`() {
+    fun `a hook says nothing and reaches no worker where a variable is set that the worker lists for another harness`() {
         listen()
+        socket.resolveSibling("given").writeText("RUN_BY_DEVIN devin\nRUN_BY_CODEX codex\n1bad devin\n")
 
-        val silent = run(STOP, "hook", "codex", "not:RUN_BY_ANOTHER", environment = mapOf("RUN_BY_ANOTHER" to "1"))
+        val silent = run(STOP, "hook", "codex", environment = mapOf("RUN_BY_DEVIN" to "1"))
         val reached = events.size
-        val heard = run(STOP, "hook", "codex", "not:RUN_BY_ANOTHER")
-        val unnamed = run(STOP, "hook", "codex", "not:", "not:1x", environment = mapOf("RUN_BY_ANOTHER" to "1"))
+        val own = run(STOP, "hook", "codex", environment = mapOf("RUN_BY_CODEX" to "1"))
+        val unset = run(STOP, "hook", "codex")
 
         assertThat(silent.output).isEqualTo("{}\n")
         assertThat(silent.exit).isEqualTo(0)
         assertThat(reached).isEqualTo(0)
-        assertThat(heard.output).isEqualTo("$BLOCK\n")
-        assertThat(unnamed.output).isEqualTo("$BLOCK\n")
+        assertThat(own.output).isEqualTo("$BLOCK\n")
+        assertThat(unset.output).isEqualTo("$BLOCK\n")
         assertThat(events).hasSize(2)
     }
 
