@@ -31,7 +31,7 @@ private const val NAMING =
     "class Probe {\n    val screen = \"@layout/screen\"\n    val absent = \"@layout/absent\"\n    val greeting = \"@string/greeting\"\n}\n"
 
 /** The rules and lines lint reports for [NAMING] at [file], given the module's main resources as a build gives them to [sourceSet]. */
-private fun ToolHalf<LintSettings>.lint(root: Path, checks: Path, file: Path, sourceSet: String): List<String> {
+internal fun ToolHalf<LintSettings>.lint(root: Path, checks: Path, file: Path, sourceSet: String): List<String> {
     val report = root.resolve("report.xml")
     val partial = root.resolve("partial").takeIf { sourceSet != "MAIN" }
     val test = if (partial == null) "" else " test=\"true\""

@@ -244,6 +244,13 @@ class FrontsTest {
     }
 
     @Test
+    fun `a line on the socket that is neither a hook, a command nor a check is answered with nothing`() {
+        assertThat(ask(socket, "DANCE now\n")).isEqualTo("")
+        assertThat(commands).isEmpty()
+        assertThat(handled()).isEmpty()
+    }
+
+    @Test
     fun `a command's words after a tab are separated by tabs, so that one may hold a space`() {
         ask(socket, "CMD check\t/a b/One.kt\t/c/Two.kt\n")
 

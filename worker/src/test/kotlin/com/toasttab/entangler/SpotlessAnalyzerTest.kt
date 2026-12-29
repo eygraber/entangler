@@ -270,4 +270,34 @@ class SpotlessAnalyzerTest {
             )
             .inOrder()
     }
+
+    @Test
+    fun `a format whose steps cannot be read fails the run with the tool's reason, and formatting says Spotless was unable`() {
+        val there = Files.createTempFile("spotless-lib", ".jar").toString()
+        val engine = synced(there, format(""""steps": [{"name": "ktlint", "state": "held"}]"""), NO_FILES)
+        val tools = ScriptedTools<SpotlessSettings>(kept = 0)
+        tools.reply = { ToolReply(ToolOutcome.UNABLE, "ktlint: no such class", emptyList(), emptyList(), null, false) }
+        val analyzer = SpotlessAnalyzer(SteeredHost(engine.host, SteeredBuild(engine.host.build), tools))
+        val target = engine.target("src/A.kt", "class A\n")
+
+        val verdict = assertInstanceOf(Plan.Run::class.java, analyzer.plan(target)).body()
+        val formatting = assertInstanceOf(Formatting.Unable::class.java, analyzer.format(target))
+
+        assertThat(verdict.outcome).isEqualTo(Outcome.FAILED)
+        assertThat(verdict.note).isEqualTo("Spotless's kotlin format could not be read: ktlint: no such class")
+        assertThat(formatting.reason).isEqualTo("Spotless's kotlin format could not be read: ktlint: no such class")
+    }
+
+    @Test
+    fun `formatting a file no format covers is not Spotless's, and a file Spotless is skipped for says why it is unable`() {
+        val there = Files.createTempFile("spotless-lib", ".jar").toString()
+        val engine = synced(there, format(""""steps": [{"name": "ktlint", "state": "absent"}]"""), NO_FILES)
+        val analyzer = SpotlessAnalyzer(engine.host)
+
+        val uncovered = analyzer.format(engine.target("docs/A.kt", "class A\n"))
+        val skipped = assertInstanceOf(Formatting.Unable::class.java, analyzer.format(engine.target("src/A.kt", "class A\n")))
+
+        assertThat(uncovered).isEqualTo(Formatting.NotCovered)
+        assertThat(skipped.reason).isEqualTo("the synced model does not hold the Spotless step absent: run bin/entangle sync")
+    }
 }
