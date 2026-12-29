@@ -54,6 +54,7 @@ private class Held : SyncRunner {
     private val begun = Semaphore(0)
     val runs = AtomicInteger()
     val stopped = AtomicInteger()
+    val commands = CopyOnWriteArrayList<List<String>>()
 
     @Volatile
     private var gate = CompletableFuture<Unit>()
@@ -70,6 +71,7 @@ private class Held : SyncRunner {
     @OptIn(ExperimentalPathApi::class)
     override fun run(command: List<String>, directory: Path, output: Path, limit: Duration, stop: CompletableFuture<Unit>): Int {
         gate = CompletableFuture()
+        commands += command
         runs.incrementAndGet()
         begun.release()
         CompletableFuture.anyOf(gate, stop).get()
@@ -107,6 +109,16 @@ private class Queued {
 }
 
 class SyncQueueTest {
+    @Test
+    fun `a sync runs Gradle without its build cache, quietly and with no build scan`() {
+        val queued = Queued()
+        queued.need()
+        queued.gradle.awaitRun()
+        queued.finishAll()
+
+        assertThat(queued.gradle.commands.first()).containsAtLeast("--no-build-cache", "--no-scan", "--console=plain", "-q")
+    }
+
     @Test
     fun `asking while a sync waits to begin adds nothing`() {
         val queued = Queued()
