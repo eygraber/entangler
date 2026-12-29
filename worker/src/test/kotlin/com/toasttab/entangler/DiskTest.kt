@@ -37,6 +37,14 @@ class DiskTest {
     }
 
     @Test
+    fun `a file whose name is longer than the file system reads has the stamp of no file`() {
+        val unreadable = directory.resolve("n".repeat(2000))
+
+        assertThat(disk.stamp(unreadable)).isEqualTo(disk.stamp(listOf(null)))
+        assertThat(disk.exists(unreadable)).isFalse()
+    }
+
+    @Test
     fun `a source file is read as it is on disk, and a directory or a file that is not there is no source`() {
         val source = directory.resolve("A.kt").also { it.writeText("class A\n") }
 

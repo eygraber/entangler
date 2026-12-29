@@ -16,10 +16,13 @@
 package com.toasttab.entangler
 
 import com.google.common.truth.Truth.assertThat
+import com.toasttab.entangler.analyzer.api.BaselineIndex
 import com.toasttab.entangler.analyzer.detekt.detektBaseline
 import com.toasttab.entangler.analyzer.lint.lintBaseline
 import com.toasttab.entangler.engine.BaselineSlices
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import java.io.EOFException
 import java.nio.file.Files
 import java.time.Duration
 import java.util.concurrent.Callable
@@ -110,6 +113,16 @@ class BaselinesTest {
 
         assertThat(slice).contains(entry)
         assertThat(slice).doesNotContain("Foo.kt")
+    }
+
+    @Test
+    fun `a baseline that ends before an entry its index names is not sliced`() {
+        val baseline = directory.resolve("detekt.xml").also { it.writeText("<SmellBaseline>") }
+        val beyond = BaselineIndex(ByteArray(0), ByteArray(0), mapOf("Foo.kt" to listOf(4L..40L)))
+
+        val refused = assertThrows<EOFException> { baselines.slice(baseline, "Foo.kt") { beyond } }
+
+        assertThat(refused).hasMessageThat().isEqualTo("the baseline ends at 15, before the entry's end at 41")
     }
 
     @Test
