@@ -165,6 +165,11 @@ data class ModuleClasspath(
     val unbuilt: List<Unbuilt>,
     val stale: List<Path>,
 ) {
+    /** Where the classpath was read from and how much of it there is, as an event log's line says it of a run that went wrong. */
+    fun described(exists: (Path) -> Boolean): String =
+        "$origin $variant, ${boot.count(exists)} of ${boot.size} boot and ${entries.count(exists)} of ${entries.size} entries there, " +
+            "stamp ${sha256(stamp).take(STAMP_SHOWN)}"
+
     /** Names everything a compiler session for this classpath is built from. Equal for worktrees that share build outputs. */
     val identity: String = sha256(listOf(stamp, module, test, android, compileTarget, boot, entries, friends).joinToString("|"))
 
@@ -172,3 +177,5 @@ data class ModuleClasspath(
     fun of(variant: String, entries: List<Path>): ModuleClasspath =
         copy(variant = variant, entries = entries, stamp = "$stamp|$variant|${entries.hashCode()}")
 }
+
+private const val STAMP_SHOWN = 8

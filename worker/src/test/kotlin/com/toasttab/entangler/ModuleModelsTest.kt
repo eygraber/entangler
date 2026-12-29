@@ -298,6 +298,17 @@ class ModuleModelsTest {
     }
 
     @Test
+    fun `a classpath says where it was read from and how many of its entries are there`() {
+        val checkout = Checkout()
+        val found = checkout.find()
+
+        val described = found.described { it != checkout.external }
+
+        assertThat(described).startsWith("${checkout.root.resolve("app/build/model/debug")} debug, 0 of 0 boot and ")
+        assertThat(described).contains("${found.entries.size - 1} of ${found.entries.size} entries there, stamp ")
+    }
+
+    @Test
     fun `test fixtures compile against a project a sync found only them to use`() {
         val checkout = Checkout(""""libraries": {"testFixtures": ["project::extra"]}, """)
         checkout.tested()

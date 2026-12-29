@@ -87,6 +87,7 @@ data class LoggedEvent(
  * @property cached whether the result was one the worker already had
  * @property findings how many findings the analyzer reported
  * @property note the start of what the analyzer said went wrong, or null when nothing did
+ * @property against what a run that did not resolve the file's types compiled it against, or null of any other run
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -98,6 +99,7 @@ data class LoggedAnalysis(
     @EncodeDefault val cached: Boolean = false,
     @EncodeDefault val findings: Int = 0,
     @EncodeDefault val note: String? = null,
+    val against: String? = null,
 )
 
 /** A finding the agent was told: where it is and which rule of which analyzer reported it. */
