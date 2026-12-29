@@ -281,6 +281,34 @@ class DetektVerdictTest {
     }
 
     @Test
+    fun `compiler errors are not vouched for as the file's own when classes its module compiles against were never there`() {
+        val detekt = TypedDetekt()
+        detekt.classes.deleteExisting()
+        detekt.tools.reply = { erring(MISMATCH) }
+
+        val verdict = detekt.run()
+
+        assertThat(verdict.outcome).isEqualTo(Outcome.DEGRADED)
+        assertThat(verdict.note).isEqualTo("1 compiler errors, first at 5:1 Return type mismatch: expected 'Int'.")
+        assertThat(verdict.against).startsWith("${detekt.compiled.origin} debug, 0 of 0 boot and 0 of 1 entries there, stamp ")
+        assertThat(verdict.errors).isEmpty()
+    }
+
+    @Test
+    fun `another variant's errors are left out when classes that variant compiles against are not there`() {
+        val detekt = TypedDetekt()
+        detekt.onlyForDebug()
+        detekt.build.variants = mapOf("release" to detekt.compiled.of("release", listOf(detekt.root.resolve("app/build/unbuilt"))))
+        detekt.tools.reply = { request -> if (request.settings.errorsOnly) erring(UNRESOLVED) else told() }
+
+        val verdict = detekt.run()
+
+        assertThat(verdict.outcome).isEqualTo(Outcome.OK)
+        assertThat(verdict.findings).isEmpty()
+        assertThat(detekt.tools.requests.map { it.settings.errorsOnly }).containsExactly(false, true).inOrder()
+    }
+
+    @Test
     fun `a file that compiles for the usual variant and not for another is told the other variant's errors as findings`() {
         val detekt = TypedDetekt()
         detekt.onlyForDebug()
