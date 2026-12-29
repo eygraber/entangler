@@ -109,12 +109,14 @@ class VariantsApart(
  * @property apart what tells the compile classpaths of the project's variants apart, or null when a sync found nothing that does
  * @property writers the names of the project's tasks that write a lint model, the usual variant's first, none when its sync
  * did not say
+ * @property hostTests the host tests of a multiplatform project's Android target, or null for a project without them
  */
 class CompileWiring(
     val models: List<String>,
     val libraries: Map<String, List<String>>,
     val apart: VariantsApart?,
     val writers: List<String>,
+    val hostTests: HostTests?,
 ) {
     /**
      * The task that writes the lint model that covers [sources], a source set's directory relative to the project such as
@@ -141,6 +143,23 @@ class CompileWiring(
 
 private val TESTS = listOf("AndroidTest", "UnitTest", "TestFixtures")
 private const val LINT_MODEL = "LintModel"
+
+/**
+ * The host tests of a multiplatform project's Android target. Directories are relative to the checkout.
+ *
+ * @property sources the source directories they are compiled from, those of the common tests among them
+ * @property main the source directories of the main compilation they test
+ * @property libraries what they compile against, as [CompileWiring.libraries] names it
+ * @property classes the directories they are compiled to
+ * @property task the name of the task that compiles them
+ */
+class HostTests(
+    val sources: List<String>,
+    val main: List<String>,
+    val libraries: List<String>,
+    val classes: List<String>,
+    val task: String
+)
 
 /**
  * How one Gradle project wires its static analysis, as the project reported it to a sync.

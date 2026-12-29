@@ -15,18 +15,24 @@
 
 package com.toasttab.entangler.sync
 
+import org.gradle.api.Task
 import org.gradle.api.artifacts.Configuration
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.artifacts.result.ResolvedDependencyResult
 import org.gradle.api.artifacts.result.UnresolvedDependencyResult
 import org.gradle.api.attributes.Attribute
+import org.gradle.api.file.FileCollection
 import org.gradle.api.file.FileSystemLocation
+import org.gradle.api.file.SourceDirectorySet
 import org.gradle.api.provider.Provider
 import java.io.File
 
 private const val LINT_TASKS = "com.android.build.gradle.internal.lint."
 private const val ANALYSIS = "lintAnalyze"
+
+/** The type the Android Gradle plugin gives the compilation of a multiplatform project's Android host tests. */
+private const val HOST_TEST_COMPILATION = "com.android.build.api.dsl.KotlinMultiplatformAndroidHostTestCompilation"
 
 /**
  * The lint models and compile classpaths that describe a project's compile dependencies. The Android Gradle plugin writes
@@ -77,7 +83,8 @@ internal fun ProjectReader.compilation(): Compilation {
             "models" to directories,
             "writers" to models.filter { it.kind == 0 }.sortedWith(compareBy({ it.unusual }, { it.task })).map { it.task },
             "libraries" to libraries(variants, kinds(variants), directories),
-            "apart" to apart(variants, lintTypes)
+            "apart" to apart(variants, lintTypes),
+            "hostTests" to hostTests()
         )
     )
 }
@@ -186,6 +193,39 @@ private fun ProjectReader.compiledAgainst(configuration: Configuration, android:
     } catch (_: Exception) {
         null
     }
+
+/**
+ * What the host tests of a multiplatform project's Android target are compiled from, against, by and to, or null when it has
+ * none. The Kotlin plugin and the Android Gradle plugin declare each on the compilation. A project whose lint ignores test
+ * sources has no lint model that covers them.
+ */
+private fun ProjectReader.hostTests(): Entry? {
+    val targets = project.extensions.findByName("kotlin")?.readOrNull<Iterable<Any>>("targets") ?: return null
+    val tests =
+        targets
+            .flatMap { it.read<Iterable<Any>>("compilations") }
+            .firstOrNull { implements(it.javaClass, HOST_TEST_COMPILATION) }
+            ?: return null
+    return entry(
+        "sources" to sources(listOf(tests)),
+        "main" to sources(tests.read("associatedCompilations")),
+        "libraries" to
+            project.configurations
+                .findByName(tests.read("compileDependencyConfigurationName"))
+                ?.let { compiledAgainst(it, android = true) }
+                .orEmpty(),
+        "classes" to tests.read<Any>("output").read<FileCollection>("classesDirs").files.map(::rel),
+        "task" to tests.read<Provider<Task>>("compileTaskProvider").get().name
+    )
+}
+
+/** The Kotlin source directories of every source set of [compilations]. */
+private fun ProjectReader.sources(compilations: Iterable<Any>): List<String> =
+    compilations
+        .flatMap { it.read<Iterable<Any>>("allKotlinSourceSets") }
+        .flatMap { it.read<SourceDirectorySet>("kotlin").srcDirs }
+        .map(::rel)
+        .distinct()
 
 /**
  * The differences between the compile classpaths of an Android project's variants, for the main sources as `main` and the unit

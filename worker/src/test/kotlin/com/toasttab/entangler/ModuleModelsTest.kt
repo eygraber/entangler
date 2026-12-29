@@ -443,6 +443,34 @@ class ModuleModelsTest {
     }
 
     @Test
+    fun `multiplatform host tests compile against what a sync found for them, and are named as not built with their compile task`() {
+        val checkout =
+            Checkout(
+                """"libraries": {"android": []}, "hostTests": {"sources": ["app/src/commonTest/kotlin", "app/src/androidHostTest/kotlin"],
+                   "main": ["app/src/commonMain/kotlin"], "libraries": ["ADDED"], "classes": ["app/build/tests"], "task": "compileTests"}, """
+            )
+        checkout.model(
+            "debug",
+            """<sourceProviders><sourceProvider javaDirectories="src/androidMain/kotlin:src/commonMain/kotlin"/></sourceProviders>
+               <artifact classOutputs="build/classes" type="MAIN"/>""",
+        )
+        val sources = checkout.root.resolve("app/src/commonTest/kotlin").createDirectories()
+
+        val before = checkout.find("src/commonTest")!!
+        val classes = checkout.file("app/build/tests/Fixture.class", COMPILED).parent
+        val after = listOf("src/commonTest", "src/androidHostTest").map { checkout.find(it)!! }
+
+        assertThat(before.unbuilt).containsExactly(Unbuilt("app", "Android host tests", listOf(sources), ":app:compileTests", ""))
+        assertThat(before.entries).contains(checkout.added)
+        after.forEach {
+            assertThat(it.unbuilt).isEmpty()
+            assertThat(it.entries).containsAtLeast(checkout.added, classes, checkout.root.resolve("app/build/classes"))
+        }
+        assertThat(checkout.find("src/commonMain")!!.entries).doesNotContain(classes)
+        assertThat(checkout.find("src/androidDeviceTest")).isNull()
+    }
+
+    @Test
     fun `test fixtures compile against a project a sync found only them to use`() {
         val checkout = Checkout(""""libraries": {"testFixtures": ["project::extra"]}, """)
         checkout.tested()

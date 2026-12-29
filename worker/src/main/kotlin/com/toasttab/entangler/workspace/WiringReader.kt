@@ -17,6 +17,7 @@ package com.toasttab.entangler.workspace
 
 import com.toasttab.entangler.analyzer.api.Apart
 import com.toasttab.entangler.analyzer.api.CompileWiring
+import com.toasttab.entangler.analyzer.api.HostTests
 import com.toasttab.entangler.analyzer.api.Patterns
 import com.toasttab.entangler.analyzer.api.ProjectWiring
 import com.toasttab.entangler.analyzer.api.SectionParser
@@ -83,7 +84,10 @@ internal class WiringReader(
             sets = report.sets?.let(::texts),
             synced = Instant.ofEpochMilli(report.synced),
             included = report.included,
-            compile = report.compile?.let { CompileWiring(it.models, it.libraries, it.apart?.let(::apart), it.writers) },
+            compile =
+            report.compile?.let {
+                CompileWiring(it.models, it.libraries, it.apart?.let(::apart), it.writers, it.hostTests?.let(::hostTests))
+            },
             sections = sections(report.sections),
             offers = report.offers,
             classes = report.classes,
@@ -109,6 +113,9 @@ internal class WiringReader(
         } catch (_: SerializationException) {
             null
         }
+
+    private fun hostTests(report: HostTestsReport): HostTests =
+        HostTests(report.sources, report.main, report.libraries, report.classes, report.task)
 
     @Suppress("NoRawJson")
     private fun apart(source: JsonObject): VariantsApart? {
@@ -256,9 +263,20 @@ internal class CompileReport @SkippedByGeneratedSerializer constructor() {
     val models: List<String> = emptyList()
     val libraries: Map<String, List<String>> = emptyMap()
     val writers: List<String> = emptyList()
+    val hostTests: HostTestsReport? = null
 
     /** How the variants differ, which names the usual variant as `from` and each other one by its kind. */
     val apart: JsonObject? = null
+}
+
+/** The host tests of a multiplatform project's Android target, as [HostTests] says. */
+@Serializable
+internal class HostTestsReport @SkippedByGeneratedSerializer constructor() {
+    val sources: List<String> = emptyList()
+    val main: List<String> = emptyList()
+    val libraries: List<String> = emptyList()
+    val classes: List<String> = emptyList()
+    val task: String = ""
 }
 
 /** Calls [each] with every string value under this element, in the order the text has them. */

@@ -237,6 +237,8 @@ The worker uses the same fallback for test-fixture dependencies reported by a sy
 
 For these source sets, unit tests and test fixtures, the worker marks unbuilt sources as having generated code when a sync found a matching source-generation task. A task in the project's [`generates`](../sync/README.md#what-the-model-holds) list matches if its name differs from the source set's compile task only in the first word. For a source set without its own lint model, the classpath records whether it has generated code even if it has been built.
 
+The host tests of a multiplatform project's Android target, including its common tests, have no lint model when the project's lint ignores test sources. The worker compiles them against the classpath a sync found for them, the main sources' classpath and their own compiled classes. If those classes are missing, it lists the host tests as unbuilt.
+
 For project dependencies reported by a sync but absent from the model, the worker uses their build outputs in this worktree and lists them as unbuilt if no outputs exist. Test fixtures include dependencies reported by a sync for both fixtures and main sources.
 
 When models in other worktrees cover a source set, models with all library jars present take priority over models with missing jars.

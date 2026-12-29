@@ -20,6 +20,7 @@ import com.toasttab.entangler.Fresh
 import com.toasttab.entangler.Refreshed
 import com.toasttab.entangler.UNUSED
 import com.toasttab.entangler.analyzer.api.ClassListing
+import com.toasttab.entangler.analyzer.api.HostTests
 import com.toasttab.entangler.analyzer.api.KOTLIN
 import com.toasttab.entangler.analyzer.api.LintOptions
 import com.toasttab.entangler.analyzer.api.MAIN_MANIFEST
@@ -193,10 +194,15 @@ internal class ModuleModels(
         val test = kind.tests
     }
 
-    /** A source set no lint model covers: its [directory] relative to the module, and what a sync found it compiles against. */
+    /**
+     * A source set no lint model covers: its [directory] relative to the module, and what a sync found it compiles against.
+     *
+     * @property hostTests the multiplatform host tests it is part of, or null when it is of another kind
+     */
     private class Beyond(
         val directory: String,
-        val libraries: List<String>
+        val libraries: List<String>,
+        val hostTests: HostTests? = null
     )
 
     /** The module markers in class directories, and what the directories they are in were last written as, which a new or a removed marker changes. */
@@ -305,7 +311,7 @@ internal class ModuleModels(
         val project = wired.at(sources.module)
         val covering = locate(sources, project, sources.directory)
         val beyond = if (covering == null) beyond(sources, project) else null
-        val place = covering ?: beyond?.let { locate(sources.copy(variant = suited(sources, project)), project, MAIN_SOURCES) }
+        val place = covering ?: beyond?.let { tested(it, sources, project) }
         val model = place?.let { known?.model?.takeIf { last -> last.place.stamp == it.stamp } ?: parse(it, sources.module, project) }
         return Resolved(model, model?.let { assemble(sources.worktree, project, sources.module, it, known?.classpath, beyond) }, wired)
     }
@@ -328,6 +334,10 @@ internal class ModuleModels(
 
     /** What a sync found that [sources] compile against, when they are a source set no lint model is written for. */
     private fun beyond(sources: Sources, project: ProjectWiring?): Beyond? {
+        val hostTests = project?.compile?.hostTests
+        if (hostTests != null && hostTests.sources.any { it.startsWith("${sources.module}/${sources.directory}/") }) {
+            return Beyond(sources.directory, hostTests.libraries, hostTests)
+        }
         val name = sources.directory.removePrefix("src/")
         val libraries = project?.compile?.libraries.orEmpty()
         return libraries.entries
@@ -335,6 +345,15 @@ internal class ModuleModels(
                 kind !in MODELED && name.startsWith(kind)
             }
             ?.let { Beyond(sources.directory, it.value) }
+    }
+
+    /**
+     * The model of the main sources that [beyond] tests: those the host tests of a multiplatform project declare, and otherwise
+     * the main sources of the variant the source set is compiled for.
+     */
+    private fun tested(beyond: Beyond, sources: Sources, project: ProjectWiring?): Located? {
+        val hostTests = beyond.hostTests ?: return locate(sources.copy(variant = suited(sources, project)), project, MAIN_SOURCES)
+        return hostTests.main.firstNotNullOfOrNull { locate(sources, project, it.removePrefix("${sources.module}/")) }
     }
 
     /**
@@ -540,9 +559,11 @@ internal class ModuleModels(
         val ownRoot = if (here.isNotEmpty()) worktree.root else place.root
         val outputs = place.coverage.outputs.map(ownRoot.resolve(module)::resolve)
         val mainClasses = here.ifEmpty { classOutputs(worktree, ownRoot, module) }
-        val suite = beyond?.directory?.removePrefix("src/")?.let { variant + it.replaceFirstChar(Char::uppercase) }
+        val hostTests = beyond?.hostTests
+        val suite = beyond?.takeIf { hostTests == null }?.directory?.removePrefix("src/")?.let { variant + it.replaceFirstChar(Char::uppercase) }
         val testClasses =
             when {
+                hostTests != null -> hostTests.classes.map(ownRoot::resolve).filter { it.isDirectory() }
                 suite != null -> suiteOutputs(outputs, variant, suite)
                 place.test -> testOutputs(mainClasses, variant)
                 else -> emptyList()
@@ -585,6 +606,7 @@ internal class ModuleModels(
         val kind = if (beyond == null) place.kind else SourceKind.UNIT_TESTS
         val held =
             when {
+                hostTests != null -> uncompiled(worktree, module, hostTests)
                 suite != null -> uncompiled(worktree, module, suite, beyond.directory)
                 kind == SourceKind.UNIT_TESTS -> unbuilt(worktree, module, variant, Classes.TESTS, place.coverage.unit)
                 kind == SourceKind.TEST_FIXTURES -> unbuilt(worktree, module, variant, Classes.FIXTURES, place.coverage.fixtures)
@@ -926,6 +948,19 @@ internal class ModuleModels(
             "${project?.path.orEmpty().trimEnd(':')}:$task",
             project?.build.orEmpty(),
             generates(project, suite),
+        )
+    }
+
+    /** That no build has compiled the [hostTests] of [module]. */
+    private fun uncompiled(worktree: Worktree, module: String, hostTests: HostTests): Unbuilt {
+        val project = wiring(worktree).at(module)
+        val sources = hostTests.sources.map(worktree.root::resolve).filter { it.isDirectory() }
+        return Unbuilt(
+            module,
+            "Android host tests",
+            sources,
+            "${project?.path.orEmpty().trimEnd(':')}:${hostTests.task}",
+            project?.build.orEmpty()
         )
     }
 

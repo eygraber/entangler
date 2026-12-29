@@ -15,12 +15,17 @@
 
 package com.toasttab.entangler.sync
 
+import com.android.build.api.dsl.KotlinMultiplatformAndroidHostTestCompilation
 import com.android.build.gradle.internal.lint.AndroidLintAnalysisTask
 import com.android.build.gradle.internal.lint.AndroidLintTask
 import com.android.build.gradle.internal.lint.LintModelWriterTask
 import com.google.common.truth.Truth.assertThat
+import org.gradle.api.Task
 import org.gradle.api.attributes.Attribute
 import org.gradle.api.attributes.Usage
+import org.gradle.api.file.FileCollection
+import org.gradle.api.file.SourceDirectorySet
+import org.gradle.api.provider.Provider
 import org.junit.jupiter.api.Test
 import java.io.File
 
@@ -37,7 +42,8 @@ class CompilationTest {
                 "models" to listOf("build/intermediates/lint_model/Release", "build/intermediates/lint_model/Debug"),
                 "writers" to listOf("generateReleaseLintModel", "generateDebugLintModel"),
                 "libraries" to null,
-                "apart" to null
+                "apart" to null,
+                "hostTests" to null
             )
         )
     }
@@ -127,6 +133,47 @@ class CompilationTest {
 
         assertThat(libraries.keys).containsExactly("androidTest", "screenshotTest")
     }
+
+    @Test
+    fun `the host tests of a multiplatform project's Android target are reported as their compilation declares them`() {
+        androidLint(project)
+        project.configurations.create("tests")
+        project.dependencies.add("tests", checkout.child("beside").also { it.configurations.create("default") })
+        val compile = project.tasks.register("compileTests")
+        val main = SourcesCompilation(listOf(sources("src/commonMain/kotlin")))
+        val tests =
+            HostTestCompilation(
+                listOf(sources("src/androidHostTest/kotlin"), sources("src/commonTest/kotlin")),
+                setOf(main),
+                "tests",
+                CompilationOutput(project.files("build/tests")),
+                compile
+            )
+        project.extensions.add("kotlin", Multiplatform(listOf(Target(listOf(main, tests)))))
+
+        assertThat(checkout.reported().at("compile")["hostTests"]).isEqualTo(
+            mapOf(
+                "sources" to listOf("src/androidHostTest/kotlin", "src/commonTest/kotlin"),
+                "main" to listOf("src/commonMain/kotlin"),
+                "libraries" to listOf("project::beside"),
+                "classes" to listOf("build/tests"),
+                "task" to "compileTests"
+            )
+        )
+    }
+
+    @Test
+    fun `a multiplatform project without Android host tests reports none, and neither does a project of one platform`() {
+        androidLint(project)
+        val single = checkout.reported().at("compile")
+        project.extensions.add("kotlin", Multiplatform(listOf(Target(listOf(SourcesCompilation(emptyList()))))))
+
+        assertThat(single["hostTests"]).isNull()
+        assertThat(checkout.reported().at("compile")["hostTests"]).isNull()
+    }
+
+    private fun sources(directory: String): SourceSet =
+        SourceSet(project.objects.sourceDirectorySet("kotlin", directory).also { it.srcDir(directory) })
 
     @Test
     fun `the lint checks an Android library ships are reported with what the sources compile against`() {
@@ -311,4 +358,36 @@ class CompilationTest {
             )
         )
     }
+
+    /** These stand in for what the Kotlin plugin declares of a multiplatform project, by the names of its properties. */
+    class Multiplatform(
+        val targets: List<Target>
+    )
+
+    class Target(
+        val compilations: List<Any>,
+        val platformType: String = "androidJvm"
+    )
+
+    class SourceSet(
+        val kotlin: SourceDirectorySet
+    )
+
+    class CompilationOutput(
+        val classesDirs: FileCollection
+    )
+
+    class SourcesCompilation(
+        val allKotlinSourceSets: List<SourceSet>,
+        val compilationName: String = "main"
+    )
+
+    class HostTestCompilation(
+        val allKotlinSourceSets: List<SourceSet>,
+        val associatedCompilations: Set<Any>,
+        val compileDependencyConfigurationName: String,
+        val output: CompilationOutput,
+        val compileTaskProvider: Provider<out Task>,
+        val compilationName: String = "hostTest"
+    ) : KotlinMultiplatformAndroidHostTestCompilation
 }
