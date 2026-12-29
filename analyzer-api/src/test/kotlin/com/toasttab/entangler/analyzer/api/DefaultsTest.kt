@@ -32,7 +32,33 @@ private object Bare : AnalyzerProvider {
         emptyList()
 }
 
+/** An analyzer that says only what it has to: its id, and that no file is its to check. */
+private object Quiet : Analyzer {
+    override val id = "quiet"
+
+    override fun plan(target: Target): Plan =
+        Plan.NotApplicable
+}
+
 class DefaultsTest {
+    @Test
+    fun `an analyzer that does not say otherwise costs nothing, rests on the source alone and stands in for its tasks whole`() {
+        assertThat(Quiet.cost).isEqualTo(0)
+        assertThat(Quiet.rank).isEqualTo(0)
+        assertThat(Quiet.establishes).isEmpty()
+        assertThat(Quiet.restsOn).containsExactly(Ground.SOURCE)
+        assertThat(Quiet.standIn).isSameInstanceAs(StandIn.Whole)
+        assertThat(Quiet.tooling).isSameInstanceAs(Tooling.None)
+        assertThat(Quiet.release(listOf("kept"))).isEqualTo(0)
+        assertThat(Quiet.kept()).isNull()
+    }
+
+    @Test
+    fun `the source holds unless its analyzer failed, and that a file compiles holds only when its analyzer was whole`() {
+        assertThat(Outcome.entries.filter(Ground.SOURCE::holds)).containsExactly(Outcome.OK, Outcome.SKIPPED, Outcome.DEGRADED).inOrder()
+        assertThat(Outcome.entries.filter(Ground.COMPILES::holds)).containsExactly(Outcome.OK)
+    }
+
     @Test
     fun `a provider that does not say otherwise reads no sections`() {
         assertThat(Bare.sections).isEmpty()
