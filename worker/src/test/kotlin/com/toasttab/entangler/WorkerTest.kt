@@ -1,0 +1,176 @@
+/*
+ * Copyright (c) 2026 Toast, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.toasttab.entangler
+
+import com.google.common.truth.Truth.assertThat
+import com.toasttab.entangler.harness.await
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Timeout
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.UnixDomainSocketAddress
+import java.nio.ByteBuffer
+import java.nio.channels.Channels
+import java.nio.channels.SocketChannel
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.FileTime
+import java.time.Duration
+import java.time.Instant
+import java.time.InstantSource
+import kotlin.io.path.createDirectories
+import kotlin.io.path.exists
+import kotlin.io.path.readLines
+import kotlin.io.path.writeText
+
+private const val STARTED = """{"hook_event_name":"SessionStart","session_id":"s"}"""
+private const val PING = """{"jsonrpc":"2.0","id":1,"method":"ping"}"""
+private val IDLE = Duration.ofMinutes(120)
+private val SESSION_IDLE = Duration.ofMinutes(30)
+
+/**
+ * A worker in this JVM, in an installation of the test's own, with time that passes when the test says and an exit that is
+ * written down. The installation's path is short enough for the worker's socket. A worker cannot be stopped, so each goes on
+ * listening on a port of its own until the tests' JVM ends.
+ */
+@Timeout(120)
+class WorkerTest {
+    private val installation = Files.createTempDirectory(Path.of("/tmp"), "worker").toRealPath()
+    private val deadlines = FakeDeadlines()
+    private val exits = mutableListOf<Int>()
+
+    @AfterEach
+    fun remove() {
+        installation.toFile().deleteRecursively()
+    }
+
+    /** The installation as the launcher names it to a worker on [port]. */
+    private fun home(port: Int): Home =
+        Home(
+            installation,
+            port,
+            Directories(
+                installation.resolve("logs"),
+                installation.resolve("cache"),
+                installation.resolve("run"),
+                installation.resolve("config"),
+            ),
+        )
+
+    /** Starts a worker for the installation on [port], where 0 is any port that is free. */
+    private fun serve(port: Int) {
+        val home = home(port)
+        val log = WorkerLog(home.logs.resolve("worker.log"), InstantSource.system())
+        Worker(home, emptyMap(), log, deadlines, deadlines::now, exits::add).serve()
+    }
+
+    /** What the worker has logged, without the time each line begins with. */
+    private fun logged(): List<String> =
+        installation.resolve("logs/worker.log").takeIf { it.exists() }?.readLines().orEmpty().map { it.substringAfter(' ') }
+
+    private fun connected(): SocketChannel =
+        SocketChannel.open(UnixDomainSocketAddress.of(installation.resolve("run/worker.sock")))
+
+    /** What the worker answers [request] with over its socket. */
+    private fun ask(request: String): String =
+        connected().use { channel ->
+            channel.write(ByteBuffer.wrap(request.toByteArray()))
+            Channels.newInputStream(channel).readAllBytes().decodeToString()
+        }
+
+    /** Has the worker hear the start of a Claude Code session in the installation's directory. */
+    private fun hook() {
+        assertThat(ask("HOOK claude\t$installation\n$STARTED")).isEqualTo("{}")
+    }
+
+    @Test
+    fun `a worker that has heard nothing for its idle time ends with 0 only once no harness holds an MCP connection open`() {
+        serve(0)
+        val held = connected()
+        held.write(ByteBuffer.wrap("$PING\n".toByteArray()))
+        val answered = Channels.newInputStream(held).bufferedReader().readLine()
+
+        deadlines.pass(IDLE)
+        val during = exits.toList() to logged().drop(1)
+        val waiting = deadlines.size
+        held.close()
+        await { deadlines.size > waiting }
+        deadlines.pass(Duration.ZERO)
+
+        assertThat(answered).contains(""""result":{}""")
+        assertThat(during).isEqualTo(emptyList<Int>() to emptyList<String>())
+        assertThat(exits).containsExactly(0)
+        assertThat(logged().drop(1)).containsExactly("idle exit")
+    }
+
+    @Test
+    fun `a worker whose port something else listens on ends with 1 and serves nothing`() {
+        val taken = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+
+        taken.use { serve(it.localPort) }
+
+        assertThat(exits).containsExactly(1)
+        assertThat(logged().single()).startsWith("error in http listener: java.net.BindException")
+        assertThat(installation.resolve("run/worker.sock").exists()).isFalse()
+        assertThat(installation.resolve("run/given").exists()).isFalse()
+        assertThat(deadlines.size).isEqualTo(0)
+    }
+
+    @Test
+    fun `a session idle time after its last event, a worker sweeps what has lain in its scratch directory for a day, once an hour at most`() {
+        val gone = installation.resolve("cache/sync/gone").createDirectories()
+        gone.resolve(".checkout").writeText("$installation/checkout-that-is-gone")
+        serve(0)
+        await { "deleted $gone, whose checkout is gone or unused for 14 days" in logged() }
+        val stale = installation.resolve("cache/tmp").createDirectories().resolve("left")
+        stale.writeText("by a worker that is gone")
+        Files.setLastModifiedTime(stale, FileTime.from(Instant.now() - Duration.ofDays(2)))
+
+        hook()
+        deadlines.pass(SESSION_IDLE + Duration.ofSeconds(31))
+        val within = stale.exists()
+        deadlines.pass(Duration.ofMinutes(30))
+        hook()
+        deadlines.pass(SESSION_IDLE - Duration.ofSeconds(1))
+        val before = stale.exists()
+        deadlines.pass(Duration.ofSeconds(31))
+
+        assertThat(within).isTrue()
+        assertThat(before).isTrue()
+        assertThat(stale.exists()).isFalse()
+        assertThat(logged()).contains("deleted $stale, unused for a day")
+        assertThat(exits).isEmpty()
+    }
+
+    @Test
+    fun `a worker measures itself with an event when half a minute has passed, and writes its stats down every ten minutes`() {
+        val written = installation.resolve("logs/stats.jsonl")
+        serve(0)
+
+        hook()
+        deadlines.pass(Duration.ofMinutes(10))
+        val before = written.exists()
+        hook()
+        await { written.exists() }
+        deadlines.pass(Duration.ofSeconds(40))
+        hook()
+        val counted = ask("CMD stats\n").lines().map { it.split(" | ") }.filter { it.size > 1 }.associate { it[0].removePrefix("| ") to it[1] }
+
+        assertThat(before).isFalse()
+        assertThat(counted).containsAtLeast("heap used MB", "2", "collecting ms per half minute", "1", "hook ms, claude, SessionStart", "3")
+    }
+}
