@@ -34,15 +34,16 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import java.nio.file.Path
 import java.time.Duration
+import java.time.Instant
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 
 /** Runs a real headless agent that changes a file through the shell and has to leave it passing static analysis. */
 internal class AgentSession : CliktCommand(name = "agent-session") {
-    private val harness by option(help = "The harness to run").choice("claude", "codex").default("claude")
+    private val harness by option(help = "The harness to run").choice("claude", "codex", "devin", "agy").default("claude")
     private val command by option(help = "The harness's executable, by default the harness's name")
-    private val model by option(help = "The model the session runs on, by default haiku for Claude Code and Codex's own choice")
+    private val model by option(help = "The model the session runs on, by default haiku for Claude Code and the harness's own choice otherwise")
     private val transcript by option(help = "A file to save what the harness printed in").path()
     private val scripted by option(help = "llmposter's executable, which then answers Claude Code in a model's place").path()
 
@@ -50,7 +51,7 @@ internal class AgentSession : CliktCommand(name = "agent-session") {
         """
         A real agent that changes a file through the shell and has to leave it passing static analysis.
 
-        Starts a headless Claude Code or Codex session in the to-do app's worktree with the installed hooks, and asks it to write
+        Starts a headless Claude Code, Codex, Devin or Antigravity session in the to-do app's worktree with the installed hooks, and asks it to write
         the scratch file with a shell command and to leave it passing the repository's static analysis. Holds when the worker
         heard of the agent's shell commands, every analyzer checked the file the agent leaves and found no problems in it, and the
         agent never asked Gradle for the tasks the analyzers repeat, which is what the worker's advice is for.
@@ -58,7 +59,8 @@ internal class AgentSession : CliktCommand(name = "agent-session") {
         The agent decides what it does, so this can fail without a regression: read what it did, which --transcript saves as the
         harness printed it, before concluding. Runs only where the harness is installed and signed in, costs a few cents, and
         builds the to-do app first, which needs an Android SDK. For Codex the hooks must already be trusted in the Codex home the
-        command runs with. A machine with more than one install of a harness names the one to run with --command, as in
+        command runs with. Devin runs with every tool call approved and Antigravity in its auto mode, since nobody is there to
+        approve a shell command. A machine with more than one install of a harness names the one to run with --command, as in
         --harness codex --command codex-alt.
 
         With --scripted no model is called and nothing is left to the agent: llmposter answers Claude Code from a script that
@@ -71,9 +73,12 @@ internal class AgentSession : CliktCommand(name = "agent-session") {
         val status =
             withTodo(telling = true, scratch = listOf(Scratch.RELATIVE)) { prepared ->
                 val worker = prepared.worker
+                val started = Instant.now().toEpochMilli()
                 val ran = scripted?.let { scripted(it, prepared) } ?: run(agent(harness, command, model), prepared.worktree, LIMIT)
                 transcript?.writeText(ran.output)
-                judge(prepared.checks, harness, ran, prepared.worktree.resolve(Scratch.RELATIVE), scripted != null, worker::eventsOf) {
+                judge(prepared.checks, harness, ran, prepared.worktree.resolve(Scratch.RELATIVE), scripted != null, {
+                    worker.latest(harness, started)
+                }, worker::eventsOf) {
                     worker.launcher("check", it.toString())
                 }
             }
@@ -108,7 +113,7 @@ internal fun agent(harness: String, command: String?, model: String?): List<Stri
 /**
  * Says through [checks] whether the session of [harness] that [ran] did what was asked of it, which was to leave the file at
  * [path] passing static analysis. A [scripted] session first wrote the file with problems, so it also has to have been told
- * of one. [eventsOf] gives the events the worker logged for a session id and [check] what the worker's check command prints of
+ * of one. A harness that prints no session id has the session [latest] gives. [eventsOf] gives the events the worker logged for a session id and [check] what the worker's check command prints of
  * a file.
  */
 internal fun judge(
@@ -117,10 +122,11 @@ internal fun judge(
     ran: Ran,
     path: Path,
     scripted: Boolean,
+    latest: () -> String?,
     eventsOf: (String) -> List<LoggedEvent>,
     check: (Path) -> String,
 ) {
-    val session = sessionOf(objects(ran.output.lineSequence()))
+    val session = sessionOf(objects(ran.output.lineSequence())) ?: latest()
     checks.expect(ran.status == 0 && session != null, "the $harness session ran", ran.errors.takeLast(ERRORS_KEPT))
     val events = session?.let { eventsOf(it) }.orEmpty()
     val asked = events.mapNotNull { it.tasks }.filter { it != TasksAsked() }.map { "\"${it.asked}\": ${it.verdict}" }

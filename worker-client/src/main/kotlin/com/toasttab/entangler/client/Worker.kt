@@ -77,6 +77,23 @@ class Worker(
         }
     }
 
+    /**
+     * The session of [harness] whose event the worker logged last, among those logged at [since] or later, in milliseconds
+     * since the epoch. Null when it logged none. It is how a session is found whose harness prints no id.
+     */
+    fun latest(harness: String, since: Long): String? {
+        if (!installation.events.exists()) {
+            return null
+        }
+        return installation.events.useLines { lines ->
+            lines
+                .filter { harness in it }
+                .mapNotNull(LoggedEvent::read)
+                .lastOrNull { it.harness == harness && it.at >= since }
+                ?.session
+        }
+    }
+
     /** The events the worker logged for [session], oldest first, and none when it has no log. */
     fun eventsOf(session: String): List<LoggedEvent> {
         if (!installation.events.exists()) {
@@ -103,4 +120,4 @@ private const val ASK = "ASK "
 
 /** The byte that, alone on a line, ends the worker's reply to a request that starts with [ASK]. */
 private const val SEPARATOR = 0x1E
-private val SESSION_KEYS = listOf("session_id", "thread_id")
+private val SESSION_KEYS = listOf("session_id", "thread_id", "conversation_id")

@@ -21,8 +21,11 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * A headless agent session to start: its [harness], `claude` or `codex`, the harness's executable, by default its name, and the
- * [model] it runs on, by default haiku for Claude Code and Codex's own choice.
+ * A headless agent session to start: its [harness], `claude`, `codex`, `devin` or `agy`, the harness's executable, by default
+ * its name, and the [model] it runs on, by default haiku for Claude Code and the harness's own choice for the others.
+ *
+ * Devin approves every tool call itself and runs in a directory it was not told to trust, as a session nobody watches has to.
+ * Antigravity runs in its `auto` mode, which lets it run shell commands, and prints its events.
  *
  * Claude Code is allowed its [tools] and to spend [budget] dollars. Codex runs in its [sandbox], in [directory] whether or not
  * that is a repository when one is named, and may use the network and write the build caches under the home [writable] when
@@ -40,10 +43,17 @@ data class Headless(
 ) {
     /** The command line that starts the session with [prompt]. */
     fun words(prompt: String): List<String> {
-        if (harness == "claude") {
-            return listOf(command ?: "claude", "-p", prompt, "--strict-mcp-config", "--model", model ?: "haiku") +
-                listOf("--allowedTools", tools, "--output-format", "stream-json", "--verbose") +
-                listOf("--no-session-persistence", "--max-budget-usd", budget)
+        val chosen = model?.let { listOf("--model", it) }.orEmpty()
+        when (harness) {
+            "claude" ->
+                return listOf(command ?: "claude", "-p", prompt, "--strict-mcp-config", "--model", model ?: "haiku") +
+                    listOf("--allowedTools", tools, "--output-format", "stream-json", "--verbose") +
+                    listOf("--no-session-persistence", "--max-budget-usd", budget)
+
+            "devin" ->
+                return listOf(command ?: "devin", "-p", prompt, "--permission-mode", "dangerous", "--respect-workspace-trust", "false") + chosen
+
+            "agy" -> return listOf(command ?: "agy", "-p", prompt, "--mode", "auto", "--output-format", "stream-json") + chosen
         }
         val caches =
             writable?.let { home ->
