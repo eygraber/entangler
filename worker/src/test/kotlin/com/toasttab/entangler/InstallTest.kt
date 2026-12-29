@@ -277,14 +277,14 @@ class InstallTest {
         assertThat(ours.keys).containsExactly("SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop")
         assertThat(
             ours.list("SessionStart").toString()
-        ).isEqualTo("""[{"type":"command","command":"$LAUNCHED agy not:DEVIN_PROJECT_DIR","timeout":15}]""")
+        ).isEqualTo("""[{"type":"command","command":"$LAUNCHED agy","timeout":15}]""")
         assertThat(ours.list("PreToolUse").toString())
             .isEqualTo(
-                """[{"matcher":"write_file|edit_file|run_command","hooks":[{"type":"command","command":"$LAUNCHED agy not:DEVIN_PROJECT_DIR","timeout":30}]}]"""
+                """[{"matcher":"write_file|edit_file|run_command","hooks":[{"type":"command","command":"$LAUNCHED agy","timeout":30}]}]"""
             )
         assertThat(
             ours.list("PostToolUse").toString()
-        ).isEqualTo("""[{"matcher":"*","hooks":[{"type":"command","command":"$LAUNCHED agy not:DEVIN_PROJECT_DIR","timeout":5}]}]""")
+        ).isEqualTo("""[{"matcher":"*","hooks":[{"type":"command","command":"$LAUNCHED agy","timeout":5}]}]""")
         val once = agyHooks.readText()
         install.refresh()
         assertThat(agyHooks.readText()).isEqualTo(once)
@@ -306,18 +306,6 @@ class InstallTest {
     }
 
     @Test
-    fun `a command hook says nothing where a variable is set that another harness gives the hooks it runs`() {
-        install.install(CLAUDE)
-        install.install(DEVIN)
-        val alone = Install(homeAt(tool), user, listOf(CLAUDE))
-
-        assertThat(occurrences(settings, "$LAUNCHED claude not:DEVIN_PROJECT_DIR\"")).isEqualTo(2)
-        assertThat(occurrences(devinConfig, "$LAUNCHED devin DEVIN_PROJECT_DIR\"")).isEqualTo(5)
-        alone.install(CLAUDE)
-        assertThat(occurrences(settings, "$LAUNCHED claude\"")).isEqualTo(2)
-    }
-
-    @Test
     fun `settings with comments or a trailing comma are left alone, and installing says that they would be lost`() {
         val commented = "{\n  // mine\n  \"theme\": \"dark\",\n}\n"
         devinConfig.writeText(commented)
@@ -326,6 +314,12 @@ class InstallTest {
 
         assertThat(said).contains("left $devinConfig alone: it has comments or trailing commas, which writing it again would lose")
         assertThat(devinConfig.readText()).isEqualTo(commented)
+    }
+
+    @Test
+    fun `the launcher is told each variable a harness gives the hooks it runs, with that harness`() {
+        assertThat(given(HARNESSES)).isEqualTo("DEVIN_PROJECT_DIR devin\n")
+        assertThat(given(listOf(CLAUDE, CODEX))).isEmpty()
     }
 
     @Test

@@ -128,8 +128,8 @@ class Setup(
 ) {
     /**
      * The environment variables the harness gives a hook it runs. A harness may run the command hooks in another's settings
-     * beside its own, and its own hooks tell the worker of that session, so a command hook of any other harness says nothing
-     * where one of these is set.
+     * beside its own, and its own hooks tell the worker of that session, so the launcher says nothing for a hook of any other
+     * harness where one of these is set.
      */
     val given: Set<String> = hooks.mapNotNullTo(sortedSetOf()) { (it.handler as? Command)?.directory }
 

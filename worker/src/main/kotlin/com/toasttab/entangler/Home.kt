@@ -55,6 +55,9 @@ internal class Home(
     val run: Path = directories.run
     val socket: Path = run.resolve("worker.sock")
     val lock: Path = run.resolve("worker.lock")
+
+    /** Where the launcher reads which variables each harness gives the hooks it runs. */
+    val given: Path = run.resolve("given")
     val mode: Path = directories.config.resolve("mode")
     val logs: Path = directories.logs
     val update: Path = directories.cache.resolve("update.json")
