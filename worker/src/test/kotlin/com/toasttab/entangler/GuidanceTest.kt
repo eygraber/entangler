@@ -516,6 +516,42 @@ class GuidanceTest {
     }
 
     @Test
+    fun `a session that returns from idle is told nothing of a file whose committed content git cannot read by then`() {
+        sync()
+        synced.main.resolve(SOURCE).writeText(AFTER)
+        hook("PostToolUse", EDIT)
+        settle()
+        ahead += IDLE + Duration.ofMinutes(1)
+        sessions.rest()
+        corrupt(synced.main, BEFORE)
+
+        val returned = hook("UserPromptSubmit")
+        settle()
+        val stopped = hook("Stop")
+
+        assertThat(returned + stopped).doesNotContain("detekt Marked")
+        assertThat(stopped).isEqualTo(NOTHING)
+    }
+
+    @Test
+    fun `a session that returns from idle is told nothing of a file that is gone by then`() {
+        sync()
+        synced.main.resolve(SOURCE).writeText(AFTER)
+        hook("PostToolUse", EDIT)
+        settle()
+        ahead += IDLE + Duration.ofMinutes(1)
+        sessions.rest()
+        synced.main.resolve(SOURCE).deleteExisting()
+
+        val returned = hook("UserPromptSubmit")
+        settle()
+        val stopped = hook("Stop")
+
+        assertThat(returned + stopped).doesNotContain("detekt Marked")
+        assertThat(stopped).isEqualTo(NOTHING)
+    }
+
+    @Test
     fun `a harness that refuses the end of a turn is given the same line as its reason`() {
         sync()
         hook("SessionStart", harness = CODEX)
@@ -1421,6 +1457,36 @@ class GuidanceTest {
         assertThat(said(whole)).contains("found no problems")
         assertThat(advised).startsWith("entangler: the analyzers behind lint report these problems")
         assertThat(advised).endsWith("$WIDE_LAYOUT\n  1:1 lint MissingDefaultResource: has no default\n")
+    }
+
+    @Test
+    fun `nothing is said about a lint task that also judges the projects its own depends on, for a branch that changes a file outside it`() {
+        val judging = LINTED.replace(""""agp": "9.5.1"""", """"agp": "9.5.1", "dependencies": true""")
+        synced.report(synced.main, ROOT_PROJECT, APP_PROJECT.replace(""""tasks": {""", judging), emptyMap())
+        sync()
+        branchFromHere()
+        synced.main.resolve("shared/src").createDirectories().resolve("S.kt").writeText(CLEAN)
+
+        assertThat(hook("PreToolUse", LINT_GRADLE)).isEqualTo(NOTHING)
+        assertThat(parseObject(events.file.readLines().last())!!.obj("tasks")!!.str("verdict"))
+            .isEqualTo("not checked, the lint of :app also judges the projects it depends on, which the branch changes")
+    }
+
+    @Test
+    fun `nothing is said about gradle tasks once the sync of a changed build script has failed, and the record says the build is not synced`() {
+        sync()
+        branchFromHere()
+        synced.main.resolve("gradlew").writeText(FAILING_GRADLE)
+        synced.main.resolve("app/build.gradle").writeText("// not allowed\n")
+        synced.main.resolve("app/src/C.kt").writeText(CLEAN)
+
+        hook("PreToolUse", GRADLE)
+        wirings.settle(synced.worktree, "app/src/C.kt", SYNC_LIMIT)
+        val after = hook("PreToolUse", GRADLE)
+
+        assertThat(after).isEqualTo(NOTHING)
+        assertThat(parseObject(events.file.readLines().last())!!.obj("tasks")!!.str("verdict"))
+            .isEqualTo("not checked, a build is not synced as the checkout is now")
     }
 
     @Test
