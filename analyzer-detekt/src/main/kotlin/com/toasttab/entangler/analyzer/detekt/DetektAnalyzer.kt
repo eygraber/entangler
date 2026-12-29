@@ -342,7 +342,9 @@ internal class DetektAnalyzer(
 
     /**
      * The source sets the classpath lacks that the compiler's [errors] are about. An unresolved name counts for one when a file
-     * of its sources is where the compiler would look for it, or a file of its sources that the target names declares it.
+     * of its sources is where the compiler would look for it, or a file of its sources that the target names declares it. For
+     * one the build generates sources for that holds the target, a name no source file accounts for counts as well: see
+     * [generated].
      */
     private fun lacked(inputs: Inputs, errors: List<String>): List<Unbuilt> {
         val unresolved = errors.mapNotNullTo(mutableSetOf()) { UNRESOLVED.find(it)?.groupValues?.get(1) }
@@ -355,7 +357,8 @@ internal class DetektAnalyzer(
         val names = { file: Path -> host.files.names(file, ::topLevelNames) }
         return sets.filter { set ->
             filed(target.content, set.sources, unresolved) ||
-                named(own, target.content, set.sources, names).any { names(it).any(unresolved::contains) }
+                named(own, target.content, set.sources, names).any { names(it).any(unresolved::contains) } ||
+                generated(set, own, target.content, inputs.classpath?.sources.orEmpty(), unresolved)
         }
     }
 

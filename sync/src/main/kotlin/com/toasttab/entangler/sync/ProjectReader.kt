@@ -92,7 +92,8 @@ class ProjectReader(
                 "classes" to classes(),
                 "tasks" to graph.tasks,
                 "umbrellas" to graph.umbrellas,
-                "compiles" to types.keys.filter { name -> name.startsWith("compile") && COMPILERS.any(name::endsWith) }.sorted()
+                "compiles" to types.keys.filter { name -> name.startsWith("compile") && COMPILERS.any(name::endsWith) }.sorted(),
+                "generates" to classes.filterValues { type -> GENERATORS.any { implements(type, it) } }.keys.sorted()
             )
         val shared = sections.filter { it.second.shared.isNotEmpty() }.associate { (id, section) -> id to section.shared }
         return Model(JsonOutput.toJson(reported), shared)
@@ -181,3 +182,9 @@ fun sha256(bytes: ByteArray): String =
 
 /** What ends the name of a task that compiles a source set's Kotlin or Java. */
 private val COMPILERS = listOf("Kotlin", "JavaWithJavac", "Java")
+
+/**
+ * The types of the tasks that generate a source set's sources by annotation processing: KSP's, as its Gradle plugin 2.3.14
+ * registers it, and kapt's, which the Kotlin Gradle plugin 2.5.0 registers a subclass of.
+ */
+private val GENERATORS = listOf("com.google.devtools.ksp.gradle.KspAATask", "org.jetbrains.kotlin.gradle.internal.KaptTask")

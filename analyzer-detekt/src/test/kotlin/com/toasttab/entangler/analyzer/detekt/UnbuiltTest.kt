@@ -16,6 +16,7 @@
 package com.toasttab.entangler.analyzer.detekt
 
 import com.google.common.truth.Truth.assertThat
+import com.toasttab.entangler.analyzer.api.Unbuilt
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
 import java.nio.file.Path
@@ -63,6 +64,28 @@ class UnbuiltTest {
         assertThat(filed(CONTENT, listOf(fixtures), setOf("make"))).isFalse()
         assertThat(filed(CONTENT, listOf(fixtures), setOf("UUID", "Absent"))).isFalse()
         assertThat(filed(CONTENT, listOf(main), setOf("Built"))).isFalse()
+    }
+
+    @Test
+    fun `a name no source file accounts for is laid to the unbuilt source set of its file that the build generates code for`() {
+        val suite = Unbuilt("app", "debugSuite classes", listOf(tests), ":app:compileDebugSuiteJavaWithJavac", "", generated = true)
+        val visible = listOf(main, tests)
+
+        assertThat(generated(suite, own, CONTENT, visible, setOf("DaggerListComponent"))).isTrue()
+        assertThat(generated(suite, own, CONTENT, visible, setOf("Built", "DaggerListComponent"))).isTrue()
+    }
+
+    @Test
+    fun `a name is not laid to generated code when a source file accounts for it, the build generates none or the file is of another source set`() {
+        val suite = Unbuilt("app", "debugSuite classes", listOf(tests), ":app:compileDebugSuiteJavaWithJavac", "", generated = true)
+        val visible = listOf(main, tests)
+        file(main, "app/Built.kt")
+        file(tests, "app/list/Beside.kt")
+
+        assertThat(generated(suite, own, CONTENT, visible, setOf("Built", "Beside"))).isFalse()
+        assertThat(generated(suite.copy(generated = false), own, CONTENT, visible, setOf("DaggerListComponent"))).isFalse()
+        assertThat(generated(suite.copy(sources = listOf(main)), own, CONTENT, visible, setOf("DaggerListComponent"))).isFalse()
+        assertThat(generated(suite, own, CONTENT, visible, emptySet())).isFalse()
     }
 
     @Test

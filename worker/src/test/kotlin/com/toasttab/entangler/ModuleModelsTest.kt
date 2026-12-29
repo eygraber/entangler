@@ -53,7 +53,8 @@ private const val FIXTURES = ":@@:app::debug::testFixtures"
 
 private class Checkout(
     libraries: String = "",
-    compiles: String = ""
+    compiles: String = "",
+    generates: String = ""
 ) {
     val root: Path = Files.createTempDirectory("module-models").toRealPath()
     val worktree = Worktree(root, Repo(root, Unwatched))
@@ -62,7 +63,7 @@ private class Checkout(
     val model =
         MODEL
             .replace(""""compile": {"models": ["app/""", """"compile": {$libraries"models": ["app/""")
-            .replace(""""compileDebugUnitTestKotlin"]""", """"compileDebugUnitTestKotlin"$compiles]""")
+            .replace(""""compileDebugUnitTestKotlin"]""", """"compileDebugUnitTestKotlin"$compiles], "generates": [$generates]""")
             .replace("ADDED", added.toString())
             .replace("SHIPPED", shipped.toString())
     val wiring =
@@ -268,6 +269,55 @@ class ModuleModelsTest {
         assertThat(after.unbuilt).isEmpty()
         assertThat(after.entries).contains(classes)
         assertThat(Checkout(""""libraries": {"behaviorTest": []}, """).find("src/behaviorTest")!!.unbuilt).isEmpty()
+    }
+
+    @Test
+    fun `a source set no lint model covers that is not built is one the build generates code for when a sync found a task that does`() {
+        val libraries = """"libraries": {"behaviorTest": []}, """
+        val compiles = """, "compileDebugBehaviorTestJavaWithJavac""""
+        val main =
+            """<sourceProviders><sourceProvider javaDirectories="src/main/kotlin"/></sourceProviders>
+               <artifact classOutputs="build/kotlinc/debug/compileDebugKotlin/classes" type="MAIN"/>"""
+
+        fun generated(generates: String): List<Boolean> {
+            val checkout = Checkout(libraries, compiles, generates)
+            checkout.model("debug", main)
+            checkout.file("app/build/kotlinc/debug/compileDebugKotlin/classes/Main.class", COMPILED)
+            checkout.root.resolve("app/src/behaviorTest").createDirectories()
+            return checkout.find("src/behaviorTest")!!.unbuilt.map { it.generated }
+        }
+
+        assertThat(generated(""""kspDebugBehaviorTestKotlin"""")).containsExactly(true)
+        assertThat(generated(""""kaptGenerateStubsDebugKotlin", "kaptDebugBehaviorTestKotlin"""")).containsExactly(true)
+        assertThat(generated(""""kspDebugKotlin", "kspDebugUnitTestKotlin", "kspReleaseBehaviorTestKotlin"""")).containsExactly(false)
+        assertThat(generated("")).containsExactly(false)
+    }
+
+    @Test
+    fun `unit tests and test fixtures that are not built are ones the build generates code for when a sync found a task that does`() {
+        fun generated(generates: String): Map<String, Boolean> {
+            val checkout = Checkout(generates = generates)
+            checkout.tested(FIXTURES)
+            return checkout.find("src/test")!!.unbuilt.associate { it.classes to it.generated }
+        }
+
+        assertThat(generated(""""kspDebugUnitTestKotlin", "kspDebugKotlin""""))
+            .containsExactly("debug unit tests", true, "debug test fixtures", false)
+        assertThat(generated(""""kaptDebugTestFixturesKotlin", "kspReleaseUnitTestKotlin""""))
+            .containsExactly("debug unit tests", false, "debug test fixtures", true)
+    }
+
+    @Test
+    fun `main classes that are not built are not said to be generated for`() {
+        val checkout = Checkout(generates = """"kspDebugKotlin"""")
+        checkout.model(
+            "debug",
+            """<sourceProviders><sourceProvider javaDirectories="src/main/kotlin"/></sourceProviders><artifact type="MAIN"/>"""
+        )
+
+        val unbuilt = checkout.find("src/main")!!.unbuilt
+
+        assertThat(unbuilt.map { it.classes to it.generated }).containsExactly("debug classes" to false)
     }
 
     @Test

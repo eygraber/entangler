@@ -127,6 +127,8 @@ class CompileWiring(
  * @property tasks the project's tasks that do nothing but run analyzers, each with the analyzers it runs
  * @property umbrellas the project's tasks that run analyzers among other work
  * @property compiles the names of the project's tasks that compile a source set's Kotlin or Java, none when its sync did not say
+ * @property generates the names of the project's tasks that generate a source set's sources by annotation processing, none
+ * when its sync did not say
  */
 class ProjectWiring(
     val build: String,
@@ -144,6 +146,7 @@ class ProjectWiring(
     val tasks: Map<String, Set<String>>,
     val umbrellas: Set<String>,
     val compiles: List<String>,
+    val generates: List<String>,
 ) {
     /** What the [SectionParser] with [id] made of the section the project reported for it, or null when it reported none. */
     fun section(id: String): Any? =

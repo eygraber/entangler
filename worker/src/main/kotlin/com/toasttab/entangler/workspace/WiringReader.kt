@@ -89,6 +89,7 @@ internal class WiringReader(
             tasks = report.tasks.entries.associate { (task, analyzers) -> text(task) to sharedSet(analyzers) },
             umbrellas = sharedSet(report.umbrellas),
             compiles = report.compiles,
+            generates = report.generates,
         )
 
     private fun sections(reported: Map<String, JsonObject>): Map<String, Any> =
@@ -238,6 +239,7 @@ internal class ProjectReport(
     val tasks: Map<String, List<String>> = emptyMap(),
     val umbrellas: List<String> = emptyList(),
     val compiles: List<String> = emptyList(),
+    val generates: List<String> = emptyList(),
 ) {
     companion object {
         /** The report [project] holds. Throws a `SerializationException` when it holds none. */

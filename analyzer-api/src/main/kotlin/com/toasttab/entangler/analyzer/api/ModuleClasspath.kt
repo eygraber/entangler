@@ -107,6 +107,8 @@ class TestFolders(
  * @property sources the source set's directories that exist
  * @property task the path of the Gradle task that compiles it, or null when a sync named none
  * @property build the directory of the Gradle build the task is in, relative to the checkout and empty for the checkout's own
+ * @property generated whether the build generates sources for it by annotation processing: a sync found a task that does.
+ * Said of a module's unit tests, its test fixtures and a source set no lint model covers
  */
 data class Unbuilt(
     val module: String,
@@ -114,6 +116,7 @@ data class Unbuilt(
     val sources: List<Path>,
     val task: String?,
     val build: String,
+    val generated: Boolean = false,
 ) {
     /** The source set as a sentence names it. */
     val named: String = "the $classes of ${module.ifEmpty { "the root project" }}"

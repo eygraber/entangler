@@ -16,6 +16,7 @@
 package com.toasttab.entangler.analyzer.detekt
 
 import com.toasttab.entangler.analyzer.api.KOTLIN
+import com.toasttab.entangler.analyzer.api.Unbuilt
 import java.nio.file.Path
 import kotlin.io.path.exists
 import kotlin.io.path.isRegularFile
@@ -59,6 +60,18 @@ internal fun filed(content: String, sources: List<Path>, names: Set<String>): Bo
         sources.any { directory -> COMPILED.any { directory.resolve(path.joinToString("/") + it).isRegularFile() } }
     }
 }
+
+/**
+ * Whether [set], whose classes the classpath lacks, accounts for one of the unresolved [names] that [content] uses: the build
+ * generates sources for the set, [own] is a file of it, and no file under [visible] is where the compiler would look for the
+ * name. Such a name is one the build generates or a typo, so a typo in a file of the set is told as not built too. The output
+ * of the task that builds the set tells the two apart.
+ *
+ * @param own the file that holds [content]
+ * @param visible the source directories whose declarations [own] may use
+ */
+internal fun generated(set: Unbuilt, own: Path, content: String, visible: List<Path>, names: Set<String>): Boolean =
+    set.generated && set.sources.any(own::startsWith) && names.any { !filed(content, visible, setOf(it)) }
 
 private fun built(name: String, outputs: List<Path>): Boolean =
     outputs.any { it.resolve("$name.class").exists() || it.resolve("${name}Kt.class").exists() }

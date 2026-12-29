@@ -772,8 +772,16 @@ internal class ModuleModels(
             directories,
             task?.let { "${project?.path.orEmpty().trimEnd(':')}:$it" },
             project?.build.orEmpty(),
+            classes != Classes.MAIN && generates(project, middle),
         )
     }
+
+    /**
+     * Whether a sync found a task of [project] that generates sources for the source set its compile tasks call [named]: one
+     * named as a task that compiles the source set is, but for the first word of its name.
+     */
+    private fun generates(project: ProjectWiring?, named: String): Boolean =
+        project?.generates.orEmpty().any { task -> COMPILERS.any { task.dropWhile(Char::isLowerCase).equals(named + it, ignoreCase = true) } }
 
     private fun offer(worktree: Worktree, root: Path, module: String): Offered =
         offers.get("$root|$module") { offered(worktree, root, module) }
@@ -878,7 +886,14 @@ internal class ModuleModels(
             }
                 ?: return null
         val sources = listOf(worktree.root.resolve(module).resolve(directory)).filter { it.isDirectory() }
-        return Unbuilt(module, "$suite classes", sources, "${project?.path.orEmpty().trimEnd(':')}:$task", project?.build.orEmpty())
+        return Unbuilt(
+            module,
+            "$suite classes",
+            sources,
+            "${project?.path.orEmpty().trimEnd(':')}:$task",
+            project?.build.orEmpty(),
+            generates(project, suite),
+        )
     }
 
     /**
