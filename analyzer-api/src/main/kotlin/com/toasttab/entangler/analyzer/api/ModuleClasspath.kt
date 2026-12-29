@@ -153,19 +153,19 @@ data class Unbuilt(
  * @property test whether lint is to take the sources for test sources
  * @property android whether the Android Gradle plugin builds the module for Android, and not as a plain JVM library
  * @property boot the jars of the platform the sources compile against
+ * @property entries dependency classes and the module's own compiled classes, in classpath order
+ * @property friends the module's own compiled classes, whose internal declarations its sources may use
  * @property compileTarget the Android SDK the module compiles against, as the lint model names it, or empty without one
  * @property manifest what lint needs to know from the module's manifest, or null when the model has none of it
  * @property lint the lint settings the build wrote into the model
  * @property origin the directory the model was read from
- * @property entries dependency classes and the module's own compiled classes, in classpath order
- * @property friends the module's own compiled classes, whose internal declarations its sources may use
  * @property stamp changes whenever the model this was read from changes or a module of the repository on the classpath is rebuilt
  * @property sources the module's source directories whose declarations the sources may use
  * @property compiled when the module's own classes were last compiled, in epoch milliseconds, or 0 when they never were
  * @property uses the other modules of the build on the classpath, by directory
- * @property checks the lint checks the libraries on the classpath ship, which lint runs beside the build's own
  * @property modeled whether a lint model covers the sources. Without one the classpath is the main sources' with what a sync
  * found for the source set
+ * @property checks the lint checks the libraries on the classpath ship, which lint runs beside the build's own
  * @property variant the variant the sources compile for, as the build names it
  * @property library whether the build makes a library of the module, and not an application or another module that is built
  * into one

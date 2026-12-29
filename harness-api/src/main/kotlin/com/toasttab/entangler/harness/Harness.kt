@@ -75,8 +75,8 @@ enum class Moment(
  * @property harness the harness that told it
  * @property moment when in the session its hook fired
  * @property session the harness's id for the session
- * @property cwd the directory the session or its tool call works in, or null when the harness does not say
  * @param agent the subagent whose tool call or end this is, or null when it is the session's own
+ * @property cwd the directory the session or its tool call works in, or null when the harness does not say
  * @param tool the harness's name for the tool the call uses, for the event log
  * @param command the shell command the tool call runs, or null when it runs none
  * @param edited the files the tool call writes, as absolute paths

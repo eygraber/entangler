@@ -29,27 +29,35 @@ import java.time.Instant
 /**
  * What handling one event did, which becomes its line in the event log. The line holds file paths and what the analyzers said,
  * and never a file's content.
- *
- * @property late the analyzers that had not finished when the reply was due
- * @property pending how many analyses those were
- * @property withheld how many findings went unsaid because their analyzer could not be believed
- * @property later how many findings the reply had no room for, which go out with later ones
- * @property unresolved at a turn's end, how many findings the session introduced are still there, or -1 at any other event
- * @property resolved at a turn's end, how many findings the agent was told about are gone
- * @property unanalyzed at a turn's end, how many of the session's files an analyzer could not say anything about
- * @property released the subagents a turn's end took to have stopped, whose files became the session's own agent's
- * @property tasks what was made of the Gradle tasks a shell command asked for
  */
 internal class Record {
     private val analyses = mutableListOf<LoggedAnalysis>()
+
+    /** The analyzers that had not finished when the reply was due. */
     val late = sortedSetOf<String>()
+
+    /** How many analyses those were. */
     var pending = 0
+
+    /** How many findings went unsaid because their analyzer could not be believed. */
     var withheld = 0
+
+    /** How many findings the reply had no room for, which go out with later ones. */
     var later = 0
+
+    /** At a turn's end, how many findings the session introduced are still there, or -1 at any other event. */
     var unresolved = -1
+
+    /** At a turn's end, how many findings the agent was told about are gone. */
     var resolved = -1
+
+    /** At a turn's end, how many of the session's files an analyzer could not say anything about. */
     var unanalyzed = 0
+
+    /** The subagents a turn's end took to have stopped, whose files became the session's own agent's. */
     val released = mutableListOf<String>()
+
+    /** What was made of the Gradle tasks a shell command asked for. */
     var tasks: TasksAsked? = null
 
     /** Whether an analysis finished in time for the reply or was awaited in vain. */

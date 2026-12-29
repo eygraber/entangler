@@ -76,10 +76,6 @@ private fun ProjectReader.local(reference: String): String? {
 /**
  * Which tasks lead to the analyzers, from the dependencies the project's lifecycle tasks declare. Tasks of the plugins that do
  * the build's real work are not looked at, so they are not created.
- *
- * @property tasks the analyzers each task runs, for the tasks that run analyzers and nothing else
- * @property umbrellas the tasks that run analyzers among other work
- * @property checked the tasks `check` depends on, directly or through other tasks
  */
 class TaskGraph(
     reader: ProjectReader
@@ -87,8 +83,13 @@ class TaskGraph(
     private val analysis = reader.analysis
     private val edges = linkedMapOf<String, Needs>()
 
+    /** The analyzers each task runs, for the tasks that run analyzers and nothing else. */
     val tasks: Map<String, List<String>>
+
+    /** The tasks that run analyzers among other work. */
     val umbrellas: List<String>
+
+    /** The tasks `check` depends on, directly or through other tasks. */
     val checked: Set<String>
 
     init {

@@ -23,13 +23,12 @@ import com.toasttab.entangler.analyzer.api.Unread
  * The Gradle tasks that do nothing but repeat analyzers, across a worktree's projects. A name that is such a task in one project
  * and an umbrella in another is left out. So is a project's task that runs an analyzer that says it cannot stand in for its
  * tasks there.
- *
- * @property covered each task's name with the analyzers it runs
  */
 internal class TaskTable(
     reported: Reported,
     private val roster: Roster,
 ) {
+    /** Each task's name with the analyzers it runs. */
     val covered: Map<String, Set<String>>
     private val projects = reported.projects
     private val counts = mutableMapOf<String, Int>()

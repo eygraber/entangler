@@ -87,8 +87,8 @@ class ToolOutcome private constructor(
  * What a tool made of a file.
  *
  * @property outcome how far the tool vouches for the rest
- * @property findings what the tool reports in the file
  * @property note why the tool cannot tell or could not work, or what it left unchecked
+ * @property findings what the tool reports in the file
  * @property errors the file's syntax error or each of its compiler errors
  * @property rewrite the file as the tool formats it, or null from a tool that formats nothing
  * @property reused whether an earlier request built the environment

@@ -79,8 +79,8 @@ class LintReader : SectionReader {
 /**
  * A project's Android lint.
  *
- * @property usual the variants the project's `lint` task runs
- * @property variants the variants the project analyzes with lint, as the names of the tasks that do have them
+ * @param usual the variants the project's `lint` task runs
+ * @param variants the variants the project analyzes with lint, as the names of the tasks that do have them
  */
 private class Lint(
     private val model: Entry,
