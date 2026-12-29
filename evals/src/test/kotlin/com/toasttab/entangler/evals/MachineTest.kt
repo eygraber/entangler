@@ -106,7 +106,7 @@ class MachineTest {
         val script = "printf '%0900d' 0 >&2; echo '{}'; echo told > $told; exec sleep 600"
 
         val ended =
-            Host.session(shell(script), Path.of("/"), emptyMap()) { end ->
+            Host.session(shell(script), Path.of("/"), emptyMap(), LONG) { end ->
                 CompletableFuture.runAsync {
                     assertThat(told.readText()).isEqualTo("told\n")
                     end()
@@ -124,7 +124,7 @@ class MachineTest {
         val script = "echo '{\"type\":\"a\"}'; echo late >&2; echo told > $told; exec sleep 600"
 
         val ended =
-            Host.session(shell(script), Path.of("/"), emptyMap()) { end ->
+            Host.session(shell(script), Path.of("/"), emptyMap(), LONG) { end ->
                 assertThat(told.readText()).isEqualTo("told\n")
                 end()
                 CompletableFuture.completedFuture(Unit)
@@ -157,6 +157,16 @@ class MachineTest {
         assertThat(Host.now()).isAtLeast(before)
         assertThat(Host.load()).isAtLeast(0.0)
         assertThat(Host.own).isEqualTo(ProcessHandle.current().pid().toString())
+    }
+
+    @Test
+    fun `a session that has printed all it will and runs on is ended once its grace has passed, with what it printed`() {
+        val script = "echo '{\"type\":\"a\"}'; exec >&-; exec sleep 600"
+
+        val ended = Host.session(shell(script), Path.of("/"), emptyMap(), Duration.ofMillis(10)) { CompletableFuture.completedFuture(Unit) }
+
+        assertThat(ended.events.map { it.event.text("type") }).containsExactly("a")
+        assertThat(ended.exit).isEqualTo(KILLED)
     }
 
     @Test
