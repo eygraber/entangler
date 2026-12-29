@@ -450,6 +450,7 @@ class GuidanceTest {
                 stats,
                 home.launcher,
                 Duration.ofHours(1),
+                clock,
             )
         hook("PostToolUse", EDIT)
         settle()
