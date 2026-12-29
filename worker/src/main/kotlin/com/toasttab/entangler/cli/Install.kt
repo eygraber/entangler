@@ -294,16 +294,7 @@ internal class Install(
             is Command ->
                 Installed(
                     type = "command",
-                    command =
-                    listOfNotNull(
-                        LAUNCHER,
-                        "hook",
-                        harness.name,
-                        handler.directory,
-                        handler.unless?.let {
-                            "$UNLESS$it"
-                        }
-                    ).joinToString(" "),
+                    command = (listOfNotNull(LAUNCHER, "hook", harness.name, handler.directory) + elsewhere(harness)).joinToString(" "),
                     timeout = handler.timeout,
                 )
 
@@ -321,6 +312,13 @@ internal class Install(
                 tool.filled()
             }
         }
+
+    /**
+     * The words that keep [harness]'s command hooks silent where another harness runs them: one for each variable such a
+     * harness gives its hooks.
+     */
+    private fun elsewhere(harness: Harness): List<String> =
+        harnesses.filter { it.name != harness.name }.flatMapTo(sortedSetOf()) { it.setup.given }.map { "$UNLESS$it" }
 
     private fun strip(toml: String): String {
         val begin = toml.indexOf(TOML_BEGIN)
