@@ -30,6 +30,7 @@ import com.toasttab.entangler.harness.antigravity.Antigravity
 import com.toasttab.entangler.harness.claude.ClaudeCode
 import com.toasttab.entangler.harness.codex.Codex
 import com.toasttab.entangler.harness.devin.Devin
+import com.toasttab.entangler.harness.pi.Pi
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
 import java.nio.file.Path
@@ -66,6 +67,7 @@ private val CLAUDE = ClaudeCode()
 private val CODEX = Codex()
 private val DEVIN = Devin()
 private val AGY = Antigravity()
+private val PI = Pi()
 private const val EXTENSION = "// Written by entangler.\nexport default 1;\n"
 
 /** A harness whose install is a file of this tool's own. */
@@ -82,7 +84,7 @@ private object Extended : Harness {
         NOTHING
 }
 
-private val HARNESSES = listOf(CLAUDE, CODEX, DEVIN, AGY, Extended)
+private val HARNESSES = listOf(CLAUDE, CODEX, DEVIN, AGY, PI, Extended)
 
 class InstallTest {
     private val base: Path = Files.createTempDirectory("install").toRealPath()
@@ -95,12 +97,13 @@ class InstallTest {
     private val codexConfig = user.resolve(".codex/config.toml")
     private val devinConfig = user.resolve(".config/devin/config.json")
     private val agyHooks = user.resolve(".gemini/config/hooks.json")
+    private val piExtension = user.resolve(".pi/agent/extensions/entangler.ts")
     private val extension = user.resolve(".extended/agent/extensions/entangler.ts")
     private val link = user.resolve(".entangler")
 
     init {
         val directories =
-            listOf(".claude", ".claude-second", ".claude2", ".codex", ".config/devin", ".gemini/config")
+            listOf(".claude", ".claude-second", ".claude2", ".codex", ".config/devin", ".gemini/config", ".pi/agent")
         (directories + ".extended/agent").forEach {
             user.resolve(it).createDirectories()
         }
@@ -372,6 +375,16 @@ class InstallTest {
     }
 
     @Test
+    fun `pi gets its extension under its agent directory, and it names nothing of where this installation is`() {
+        assertThat(install.install(PI)).contains("wrote $piExtension")
+
+        assertThat(piExtension.readText()).isEqualTo(PI.setup.content)
+        assertThat(piExtension.readText()).doesNotContain(base.toString())
+        install.remove()
+        assertThat(piExtension.exists()).isFalse()
+    }
+
+    @Test
     fun `settings with comments or a trailing comma are left alone, and installing says that they would be lost`() {
         val commented = "{\n  // mine\n  \"theme\": \"dark\",\n}\n"
         devinConfig.writeText(commented)
@@ -395,6 +408,7 @@ class InstallTest {
         assertThat(bare.install(CLAUDE)).contains("found no Claude Code settings directory")
         assertThat(bare.install(CODEX)).contains("found no Codex settings directory")
         assertThat(bare.install(DEVIN)).contains("found no Devin settings directory")
+        assertThat(bare.install(PI)).contains("found no pi settings directory")
     }
 
     @Test
