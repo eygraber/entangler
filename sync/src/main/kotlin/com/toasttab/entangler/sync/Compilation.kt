@@ -143,38 +143,7 @@ private fun ProjectReader.libraries(variants: List<String>, kinds: List<String>,
     fun jars(suffix: String): List<String> =
         variants
             .firstNotNullOfOrNull { project.configurations.findByName((it + suffix).replaceFirstChar(Char::lowercase)) }
-            ?.let { configuration ->
-                try {
-                    fun artifacts(type: String): Set<File> =
-                        configuration.incoming
-                            .artifactView { view ->
-                                view.isLenient = true
-                                view.componentFilter { it is ModuleComponentIdentifier }
-                                view.attributes { it.attribute(ARTIFACT_TYPE, type) }
-                            }
-                            .files
-                            .files
-
-                    val projects =
-                        configuration.incoming.resolutionResult.allComponents
-                            .mapNotNull { it.id as? ProjectComponentIdentifier }
-                            .filter { it.build.buildPath == ":" && it.projectPath != project.path }
-                            .map { "project:${it.projectPath}" }
-                    val fixtures =
-                        configuration.incoming.resolutionResult.allDependencies
-                            .filterIsInstance<ResolvedDependencyResult>()
-                            .filter { dependency -> dependency.resolvedVariant.capabilities.any { it.name.endsWith(TEST_FIXTURES) } }
-                            .mapNotNull { it.selected.id as? ProjectComponentIdentifier }
-                            .filter { it.build.buildPath == ":" }
-                            .map { "$FIXTURES${it.projectPath}" }
-                            .distinct()
-                    val jars = artifacts(if (android) "android-classes-jar" else "jar").map { it.path }
-                    val checks = if (android) artifacts("android-lint").map { "lint:${it.path}" } else emptyList()
-                    projects + fixtures + jars + checks
-                } catch (_: Exception) {
-                    null
-                }
-            }
+            ?.let { compiledAgainst(it, android) }
             .orEmpty()
     val reported = entry()
     if (stale) {
@@ -184,6 +153,39 @@ private fun ProjectReader.libraries(variants: List<String>, kinds: List<String>,
     kinds.forEach { reported[it] = jars(it.replaceFirstChar(Char::uppercase) + "CompileClasspath") }
     return reported
 }
+
+/** What [configuration] resolves to, as [libraries] reports it, or null when Gradle cannot resolve it. */
+private fun ProjectReader.compiledAgainst(configuration: Configuration, android: Boolean): List<String>? =
+    try {
+        fun artifacts(type: String): Set<File> =
+            configuration.incoming
+                .artifactView { view ->
+                    view.isLenient = true
+                    view.componentFilter { it is ModuleComponentIdentifier }
+                    view.attributes { it.attribute(ARTIFACT_TYPE, type) }
+                }
+                .files
+                .files
+
+        val projects =
+            configuration.incoming.resolutionResult.allComponents
+                .mapNotNull { it.id as? ProjectComponentIdentifier }
+                .filter { it.build.buildPath == ":" && it.projectPath != project.path }
+                .map { "project:${it.projectPath}" }
+        val fixtures =
+            configuration.incoming.resolutionResult.allDependencies
+                .filterIsInstance<ResolvedDependencyResult>()
+                .filter { dependency -> dependency.resolvedVariant.capabilities.any { it.name.endsWith(TEST_FIXTURES) } }
+                .mapNotNull { it.selected.id as? ProjectComponentIdentifier }
+                .filter { it.build.buildPath == ":" }
+                .map { "$FIXTURES${it.projectPath}" }
+                .distinct()
+        val jars = artifacts(if (android) "android-classes-jar" else "jar").map { it.path }
+        val checks = if (android) artifacts("android-lint").map { "lint:${it.path}" } else emptyList()
+        projects + fixtures + jars + checks
+    } catch (_: Exception) {
+        null
+    }
 
 /**
  * The differences between the compile classpaths of an Android project's variants, for the main sources as `main` and the unit
