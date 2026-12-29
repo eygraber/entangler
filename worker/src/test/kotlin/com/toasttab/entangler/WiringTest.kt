@@ -180,6 +180,16 @@ class WiringTest {
     }
 
     @Test
+    fun `a stored model with no projects is read back with none, in the layout it was stored in`() {
+        val read = StoredModel.read(StoredModel(format = 3).text())!!
+
+        assertThat(read.format).isEqualTo(3)
+        assertThat(read.projects).isEmpty()
+        assertThat(read.follows).isEmpty()
+        assertThat(read.shared).isEmpty()
+    }
+
+    @Test
     fun `a stored model's text holds a string its projects repeat once, and the model read from it holds one instance of it`() {
         val jar = "/gradle/cache/a-library-with-a-long-name-1.0.0.jar"
         val odd = listOf(jar, "~odd", "~~odder", "~7")
