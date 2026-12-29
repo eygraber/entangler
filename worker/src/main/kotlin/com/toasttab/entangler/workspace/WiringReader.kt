@@ -30,8 +30,14 @@ import com.toasttab.entangler.analyzer.api.strings
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.time.Instant
 
 /**
@@ -152,6 +158,10 @@ internal const val SECTIONS = "sections"
  * A build's model as the worker stores it. The projects are kept as the sync reported them, so that what a reader reported
  * and this worker does not read is stored all the same.
  *
+ * A large build's projects repeat most of their strings, such as the jars they compile against. The text holds each repeated
+ * string once, in `strings`, and where it stands a `~` and its place there. A string that begins with `~` is written with
+ * another before it. A model read from text holds one instance of each repeated string.
+ *
  * @property format which layout the model has. One of another layout is not read
  * @property shared what the sections share, by the reader's id and then by its own
  */
@@ -163,15 +173,36 @@ internal class StoredModel(
     val projects: List<JsonObject> = emptyList(),
 ) {
     /** The model as the text of its file. */
-    fun text(): String =
-        STORED.encodeToString(this)
+    fun text(): String {
+        val plain = STORED.encodeToJsonElement(this).jsonObject
+        val counts = LinkedHashMap<String, Int>()
+        plain.eachString { counts.merge(it, 1, Int::plus) }
+        val repeated = counts.filter { (text, count) -> count > 1 && text.length > REFERENCE_LENGTH }.keys.toList()
+        val places = repeated.withIndex().associate { (place, text) -> text to JsonPrimitive("$REFERENCE$place") }
+        val written = plain.replaced { text -> places[text] ?: JsonPrimitive(if (text.startsWith(REFERENCE)) REFERENCE + text else text) }
+        return STORED.encodeToString(JsonObject(mapOf(STRINGS to JsonArray(repeated.map(::JsonPrimitive))) + written.jsonObject))
+    }
 
     companion object {
         /** The model [text] holds, or null when it holds none. */
         fun read(text: String): StoredModel? =
             try {
-                STORED.decodeFromString<StoredModel>(text)
+                val written = STORED.decodeFromString<JsonObject>(text)
+                val repeated = (written[STRINGS] as? JsonArray).orEmpty().map { JsonPrimitive(it.jsonPrimitive.content) }
+                val plain =
+                    JsonObject(written - STRINGS).replaced { text ->
+                        when {
+                            text.startsWith(REFERENCE + REFERENCE) -> JsonPrimitive(text.drop(REFERENCE.length))
+                            text.startsWith(REFERENCE) -> repeated[text.drop(REFERENCE.length).toInt()]
+                            else -> null
+                        }
+                    }
+                STORED.decodeFromJsonElement<StoredModel>(plain)
             } catch (_: SerializationException) {
+                null
+            } catch (_: IllegalArgumentException) {
+                null
+            } catch (_: IndexOutOfBoundsException) {
                 null
             }
     }
@@ -226,6 +257,38 @@ internal class CompileReport(
     val libraries: Map<String, List<String>> = emptyMap(),
     val apart: JsonObject? = null,
 )
+
+/** Calls [each] with every string value under this element, in the order the text has them. */
+private fun JsonElement.eachString(each: (String) -> Unit) {
+    when (this) {
+        is JsonObject -> values.forEach { it.eachString(each) }
+
+        is JsonArray -> forEach { it.eachString(each) }
+
+        is JsonPrimitive -> {
+            if (isString) {
+                each(content)
+            }
+        }
+    }
+}
+
+/** This element with each string value [other] gives another for in its place. */
+private fun JsonElement.replaced(other: (String) -> JsonPrimitive?): JsonElement =
+    when (this) {
+        is JsonObject -> JsonObject(mapValues { (_, value) -> value.replaced(other) })
+        is JsonArray -> JsonArray(map { it.replaced(other) })
+        is JsonPrimitive -> if (isString) other(content) ?: this else this
+    }
+
+/** The key of a stored model's text that holds the strings the model repeats. */
+private const val STRINGS = "strings"
+
+/** What begins a string that stands for one of the repeated strings, before its place among them. */
+private const val REFERENCE = "~"
+
+/** A string no longer than this is written where it stands: naming its place would take as much. */
+private const val REFERENCE_LENGTH = 6
 
 private val STORED =
     Json {

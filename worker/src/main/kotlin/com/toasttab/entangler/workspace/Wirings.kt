@@ -925,7 +925,7 @@ private val INCLUDE = Regex("""^\s*include[\s(]""")
 private const val NAME_LENGTH = 16
 private const val REPO_HASH_LENGTH = 8
 
-/** How much model text may be kept parsed. A large build's model is a few megabytes, and a worktree reads up to two per build. */
+/** How much model text may be kept parsed. A build of some 1,400 projects has a model of about ten megabytes, and a worktree reads up to two per build. */
 private const val MODEL_CHARACTERS_KEPT = 64L * 1024 * 1024
 private const val VARIANTS_KEPT = 3
 private const val PLUGINS = "gradle"
@@ -946,4 +946,4 @@ private const val FAILURE_LENGTH = 1_200
 private const val FORMAT = "format"
 
 /** Names how a stored model is laid out. */
-private const val MODEL_FORMAT = 2
+private const val MODEL_FORMAT = 3
