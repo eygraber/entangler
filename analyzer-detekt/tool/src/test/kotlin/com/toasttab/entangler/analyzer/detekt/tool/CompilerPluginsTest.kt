@@ -17,6 +17,7 @@ package com.toasttab.entangler.analyzer.detekt.tool
 
 import com.google.common.truth.Truth.assertThat
 import com.toasttab.entangler.analyzer.detekt.settings.DetektCompiler
+import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
 import java.util.jar.JarEntry
@@ -165,6 +166,20 @@ class CompilerPluginsTest {
             assertThat(unresolved.errors.map { it.kind }).containsExactly("UNRESOLVED_REFERENCE")
             assertThat(plain.errors.map { it.kind }).containsExactly("ABSTRACT_MEMBER_NOT_IMPLEMENTED")
         }
+    }
+
+    @Test
+    @OptIn(CompilerConfiguration.Internals::class)
+    fun `Compose, which is never loaded, accounts for a binding Metro takes for a provider, and scripting for nothing`() {
+        fun excused(id: String): List<String> {
+            val jar = plugin("unused.$id", id, "")
+            return CompilerPlugins(listOf(jar), emptyList(), CompilerConfiguration(), load = true).use { plugins ->
+                listOf("INTRINSIC_BINDING_ERROR", "UNRESOLVED_REFERENCE").filter(plugins::excuses)
+            }
+        }
+
+        assertThat(excused("androidx.compose.compiler.plugins.kotlin")).containsExactly("INTRINSIC_BINDING_ERROR")
+        assertThat(excused("kotlin.scripting")).isEmpty()
     }
 
     @Test

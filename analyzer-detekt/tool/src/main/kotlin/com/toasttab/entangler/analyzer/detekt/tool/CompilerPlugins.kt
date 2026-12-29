@@ -63,7 +63,9 @@ internal class CompilerPlugins(
         if (registrars == null || !configure(settings, options)) {
             absent += null
         } else {
-            registrars.filter { it.pluginId !in UNUSED }.forEach { register(it, settings) }
+            val (unused, used) = registrars.partition { it.pluginId in UNUSED }
+            absent += unused.map { it.pluginId }
+            used.forEach { register(it, settings) }
         }
     }
 
@@ -157,18 +159,24 @@ private class CompilerPluginLoader(
 private const val BUNDLED = "org/jetbrains/kotlin/"
 private const val OPTION = "plugin:"
 
+private const val SCRIPTING = "kotlin.scripting"
+private const val COMPOSE = "androidx.compose.compiler.plugins.kotlin"
+
 /**
  * Plugins a compile task loads that are left out because source compiles without them: scripting does nothing for a Kotlin source
  * file, and Compose declares nothing. With Compose loaded, a composable function of the file is told apart from its compiled copy
  * on the classpath, and a call to it is ambiguous.
  */
-private val UNUSED = setOf("kotlin.scripting", "androidx.compose.compiler.plugins.kotlin")
+private val UNUSED = setOf(SCRIPTING, COMPOSE)
 
 /**
  * The kinds of compiler error a missing plugin can cause, by the plugin's id. A plugin not listed can cause any kind: it may
- * declare what the source names.
+ * declare what the source names. To Metro a composable function type is a plain one while Compose is not loaded, and one without
+ * parameters is a provider, which a binding may not be.
  */
 private val NEEDED_AGAINST =
     mapOf(
+        SCRIPTING to emptySet(),
+        COMPOSE to setOf("INTRINSIC_BINDING_ERROR"),
         "org.jetbrains.kotlin.parcelize" to setOf("ABSTRACT_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED")
     )

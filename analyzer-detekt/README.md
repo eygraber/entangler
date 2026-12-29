@@ -58,6 +58,8 @@ detekt’s own task does not load compiler plugins and runs rules even when comp
 
 | Plugin left out | Errors it accounts for |
 |---|---|
+| `androidx.compose.compiler.plugins.kotlin` | `INTRINSIC_BINDING_ERROR`, which Metro reports of a composable function type it takes for a provider |
+| `kotlin.scripting` | None |
 | `org.jetbrains.kotlin.parcelize` | `ABSTRACT_MEMBER_NOT_IMPLEMENTED`, `ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED` |
 | Any other plugin, plugins with missing jars, and plugins disabled after a failure | All |
 
