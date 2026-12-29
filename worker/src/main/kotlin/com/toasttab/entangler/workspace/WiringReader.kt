@@ -92,6 +92,7 @@ internal class WiringReader(
             compiles = report.compiles,
             generates = report.generates,
             builders = report.builders,
+            main = report.main?.let(::texts),
         )
 
     private fun sections(reported: Map<String, JsonObject>): Map<String, Any> =
@@ -242,6 +243,7 @@ internal class ProjectReport @SkippedByGeneratedSerializer constructor() {
     val compiles: List<String> = emptyList()
     val generates: List<String> = emptyList()
     val builders: Map<String, String> = emptyMap()
+    val main: List<String>? = null
 
     companion object {
         /** The report [project] holds. Throws a `SerializationException` when it holds none. */

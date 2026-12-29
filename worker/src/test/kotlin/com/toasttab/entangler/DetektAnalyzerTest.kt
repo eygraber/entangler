@@ -17,6 +17,7 @@ package com.toasttab.entangler
 
 import com.google.common.truth.Truth.assertThat
 import com.toasttab.entangler.analyzer.api.Plan
+import com.toasttab.entangler.analyzer.api.Target
 import com.toasttab.entangler.analyzer.detekt.DetektAnalyzer
 import com.toasttab.entangler.analyzer.detekt.settings.DetektSettings
 import com.toasttab.entangler.engine.Loaders
@@ -112,6 +113,44 @@ class DetektAnalyzerTest {
         assertThat(rules.reason).isEqualTo("$gone is gone, a jar of detekt's rules: sync again")
         assertThat(unable.reason).isEqualTo("Gradle could not resolve detekt's jars: Could not find dev.detekt:detekt-cli:2.0.0.")
         assertThat(unreported.reason).isEqualTo("the build was synced before a sync reported detekt's jars: sync again")
+    }
+
+    @Test
+    fun `a changed file of a module the target uses is read when that module's main classes are compiled from it`() {
+        val core = """{"path": ":core", "dir": "core", "main": ["core/src/androidMain/kotlin", "core/src/commonMain/kotlin"]}"""
+
+        assertThat(readsChanged("core/src/commonMain/kotlin/B.kt", core)).isTrue()
+        assertThat(readsChanged("core/src/androidMain/kotlin/B.kt", core)).isTrue()
+        assertThat(readsChanged("core/src/iosMain/kotlin/B.kt", core)).isFalse()
+        assertThat(readsChanged("core/src/commonTest/kotlin/B.kt", core)).isFalse()
+        assertThat(readsChanged("core/src/main/kotlin/B.kt", """{"path": ":core", "dir": "core"}""")).isTrue()
+    }
+
+    /** Whether the plan for a file of `app`, which uses `core` as [core] reports it, changes with the content of the uncommitted [changed]. */
+    private fun readsChanged(changed: String, core: String): Boolean {
+        val synced = SyncedRepository()
+        val typed =
+            """{"path": ":app", "dir": "app", "script": "app/build.gradle", "compile": {"models": ["app/build/model"]}, "sections": {"detekt": {
+                "version": "2.0.0", "classpath": ["$CLI"], "tasks": [
+                {"name": "detektMain", "typed": true, "checked": true, "sources": [{"path": "app/src/main/kotlin"}]}]}}}"""
+        synced.report(synced.main, ROOT_PROJECT, typed, emptyMap())
+        synced.main.resolve("reported/%core.json").writeText(core)
+        val model = synced.main.resolve("app/build/model").createDirectories()
+        model.resolve("module.xml").writeText("""<lint-module type="LIBRARY" bootClassPath="" compileTarget="android-36"/>""")
+        model.resolve("debug-artifact-dependencies.xml").writeText("""<dependencies><compile roots="core"/></dependencies>""")
+        model.resolve("debug-artifact-libraries.xml").writeText("""<libraries><library name="core" project=":core"/></libraries>""")
+        model.resolve("debug.xml").writeText(
+            """<variant package="app" minSdkVersion="26" targetSdkVersion="36"><sourceProviders>
+               <sourceProvider javaDirectories="src/main/kotlin"/></sourceProviders><artifact classOutputs="build/classes" type="MAIN"/></variant>"""
+        )
+        val file = synced.main.resolve(changed).also { it.parent.createDirectories() }
+        val analyzer = DetektAnalyzer(true, hostOver(synced.home, synced.worktree), Loaders(DetektSettings::class.java))
+
+        fun plan(content: String): String {
+            file.writeText(content)
+            return (analyzer.plan(Target(synced.worktree, SOURCE, "class A\n")) as Plan.Run).fingerprint
+        }
+        return plan("class B\n") != plan("class B(val more: Int)\n")
     }
 
     @Test

@@ -24,7 +24,7 @@ With type resolution:
 - Up to 24 Kotlin files are supplied as source, in this order:
   1. Files in the module that the target file references by name.
   2. Files listed in the classpath model as newer than the classes borrowed from another worktree.
-  3. The module’s Kotlin files modified since its classes were compiled, and main-source files changed in this checkout in dependency modules.
+  3. The module’s Kotlin files modified since its classes were compiled, and main-source files changed in this checkout in dependency modules. For a multiplatform module, main sources are those its Android target compiles, or its JVM target if it has no Android target.
 - The compiler session resolves only packages on its classpath. A file that imports a package declared only in the supplied sources stays `DEGRADED`.
 - If unresolved names come from a source set listed as [unbuilt](../worker/README.md#workspace-workspace) in the classpath model, the file’s result is `DEGRADED`. The verdict lists those source sets and reports no errors. Its note starts `not built here:` and names each source set and its Gradle compile task.
 - For an unbuilt source set with annotation-processed sources, the verdict also lists the source set if the file has an unresolved name with no matching file at the expected location in the classpath’s source directories. A generated Dagger component is one example. A typo in such a file also produces a not-built result. The named task’s output distinguishes missing generated code from a typo.

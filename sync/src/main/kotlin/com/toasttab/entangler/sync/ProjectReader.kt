@@ -92,6 +92,7 @@ class ProjectReader(
                 "sections" to sections.associateTo(linkedMapOf()) { (id, section) -> id to section.entry(graph) },
                 "offers" to offers,
                 "classes" to classes(),
+                "main" to multiplatformMain(),
                 "tasks" to graph.tasks,
                 "umbrellas" to graph.umbrellas,
                 "compiles" to types.keys.filter { name -> name.startsWith("compile") && COMPILERS.any(name::endsWith) }.sorted(),

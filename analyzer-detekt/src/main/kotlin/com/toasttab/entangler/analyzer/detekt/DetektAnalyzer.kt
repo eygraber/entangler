@@ -144,7 +144,7 @@ internal class DetektAnalyzer(
             (listOf(full, disk.identity(plugins), disk.identity(configs), task.buildUponDefaultConfig, task.jvmTarget) + compiled)
                 .joinToString("|")
         val setup = sha256("$rest|${classpath?.identity}")
-        val behind = classpath?.let { uncompiled(target, it) }.orEmpty()
+        val behind = classpath?.let { uncompiled(target, wiring, it) }.orEmpty()
         val named = classpath?.let { named(target, it) }.orEmpty()
         val own = checkout.root.resolve(target.relPath)
         val stale = classpath?.stale.orEmpty().filter { it != own }.mapNotNull { source(checkout.root, it) }
@@ -230,7 +230,7 @@ internal class DetektAnalyzer(
      * that it names and the build has no class for, then the newest of those written since the module was compiled and of the
      * main sources git says the checkout has changed in the modules it uses.
      */
-    private fun uncompiled(target: Target, classpath: ModuleClasspath): List<DetektSource> {
+    private fun uncompiled(target: Target, wiring: Synced, classpath: ModuleClasspath): List<DetektSource> {
         val root = target.checkout.root
         val own = root.resolve(target.relPath)
         val beside =
@@ -243,10 +243,11 @@ internal class DetektAnalyzer(
                     }
                 found.getOrDefault(emptyList())
             }
+        val main by lazy { classpath.uses.flatMap { wiring.owner("$it/")?.main ?: listOf("$it/$MAIN_SOURCES") } }
         val used =
             host.build
                 .differing(target.checkout)
-                .filter { file -> file.endsWith(KOTLIN) && "/$MAIN_SOURCES/" in file && classpath.uses.any { file.startsWith("$it/") } }
+                .filter { file -> file.endsWith(KOTLIN) && main.any { file.startsWith("$it/") } }
                 .mapNotNull { file -> root.resolve(file).let { runCatching { it to Files.getLastModifiedTime(it) }.getOrNull() } }
         val newest = (beside + used).distinctBy { it.first }.sortedByDescending { it.second }.map { it.first }
         return (unbuilt(own, target.content, classpath.sources, classpath.friends) + newest)

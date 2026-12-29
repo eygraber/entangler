@@ -39,6 +39,7 @@ class ProjectReaderTest {
             "sections", emptyMap<String, Any>(),
             "offers", emptyList<Any>(),
             "classes", emptyList<String>(),
+            "main", null,
             "tasks", emptyMap<String, Any>(),
             "umbrellas", emptyList<String>(),
             "compiles", emptyList<String>(),

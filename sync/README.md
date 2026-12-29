@@ -56,6 +56,7 @@ Register a reader in `META-INF/services/com.toasttab.entangler.sync.SectionReade
 | Spotless formats, encoding, line endings, targets, exclusions, steps and libraries | Spotless's extension and format tasks |
 | buf executable, config, formatting requirement and generated workspace | `bufLint`, `bufFormatCheck` and `writeWorkspaceYaml` |
 | Published jars and main class directories | API-element configurations and the `main` source set |
+| The directories a multiplatform project compiles its main classes from for Android, else for the JVM | The `main` compilation of that target in the Kotlin extension |
 | Analyzer tasks, umbrella tasks and detekt tasks reached by `check` | Task dependencies |
 
 Model contracts:

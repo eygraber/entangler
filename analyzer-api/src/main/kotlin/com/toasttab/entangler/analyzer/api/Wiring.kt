@@ -163,6 +163,8 @@ private const val LINT_MODEL = "LintModel"
  * @property generates the names of the project's tasks that generate a source set's sources by annotation processing, none
  * when its sync did not say
  * @property builders the path of the task that builds each jar the project offers, by the jar, none when its sync did not say
+ * @property main the directories a multiplatform project compiles its Android or JVM main classes from, relative to the checkout,
+ * or null for another project, whose main sources are in [MAIN_SOURCES]
  */
 class ProjectWiring(
     val build: String,
@@ -182,6 +184,7 @@ class ProjectWiring(
     val compiles: List<String>,
     val generates: List<String>,
     val builders: Map<String, String> = emptyMap(),
+    val main: List<String>? = null,
 ) {
     /** What a sentence that names a task of the project says after it when its build is not the checkout's own. */
     val elsewhere: String = if (build.isEmpty()) "" else " in the build at $build"
