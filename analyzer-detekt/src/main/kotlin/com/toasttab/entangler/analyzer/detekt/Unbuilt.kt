@@ -19,6 +19,7 @@ import com.toasttab.entangler.analyzer.api.KOTLIN
 import com.toasttab.entangler.analyzer.api.Unbuilt
 import java.nio.file.Path
 import kotlin.io.path.exists
+import kotlin.io.path.isDirectory
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.listDirectoryEntries
 
@@ -72,6 +73,24 @@ internal fun filed(content: String, sources: List<Path>, names: Set<String>): Bo
  */
 internal fun generated(set: Unbuilt, own: Path, content: String, visible: List<Path>, names: Set<String>): Boolean =
     set.generated && set.sources.any(own::startsWith) && names.any { !filed(content, visible, setOf(it)) }
+
+/**
+ * Whether the unresolved [name] at [line] and [column] of [content], both counted from 1, is one a build would generate into the
+ * module that has the source directories [visible]: a name used bare that the content's own package would hold, or one imported
+ * from a package that a source directory has. A member of something else, and a name imported from a package of another module,
+ * is not.
+ */
+internal fun ownName(content: String, visible: List<Path>, name: String, line: Int, column: Int): Boolean {
+    val text = content.lineSequence().elementAtOrNull(line - 1).orEmpty()
+    val imports = IMPORT.findAll(content).map { it.groupValues[1].split('.') }.filter { it.last() == name }.toList()
+    val importing = text.trimStart().startsWith("import ")
+    if (!importing && text.getOrNull(column - 2) == '.') {
+        return false
+    }
+    val named = if (importing) imports.filter { text.contains(it.joinToString(".")) } else imports
+    return (named.isEmpty() && !importing) ||
+        named.any { path -> visible.any { it.resolve(path.dropLast(1).joinToString("/")).isDirectory() } }
+}
 
 /**
  * What is said of the unresolved [name] in a file of [set], whose classes are built and which the build generates sources for,
