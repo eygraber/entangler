@@ -49,6 +49,7 @@ import com.toasttab.entangler.workspace.Worktrees
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
+import org.junit.jupiter.api.assertTimeoutPreemptively
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
@@ -425,6 +426,31 @@ class GuidanceTest {
         )
         assertThat(guidance.left("s")).isEmpty()
         assertThat(again).isEqualTo(NOTHING)
+    }
+
+    @Test
+    fun `a later turn that ends while the same sync is under way does not wait for it again`() {
+        changeBuild()
+        val hurried =
+            Guidance(
+                Worktrees(Unwatched),
+                wirings,
+                scheduler,
+                builtIn,
+                sessions,
+                events,
+                Settings(home, mapOf("ENTANGLER_EDIT_WAIT_MS" to "0", "ENTANGLER_STOP_WAIT_MS" to "0")),
+                stats,
+                home.launcher,
+                Duration.ofHours(1),
+            )
+        hook("PostToolUse", EDIT)
+        settle()
+        hook("Stop", guidance = hurried)
+
+        val later = assertTimeoutPreemptively(Duration.ofSeconds(60)) { holding(hook("Stop")) }
+
+        assertThat(later).startsWith("entangler: a build file changed, and Gradle is being asked how the build is set up now.")
     }
 
     @Test

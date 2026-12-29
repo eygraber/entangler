@@ -157,10 +157,12 @@ internal class Wirings(
      *
      * @property elapsed how long it has run
      * @property usual how long the last sync of the same build in the same checkout took, or null when this worker has seen none
+     * @property started when it was asked for, which tells it from every other sync
      */
     class Syncing(
         val elapsed: Duration,
-        val usual: Duration?
+        val usual: Duration?,
+        val started: Instant,
     )
 
     /**
@@ -347,7 +349,7 @@ internal class Wirings(
     fun syncing(worktree: Worktree, relPath: String): Syncing? =
         outdated(worktree, relPath).firstNotNullOfOrNull { (build, _) ->
             val key = key(worktree, build)
-            attempts[key]?.takeIf { it.running }?.let { Syncing(Duration.between(it.at, clock()), took[key]) }
+            attempts[key]?.takeIf { it.running }?.let { Syncing(Duration.between(it.at, clock()), took[key], it.at) }
         }
 
     /** Waits, for no longer than [limit], for the syncs under way of the builds that analyzing [relPath] waits on. Says whether there were any. */
