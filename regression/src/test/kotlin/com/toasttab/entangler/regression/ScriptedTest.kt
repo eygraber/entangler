@@ -67,6 +67,20 @@ class ScriptedTest {
     lateinit var temporary: Path
 
     @Test
+    fun `a model that ends before it answers is refused with where it logged, after its fixtures were written for it`() {
+        val executable = temporary.resolve("model").also { it.writeText("#!/bin/sh\necho \"given $*\"\nexit 1\n") }
+        executable.toFile().setExecutable(true)
+        val directory = temporary.resolve("scripted")
+
+        val refused = assertThrows<PrintMessage> { ScriptedModel(executable, directory, claude(), InstantSource.system()) }
+
+        val log = directory.resolve("llmposter.log")
+        assertThat(refused).hasMessageThat().matches("\\Q$executable\\E did not answer on http://127\\.0\\.0\\.1:\\d+: see \\Q$log\\E")
+        assertThat(log.readText()).startsWith("given --fixtures ${directory.resolve("fixtures.yaml")} --port ")
+        assertThat(directory.resolve("fixtures.yaml").readText()).isEqualTo(claude().text())
+    }
+
+    @Test
     fun `the script writes the file with problems, stops and writes the file the analyzers pass, a state at a time`() {
         val turns = claude().fixtures
 
