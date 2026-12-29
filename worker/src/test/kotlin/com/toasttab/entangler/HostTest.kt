@@ -45,6 +45,16 @@ class HostTest {
     }
 
     @Test
+    fun `a module whose lint model no worktree has built has no classpath for another variant, and none that a command asked for`() {
+        val app = """{"path": ":app", "dir": "app", "compile": {"models": ["app/build/model/debug"]}, "sections": {"lint": {"agp": "9.5.1"}}}"""
+        val engine = SyncedEngine(ROOT, app)
+        val checkout = engine.target("app/src/main/kotlin/A.kt", "class A\n").checkout
+
+        assertThat(engine.host.classpath(checkout, "app", "src/main", "release")).isNull()
+        assertThat(engine.host.asked(checkout, "app", "src/main")).isEmpty()
+    }
+
+    @Test
     fun `a module with no classpath whose build script changed since the sync says that the build is to be synced again`() {
         val app =
             """{"path": ":app", "dir": "app", "script": "app/build.gradle.kts", "scriptHash": "0", "compile": {"models": ["app/build/model/debug"]},
