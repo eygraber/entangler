@@ -39,6 +39,12 @@ import org.gradle.api.tasks.util.PatternFilterable
 private const val DETEKT_TASK = "dev.detekt.gradle.Detekt"
 private const val KOTLIN_COMPILE = "org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile"
 private val COMPILE_NAME = Regex("compile(.*)Kotlin(.*)")
+
+/**
+ * What the Android Gradle plugin 9.5.1 names the compile tasks of a Kotlin multiplatform project's Android target, such as
+ * `compileAndroidMain`.
+ */
+private val MULTIPLATFORM_COMPILE_NAME = Regex("compileAndroid(.+)")
 private const val SCRIPTING = "org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:"
 
 /** Compiler plugin jars resolved so far, or resolution failures, keyed by their configurations’ declarations. */
@@ -155,7 +161,9 @@ private fun ProjectReader.compileTask(name: String): Task? {
     val compilation = name.removePrefix("detekt").lowercase()
     return classes.entries
         .firstOrNull { (task, type) ->
-            val named = COMPILE_NAME.matchEntire(task)?.let { (it.groupValues[1] + it.groupValues[2]).lowercase() }
+            val named =
+                COMPILE_NAME.matchEntire(task)?.let { (it.groupValues[1] + it.groupValues[2]).lowercase() }
+                    ?: MULTIPLATFORM_COMPILE_NAME.matchEntire(task)?.let { "${it.groupValues[1]}Android".lowercase() }
             named != null && (named == compilation || "main$named" == compilation) && implements(type, KOTLIN_COMPILE)
         }
         ?.let { task(it.key) }

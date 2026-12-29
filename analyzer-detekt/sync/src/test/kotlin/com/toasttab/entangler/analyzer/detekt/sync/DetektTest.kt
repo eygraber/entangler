@@ -145,6 +145,24 @@ class DetektTest {
     }
 
     @Test
+    fun `the Android target of a multiplatform project has the compiler plugins of the tasks the Android Gradle plugin names for it`() {
+        listOf("Main", "HostTest").forEach { compilation ->
+            project.tasks.register("compileAndroid$compilation", KotlinCompile::class.java) {
+                it.pluginClasspath.from(project.file("plugin/$compilation.jar"))
+            }
+            project.tasks.register("detekt${compilation}Android", Detekt::class.java) {
+                it.source("src/commonMain/kotlin")
+                it.libraries.from("build/classes")
+            }
+        }
+
+        val tasks = checkout.reported().at("sections").at("detekt").all("tasks").associateBy { it["name"] }
+
+        assertThat(tasks.getValue("detektMainAndroid").at("compiler")["plugins"]).isEqualTo(listOf("plugin/Main.jar"))
+        assertThat(tasks.getValue("detektHostTestAndroid").at("compiler")["plugins"]).isEqualTo(listOf("plugin/HostTest.jar"))
+    }
+
+    @Test
     fun `compile tasks whose plugins come from configurations that declare the same are resolved once`() {
         val resolved = mutableListOf<String>()
         listOf("Debug", "Release", "Other").forEach { variant ->
