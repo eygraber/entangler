@@ -304,6 +304,24 @@ class InstallTest {
     }
 
     @Test
+    fun `claude's command hooks say nothing where Devin runs them`() {
+        install.install(CLAUDE)
+
+        assertThat(occurrences(settings, "$LAUNCHED claude not:DEVIN_TRACEPARENT\"")).isEqualTo(2)
+    }
+
+    @Test
+    fun `settings with comments or a trailing comma are left alone, and installing says that they would be lost`() {
+        val commented = "{\n  // mine\n  \"theme\": \"dark\",\n}\n"
+        devinConfig.writeText(commented)
+
+        val said = install.install(DEVIN)
+
+        assertThat(said).contains("left $devinConfig alone: it has comments or trailing commas, which writing it again would lose")
+        assertThat(devinConfig.readText()).isEqualTo(commented)
+    }
+
+    @Test
     fun `a harness with no settings directory is said to be missing`() {
         val bare = Install(homeAt(tool), base.resolve("nobody").createDirectories(), HARNESSES)
 

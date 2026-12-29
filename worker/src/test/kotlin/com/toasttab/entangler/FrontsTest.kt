@@ -86,8 +86,8 @@ private class McpConnection(
 }
 
 /**
- * A harness that is neither of the real ones. It reads a payload's session, prints what a turn is held with, and its hooks call
- * the MCP tool when [calls].
+ * A harness that is neither of the real ones. It reads a payload's session, marks an event with the payload's `agent_id`,
+ * prints what a turn is held with, and its hooks call the MCP tool when [calls].
  */
 private class Stand(
     override val name: String,
@@ -98,7 +98,13 @@ private class Stand(
 
     override fun event(payload: HookPayload): Event? =
         payload.sessionId?.let {
-            Event(this, Moment.STOP, it, null, payload.cwd?.let(Path::of), null, null, emptyList(), null, false, null, emptyList()) {
+            Event(
+                this, Moment.STOP, it, null,
+                payload.cwd?.let(
+                    Path::of
+                ),
+                null, null, emptyList(), null, false, null, emptyList(), null, payload.agentId
+            ) {
                 null
             }
         }
@@ -222,6 +228,20 @@ class FrontsTest {
         assertThat(ask(socket, "HOOK caller\t/ignored\n" + """{"hook_event_name":"Stop","session_id":"s","cwd":"/from/payload"}"""))
             .isEqualTo(ANSWER)
         assertThat(events.map { it.cwd }).containsExactly(Path.of("/a b/repo"), Path.of("/from/payload")).inOrder()
+    }
+
+    @Test
+    fun `a marked event told again is answered with nothing and not handled, and one with another mark or none is handled`() {
+        val marked = """{"hook_event_name":"Stop","session_id":"s","agent_id":"m1"}"""
+        val other = """{"hook_event_name":"Stop","session_id":"s","agent_id":"m2"}"""
+
+        assertThat(ask(socket, "HOOK caller\n$marked")).isEqualTo(ANSWER)
+        assertThat(ask(socket, "HOOK caller\n$marked")).isEqualTo(NOTHING)
+        assertThat(ask(socket, "HOOK poster\n$marked")).isEqualTo(ANSWER)
+        assertThat(ask(socket, "HOOK caller\n$other")).isEqualTo(ANSWER)
+        assertThat(ask(socket, "HOOK caller\n$EVENT")).isEqualTo(ANSWER)
+        assertThat(ask(socket, "HOOK caller\n$EVENT")).isEqualTo(ANSWER)
+        assertThat(handled()).containsExactly("caller s", "poster s", "caller s", "caller s", "caller s").inOrder()
     }
 
     @Test

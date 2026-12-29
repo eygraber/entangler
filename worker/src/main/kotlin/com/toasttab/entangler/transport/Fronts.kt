@@ -15,6 +15,7 @@
 
 package com.toasttab.entangler.transport
 
+import com.github.benmanes.caffeine.cache.Caffeine
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import com.toasttab.entangler.harness.Answer
@@ -36,6 +37,7 @@ import java.nio.channels.Channels
 import java.nio.channels.ServerSocketChannel
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -62,6 +64,9 @@ internal class Fronts(
 ) : AutoCloseable {
     private val handlers = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("front-", 1).factory())
     private val byName = harnesses.associateBy { it.name }
+
+    /** The marked events of the last few seconds, by harness, session, agent, moment and mark. */
+    private val recent = Caffeine.newBuilder().expireAfterWrite(REPEATED_WITHIN).build<List<Any?>, Unit>()
 
     /** The harness whose hooks call the MCP tool. A call does not say which harness it comes from. */
     private val caller = harnesses.firstOrNull { harness -> harness.setup.hooks.any { it.handler is McpTool } }
@@ -245,10 +250,17 @@ internal class Fronts(
         return answer(harness, if (payload.cwd == null) payload.copy(cwd = cwd) else payload)
     }
 
+    /** Whether [event] carries a mark and one with that mark was told for its harness, session, agent and moment a moment ago. */
+    private fun repeated(event: Event): Boolean {
+        val mark = event.mark ?: return false
+        val told = listOf(event.harness.name, event.session, event.agent, event.moment, mark)
+        return recent.asMap().putIfAbsent(told, Unit) != null
+    }
+
     /** A hook must never fail the harness, so any error becomes an empty reply, as does an event the harness makes nothing of. */
     private fun answer(harness: Harness?, payload: HookPayload): String =
         try {
-            harness?.event(payload)?.let { harness.reply(it, hook(it)) } ?: NOTHING
+            harness?.event(payload)?.takeUnless(::repeated)?.let { harness.reply(it, hook(it)) } ?: NOTHING
         } catch (failure: Exception) {
             onError("hook", failure)
             NOTHING
@@ -277,3 +289,6 @@ private const val MCP_TOOL_DESCRIPTION = "Receives a hook event and returns the 
 
 /** The path a harness posts its hook events to, followed by its name. */
 internal const val HOOK_PATH = "/hook/"
+
+/** How long after a marked event another with its mark is the same event told again. Two hooks for one event run together. */
+private val REPEATED_WITHIN = Duration.ofSeconds(5)

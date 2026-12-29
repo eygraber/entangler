@@ -256,6 +256,23 @@ class LauncherTest {
     }
 
     @Test
+    fun `a hook says nothing and reaches no worker where the variable its not word names is set`() {
+        listen()
+
+        val silent = run(STOP, "hook", "codex", "not:RUN_BY_ANOTHER", environment = mapOf("RUN_BY_ANOTHER" to "1"))
+        val reached = events.size
+        val heard = run(STOP, "hook", "codex", "not:RUN_BY_ANOTHER")
+        val unnamed = run(STOP, "hook", "codex", "not:", "not:1x", environment = mapOf("RUN_BY_ANOTHER" to "1"))
+
+        assertThat(silent.output).isEqualTo("{}\n")
+        assertThat(silent.exit).isEqualTo(0)
+        assertThat(reached).isEqualTo(0)
+        assertThat(heard.output).isEqualTo("$BLOCK\n")
+        assertThat(unnamed.output).isEqualTo("$BLOCK\n")
+        assertThat(events).hasSize(2)
+    }
+
+    @Test
     fun `a hook that names no harness reaches none`() {
         listen()
 

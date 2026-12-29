@@ -70,6 +70,8 @@ enum class Moment(
  * @param running the subagents the harness says are still at work in the background, or null when it does not say
  * @param listed every background task the harness lists, each as its type, status and id, for the event log
  * @param output what the tool call printed, for a harness whose reply to a tool call replaces that
+ * @param mark what tells this event from any other of its moment in the session, for a harness that may run a hook twice for
+ * one event, or null when its events carry nothing of the kind
  * @param proposed the content an edited file will have once the tool call succeeds, given what it holds now, or null when that
  * cannot be known before the call runs
  */
@@ -87,6 +89,7 @@ class Event(
     val running: Set<String>?,
     val listed: List<String>,
     val output: String? = null,
+    val mark: String? = null,
     val proposed: (current: String?) -> String?,
 )
 
@@ -161,10 +164,13 @@ sealed interface Handler {
  *
  * @property directory the environment variable the harness gives the session's directory in, for a harness whose events may
  * not name it, or null to take the directory the hook runs in
+ * @property unless an environment variable another harness sets when it runs this harness's hooks as its own. The hook says
+ * nothing where it is set, since that harness's own hooks tell the worker of the session
  */
 class Command(
     override val timeout: Int,
-    val directory: String? = null
+    val directory: String? = null,
+    val unless: String? = null,
 ) : Handler
 
 /** Posts the event to the worker over loopback HTTP. */

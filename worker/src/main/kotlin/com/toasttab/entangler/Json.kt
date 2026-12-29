@@ -15,6 +15,7 @@
 
 package com.toasttab.entangler
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import java.io.ByteArrayOutputStream
@@ -22,6 +23,17 @@ import java.io.InputStream
 
 internal fun parseObject(text: String): JsonObject? =
     runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull()
+
+/** The object [text] holds when it is JSON but for comments and trailing commas, as some tools let their settings be. */
+internal fun parseCommented(text: String): JsonObject? =
+    runCatching { COMMENTED.parseToJsonElement(text) as? JsonObject }.getOrNull()
+
+@OptIn(ExperimentalSerializationApi::class)
+private val COMMENTED =
+    Json {
+        allowComments = true
+        allowTrailingComma = true
+    }
 
 /**
  * Reads one complete JSON object from [input] by tracking brace depth, so the caller does not need the peer to close its side.

@@ -18,16 +18,19 @@ package com.toasttab.entangler.harness.devin
 import com.toasttab.entangler.harness.Command
 import com.toasttab.entangler.harness.Hook
 import com.toasttab.entangler.harness.HookHarness
+import com.toasttab.entangler.harness.HookPayload
 import com.toasttab.entangler.harness.Moment
 import com.toasttab.entangler.harness.Setup
 import com.toasttab.entangler.harness.ToolCall
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
 /**
  * Devin. Every hook goes through the launcher, because Devin supports command and prompt hooks only. Local CLI and Desktop read
  * user-level hooks from `~/.config/devin/config.json`; cloud sessions load the same hook definitions from a plugin's `hooks.json`.
- * A held stop uses `decision: block` with a reason.
+ * A held stop uses `decision: block` with a reason. A person who has both the user-level hooks and a plugin that carries them
+ * gets every event twice, so each event is marked with the tool call or prompt it belongs to.
  */
 class Devin : HookHarness() {
     override val name = "devin"
@@ -49,6 +52,12 @@ class Devin : HookHarness() {
             changed = "Devin: no additional setup. New sessions pick the hooks up.",
         )
 
+    override fun mark(payload: HookPayload): String? {
+        val told = payload.raw?.let { decode(Told.serializer(), it) } ?: return null
+        val marks = listOfNotNull(told.call, told.prompt, told.source)
+        return if (marks.isEmpty()) null else (marks + payload.stopHookActive).joinToString(" ")
+    }
+
     override fun call(tool: String, input: JsonObject): ToolCall =
         when (tool) {
             "exec" -> decode(ExecInput.serializer(), input)?.let { ToolCall.Shell(it.command, it.workdir) } ?: ToolCall.Shell(null)
@@ -59,6 +68,14 @@ class Devin : HookHarness() {
             else -> ToolCall.Other
         }
 }
+
+/** What in a payload tells one event from another: the tool call, the prompt being answered, and how the session began. */
+@Serializable
+private class Told(
+    @SerialName("tool_use_id") val call: String? = null,
+    @SerialName("prompt_id") val prompt: String? = null,
+    val source: String? = null,
+)
 
 @Serializable
 private class ExecInput(

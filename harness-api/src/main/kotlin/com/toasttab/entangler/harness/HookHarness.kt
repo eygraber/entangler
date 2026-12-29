@@ -39,6 +39,14 @@ abstract class HookHarness : Harness {
      */
     protected open val holdsWithContext = false
 
+    /**
+     * What tells the event [payload] describes from any other of its moment in the session, or null when the harness's events
+     * carry nothing of the kind. A harness that can load the same hooks from two places gives one, and the worker then
+     * answers the second telling of an event with nothing.
+     */
+    protected open fun mark(payload: HookPayload): String? =
+        null
+
     /** [input] as [shape] describes it, with fields the shape does not name ignored, or null when it is not of that shape. */
     protected fun <T> decode(shape: DeserializationStrategy<T>, input: JsonObject): T? =
         try {
@@ -108,6 +116,7 @@ abstract class HookHarness : Harness {
                 ?.filter { it.type == "subagent" && (it.status ?: "running") == "running" }
                 ?.mapNotNullTo(mutableSetOf()) { it.id },
             listed = payload.backgroundTasks.orEmpty().map { "${it.type}:${it.status}:${it.id}" },
+            mark = mark(payload),
             proposed = { current -> proposed(call, current) },
         )
     }

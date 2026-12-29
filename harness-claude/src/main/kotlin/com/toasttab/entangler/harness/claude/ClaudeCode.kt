@@ -39,8 +39,8 @@ class ClaudeCode : HookHarness() {
             owned = false,
             hooks =
             listOf(
-                Hook(Moment.SESSION_START, null, Command(15)),
-                Hook(Moment.PROMPT, null, Command(15)),
+                Hook(Moment.SESSION_START, null, Command(15, unless = RUN_BY_DEVIN)),
+                Hook(Moment.PROMPT, null, Command(15, unless = RUN_BY_DEVIN)),
                 Hook(Moment.BEFORE_TOOL, "Edit|Write|MultiEdit|Bash", Http(30)),
                 Hook(Moment.AFTER_TOOL, null, Http(5)),
                 Hook(Moment.STOP, null, Http(60)),
@@ -62,3 +62,6 @@ class ClaudeCode : HookHarness() {
             else -> ToolCall.Other
         }
 }
+
+/** What Devin sets for a hook it runs. Devin runs the command hooks in Claude Code's settings beside its own. */
+private const val RUN_BY_DEVIN = "DEVIN_TRACEPARENT"
