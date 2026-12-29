@@ -36,7 +36,9 @@ import com.toasttab.entangler.workspace.readCommitted
 import com.toasttab.entangler.workspace.readDeleted
 import com.toasttab.entangler.workspace.readSource
 import com.toasttab.entangler.workspace.readTreeState
+import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.io.path.readText
 
 /**
  * What the agent is told about a shell command that asks Gradle for tasks the analyzers repeat. The command runs as it is.
@@ -84,15 +86,18 @@ internal class GradleAdvice(
      * What to tell the agent about the Gradle tasks [event]'s shell command asks for that repeat the analyzers: that they found
      * nothing in what the branch changes, so the tasks were not needed, or what they found, each finding once.
      *
-     * @return null when the command asks for no such task, or runs in more than one checkout or in none
+     * @return null when the command asks for no such task, or it or a script it runs is in more than one checkout or in none
      */
     fun advise(session: Session, event: Event): Advice? {
         val command = event.command.orEmpty()
-        val asked = gradleTasks(command).ifEmpty { return null }
+        val asked = runCatching { gradleAsked(command, event.cwd, ::script) }.getOrNull()?.takeIf { it.tasks.isNotEmpty() } ?: return null
         val worktree = event.cwd?.let { worktrees.ranIn(command, it) } ?: return null
+        if (asked.scripts.any { worktrees.ranIn(it.text, it.directory) != worktree }) {
+            return null
+        }
         val table = wirings.of(worktree).tasks
-        val covered = asked.distinct().filter { it in table.covered }.associateWith(table.covered::getValue).ifEmpty { return null }
-        val review = review(session, worktree, table, covered, gradleTaskPaths(command))
+        val covered = asked.tasks.distinct().filter { it in table.covered }.associateWith(table.covered::getValue).ifEmpty { return null }
+        val review = review(session, worktree, table, covered, asked.paths)
         val findings = review.findings
         val verdict =
             when {
@@ -118,6 +123,10 @@ internal class GradleAdvice(
         session.reviewed += shown.map { "${it.relPath}|${it.finding}" }
         return Advice(wording.found(review.answered, shown, untold.size - shown.size).takeIf { shown.isNotEmpty() }, shown, record)
     }
+
+    /** What the script at [file] holds, for a command that runs it, or null when it is no file or holds more than a script that is read does. */
+    private fun script(file: Path): String? =
+        runCatching { file.takeIf { Files.isRegularFile(it) && Files.size(it) <= MAX_SCRIPT_BYTES }?.readText() }.getOrNull()
 
     /**
      * Runs the analyzers behind [covered], Gradle tasks with the analyzers each runs, on the source files the branch changes. A
@@ -252,5 +261,6 @@ internal class GradleAdvice(
 }
 
 private const val NOT_SYNCED = "a build is not synced as the checkout is now"
+private const val MAX_SCRIPT_BYTES = 65_536
 private const val MAX_REVIEWED = 400
 private const val MAX_REVIEWED_COMPILING = 40

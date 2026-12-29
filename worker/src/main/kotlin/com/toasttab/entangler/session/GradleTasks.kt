@@ -15,43 +15,457 @@
 
 package com.toasttab.entangler.session
 
-/**
- * The Gradle tasks a shell command asks for, without their project paths: `./gradlew :app:detekt --tests 'a.*'` asks for
- * `detekt`. Tasks excluded with `-x` are not asked for, and Gradle named inside a quoted string or a heredoc is not run. Nor are
- * the tasks of a Gradle that is pointed at another directory: which build that is, is the shell's to resolve.
- */
-internal fun gradleTasks(command: String): List<String> =
-    gradleTaskPaths(command).map { it.substringAfterLast(':') }
+import java.nio.file.Path
 
-/** [gradleTasks] with the project path the command gives each task: `:app:detekt` where it says so, and `detekt` where it does not. */
+/**
+ * A script a shell command runs.
+ *
+ * @property directory the directory the shell is in when it runs the script
+ * @property text what the script holds
+ */
+internal class Script(
+    val directory: Path,
+    val text: String
+)
+
+/**
+ * What a shell command asks Gradle for.
+ *
+ * @property paths the tasks with the project path the command gives each: `:app:detekt` where it says so, and `detekt` where
+ * it does not
+ * @property scripts the scripts the command runs that ask for some of them
+ */
+internal class GradleAsked(
+    val paths: List<String>,
+    val scripts: List<Script>
+) {
+    /** The tasks without their project paths. */
+    val tasks = paths.map { it.substringAfterLast(':') }
+}
+
+/**
+ * The Gradle tasks a shell command run in [directory] asks for: `./gradlew :app:detekt --tests 'a.*'` asks for `detekt`. Tasks
+ * excluded with `-x` are not asked for, and Gradle named inside a quoted string, a comment or a here-document that is only
+ * written is not run. Nor are the tasks of a Gradle that is pointed at another directory: which build that is, is the shell's
+ * to resolve.
+ *
+ * The command is followed as the shell runs it where that is certain: a variable it sets to a plain value stands for that
+ * value, a `for` loop over plain words runs once for each, and a script it runs is read, from the here-document the command
+ * writes it with or else with [read], which is given the file and answers null for one it does not read. Where it is not
+ * certain, as with a variable the command does not set or sets under a condition, the word is not a task. Of a script only
+ * the Gradle that runs whatever its conditions come to is taken. A command the grammar here cannot follow to its end asks for
+ * nothing.
+ */
+internal fun gradleAsked(command: String, directory: Path?, read: (Path) -> String?): GradleAsked {
+    val shell = Followed(read)
+    shell.run(command, Scope(mutableMapOf(), directory), nested = false)
+    return if (shell.certain) GradleAsked(shell.paths, shell.scripts) else GradleAsked(emptyList(), emptyList())
+}
+
+/** The tasks [gradleAsked] finds in a command that runs no script, without their project paths. */
+internal fun gradleTasks(command: String): List<String> =
+    gradleAsked(command, null) { null }.tasks
+
+/** The tasks [gradleAsked] finds in a command that runs no script, with their project paths. */
 internal fun gradleTaskPaths(command: String): List<String> =
-    GRADLE
-        .findAll(command.replace(HEREDOC, " $3\n").replace(QUOTED, " quoted "))
-        .flatMap { invocation ->
-            val words = invocation.groupValues[1].split(SPACE).filter(String::isNotEmpty)
-            if (words.any(ELSEWHERE::contains)) {
-                return@flatMap emptyList()
-            }
-            words.filterIndexed { index, word ->
-                !word.startsWith("-") && words.getOrNull(index - 1) !in OPTIONS_WITH_A_VALUE && TASK.matches(word)
+    gradleAsked(command, null) { null }.paths
+
+/** What a shell knows at one point of a command: its variables, with null for one whose value is not certain, and its directory. */
+private class Scope(
+    val variables: MutableMap<String, String?>,
+    var directory: Path?
+) {
+    fun copy(): Scope =
+        Scope(variables.toMutableMap(), directory)
+}
+
+private sealed interface Step
+
+/** A subshell's start or end. */
+private class Paren(
+    val opens: Boolean
+) : Step
+
+/**
+ * A command with its words and redirections, each with the word that names its file.
+ *
+ * @property before the operator before it
+ * @property after the operator after it
+ */
+private class Simple(
+    val words: List<Word>,
+    val redirects: List<Pair<Redirect, Word?>>,
+    val before: String,
+    val after: String
+) : Step {
+    /** The keywords it starts with. */
+    val leading = words.takeWhile { it.plain in KEYWORDS }.mapNotNull { it.plain }
+
+    /** Its words after those. */
+    val said = words.drop(leading.size)
+}
+
+/** A `for` loop: the variable it sets to each of [values] in turn, and where among the steps its `done` is. */
+private class Loop(
+    val name: String,
+    val values: List<String>,
+    val end: Int
+)
+
+/** A variable a word sets, with whether the word adds to it and the pieces of the value. */
+private class Assignment(
+    val name: String,
+    val adds: Boolean,
+    val value: List<Piece>
+)
+
+/** Follows a shell command as far as it is certain what runs, and notes the tasks it asks Gradle for. */
+private class Followed(
+    private val read: (Path) -> String?
+) {
+    val paths = mutableListOf<String>()
+    val scripts = mutableListOf<Script>()
+
+    /** Whether the command could be followed to its end. */
+    var certain = true
+        private set
+
+    /** What the command writes to each file before it may run it, or null where that is not certain. */
+    private val written = mutableMapOf<Path, String?>()
+
+    /** Whether the command writes a file that cannot be named here, after which no file is known to be as it is on disk. */
+    private var blind = false
+    private var ran = 0
+    private var followed = 0
+
+    /** Runs [text] in [scope]. A script, which is [nested], runs no scripts of its own. */
+    fun run(text: String, scope: Scope, nested: Boolean) {
+        val lexer = Lexer(text)
+        val tokens = lexer.list()
+        certain = certain && lexer.whole
+        run(steps(tokens), scope, nested, maybe = false)
+    }
+
+    private fun steps(tokens: List<Token>): List<Step> {
+        val steps = mutableListOf<Step>()
+        val words = mutableListOf<Word>()
+        val redirects = mutableListOf<Pair<Redirect, Word?>>()
+        var before = ""
+        var naming: Redirect? = null
+        for (token in tokens) {
+            when (token) {
+                is Word ->
+                    if (naming == null) {
+                        words += token
+                    } else {
+                        redirects += naming to token
+                        naming = null
+                    }
+
+                is Redirect ->
+                    if (token.heredoc == null) {
+                        naming = token
+                    } else {
+                        redirects += token to null
+                    }
+
+                is Operator -> {
+                    if (words.isNotEmpty() || redirects.isNotEmpty()) {
+                        steps += Simple(words.toList(), redirects.toList(), before, token.text)
+                        words.clear()
+                        redirects.clear()
+                    }
+                    before = token.text
+                    naming = null
+                    if (token.text == "(" || token.text == ")") {
+                        steps += Paren(token.text == "(")
+                    }
+                }
             }
         }
-        .filterNot { it == "quoted" }
-        .toList()
+        if (words.isNotEmpty() || redirects.isNotEmpty()) {
+            steps += Simple(words, redirects, before, "")
+        }
+        return steps
+    }
 
-private val HEREDOC = Regex("""<<-?\s*(['"]?)(\w+)\1([^\n]*)\n.*?\n[ \t]*\2(?=\n|$)""", RegexOption.DOT_MATCHES_ALL)
-private val QUOTED = Regex("""'[^']*'|"(?:\\.|[^"\\])*"""")
-private val GRADLE =
-    Regex(
-        """(?:^|[;&|(\n])\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:(?:time|nohup|exec|command|caffeinate(?:\s+-\w+)*|timeout\s+\S+)\s+)*(?:\S*/)?gradlew?(?=\s)([^;&|\n<>()]*)"""
-    )
+    /** Runs [steps] in [scope]. What they set is not certain when they [maybe] run. */
+    private fun run(steps: List<Step>, scope: Scope, nested: Boolean, maybe: Boolean) {
+        val scopes = ArrayDeque(listOf(scope))
+        var blocks = 0
+        var index = 0
+        while (index < steps.size && certain) {
+            val step = steps[index++]
+            val within = scopes.last()
+            when (step) {
+                is Paren ->
+                    if (step.opens) {
+                        scopes.addLast(within.copy())
+                    } else if (scopes.size > 1) {
+                        scopes.removeLast()
+                    }
+
+                is Simple -> {
+                    certain = ++ran <= MAX_STEPS
+                    val unsure = maybe || blocks > 0
+                    blocks = (blocks + step.leading.count { it in OPENING } - step.leading.count { it in CLOSING }).coerceAtLeast(0)
+                    val loops = step.said.firstOrNull()?.plain == "for"
+                    val loop = if (loops && !unsure) loop(step, steps, index, within) else null
+                    if (loop != null) {
+                        for (value in loop.values) {
+                            within.variables[loop.name] = value
+                            run(steps.subList(index, loop.end), within, nested, maybe = false)
+                        }
+                        index = loop.end + 1
+                    } else if (loops) {
+                        step.said.getOrNull(1)?.plain?.let { within.variables[it] = null }
+                        blocks++
+                    } else {
+                        execute(step, within, nested, unsure || step.before == "||")
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * The loop that [step] begins, whose body starts at [from], when it is certain how often it runs: it names its variable
+     * and the words it takes in turn, and a `done` ends it.
+     */
+    private fun loop(step: Simple, steps: List<Step>, from: Int, scope: Scope): Loop? {
+        val name = step.said.getOrNull(1)?.plain?.takeIf { NAME.matches(it) && step.said.getOrNull(2)?.plain == "in" } ?: return null
+        val values = step.said.drop(3).flatMap { fields(it, scope) }
+        val end = done(steps, from) ?: return null
+        return Loop(name, values.filterNotNull(), end).takeIf { values.size == it.values.size && values.size <= MAX_VALUES }
+    }
+
+    /** Where the `done` is that ends the loop whose body starts at [from], or null when there is none. */
+    private fun done(steps: List<Step>, from: Int): Int? {
+        var loops = 0
+        for (index in from until steps.size) {
+            val step = steps[index] as? Simple ?: continue
+            for (word in step.leading + listOfNotNull(step.said.firstOrNull()?.plain)) {
+                if (word in LOOPS) {
+                    loops++
+                } else if (word == "done" && loops-- == 0) {
+                    return index
+                }
+            }
+        }
+        return null
+    }
+
+    private fun execute(step: Simple, scope: Scope, nested: Boolean, maybe: Boolean) {
+        step.said.flatMap { it.inner }.forEach { run(steps(it), scope.copy(), nested, maybe) }
+        val unsure = maybe || step.before == "|" || step.after == "|" || step.after == "&" || step.after == "("
+        val set = step.said.takeWhile { assignment(it) != null }
+        val declares = step.said.firstOrNull()?.plain in DECLARING
+        if (declares || set.size == step.said.size) {
+            step.said.mapNotNull(::assignment).forEach { assign(it, scope, unsure) }
+            return
+        }
+        val command = unwrapped(step.said.drop(set.size).flatMap { fields(it, scope) })
+        wrote(step, command, scope, unsure)
+        val first = command.firstOrNull() ?: return
+        val named = command.drop(1)
+        when {
+            first == "cd" -> {
+                val into = named.firstOrNull()?.takeIf { !maybe && !UNRESOLVED.containsMatchIn(it) }
+                scope.directory = into?.let { scope.directory?.resolve(it)?.normalize() }
+            }
+
+            first == "pushd" || first == "popd" -> scope.directory = null
+
+            first == "unset" || first == "read" -> named.filterNotNull().forEach { scope.variables[it] = null }
+
+            GRADLE.matches(first) -> paths += tasks(named).takeIf { !nested || !maybe }.orEmpty()
+
+            nested -> Unit
+
+            first.substringAfterLast('/') in SHELLS -> interpreted(step, named, scope)
+
+            '/' in first -> {
+                val text = text(first, scope)
+                if (text != null && (SCRIPT.containsMatchIn(first) || SHELL_LINE.containsMatchIn(text.lineSequence().first()))) {
+                    script(text, scope)
+                }
+            }
+        }
+    }
+
+    private fun assignment(word: Word): Assignment? {
+        val first = word.pieces.firstOrNull() as? Text ?: return null
+        val match = ASSIGNED.matchEntire(first.text)?.takeIf { !first.quoted } ?: return null
+        return Assignment(
+            match.groupValues[1],
+            match.groupValues[2] == "+",
+            listOf(Text(match.groupValues[3], quoted = false)) + word.pieces.drop(1)
+        )
+    }
+
+    private fun assign(assignment: Assignment, scope: Scope, unsure: Boolean) {
+        val said = if (unsure) null else assignment.value.map { piece(it, scope) }.takeIf { null !in it }?.joinToString("")
+        val had = if (assignment.adds) scope.variables[assignment.name] else ""
+        scope.variables[assignment.name] = if (said == null || had == null) null else had + said
+    }
+
+    /** What [piece] says, or null when that is not certain. */
+    private fun piece(piece: Piece, scope: Scope): String? =
+        when (piece) {
+            is Text -> piece.text
+            is Variable -> scope.variables[piece.name]
+            Unknown -> null
+        }
+
+    /**
+     * The words the shell makes of [word], which are several when a variable it holds unquoted has spaces in it. A word is null
+     * when it is not certain.
+     */
+    private fun fields(word: Word, scope: Scope): List<String?> {
+        val fields = mutableListOf<String?>()
+        val current = StringBuilder()
+        var sure = true
+        var open = false
+
+        fun close() {
+            fields += current.toString().takeIf { sure }
+            current.clear()
+            sure = true
+            open = false
+        }
+        for (piece in word.pieces) {
+            val said = piece(piece, scope)
+            if (said == null || piece !is Variable || piece.quoted) {
+                current.append(said.orEmpty())
+                sure = sure && said != null
+                open = true
+                continue
+            }
+            said.split(SPACE).forEachIndexed { index, part ->
+                if (index > 0 && open) {
+                    close()
+                }
+                if (part.isNotEmpty()) {
+                    current.append(part)
+                    open = true
+                }
+            }
+        }
+        if (open) {
+            close()
+        }
+        return fields
+    }
+
+    /** [words] without the commands that only run the command after them. */
+    private fun unwrapped(words: List<String?>): List<String?> =
+        when (words.firstOrNull()) {
+            in WRAPPERS -> unwrapped(words.drop(1))
+            "caffeinate" -> unwrapped(words.drop(1).dropWhile { it?.startsWith("-") == true })
+            "timeout" -> unwrapped(words.drop(2))
+            else -> words
+        }
+
+    private fun tasks(words: List<String?>): List<String> {
+        if (words.any { it in ELSEWHERE }) {
+            return emptyList()
+        }
+        return words.mapIndexedNotNull { index, word ->
+            word?.takeIf { !it.startsWith("-") && words.getOrNull(index - 1) !in OPTIONS_WITH_A_VALUE && TASK.matches(it) }
+        }
+    }
+
+    /** Notes what [step] writes: the lines of a here-document that `cat` is given alone, and otherwise that the file is not known. */
+    private fun wrote(step: Simple, command: List<String?>, scope: Scope, unsure: Boolean) {
+        val outputs = step.redirects.filter { it.first.output }
+        val redirected = outputs.map { (_, word) -> word?.let { fields(it, scope).singleOrNull() } }
+        val copied = if (command.firstOrNull() == "tee") command.drop(1).filter { it?.startsWith("-") != true } else emptyList()
+        val known = !unsure && command == listOf("cat") && outputs.size == 1 && !outputs.single().first.append
+        for (target in redirected + copied) {
+            val file = target?.let { scope.directory?.resolve(it)?.normalize() }
+            if (file == null) {
+                blind = true
+            } else {
+                written[file] = heredoc(step).takeIf { known }
+            }
+        }
+    }
+
+    /** The lines [step] reads from a here-document, when the shell leaves them as they are. */
+    private fun heredoc(step: Simple): String? =
+        step.redirects.firstNotNullOfOrNull { it.first.heredoc }?.takeIf { it.literal || EXPANDED.none(it.text::contains) }?.text
+
+    /**
+     * Runs the script a shell is given as a file, or as a here-document when it names no file. A shell given a command to run
+     * is not followed.
+     */
+    private fun interpreted(step: Simple, named: List<String?>, scope: Scope) {
+        var index = 0
+        while (named.getOrNull(index)?.let { it.startsWith("-") || it.startsWith("+") } == true) {
+            val option = named[index].orEmpty()
+            if (!option.startsWith("--") && 'c' in option) {
+                return
+            }
+            index += if (option in VALUED || (!option.startsWith("--") && option.last() in "oO")) 2 else 1
+        }
+        val text = if (index < named.size) named[index]?.let { text(it, scope) } else heredoc(step)
+        text?.let { script(it, scope) }
+    }
+
+    /** What the file a command names as [path] holds when the command runs it, or null when that is not certain or it is not read. */
+    private fun text(path: String, scope: Scope): String? {
+        val file = scope.directory?.resolve(path)?.normalize() ?: return null
+        return if (file in written || blind) written[file] else read(file)
+    }
+
+    private fun script(text: String, scope: Scope) {
+        val directory = scope.directory
+        if (directory != null && followed++ < MAX_SCRIPTS) {
+            val before = paths.size
+            run(text, Scope(mutableMapOf(), directory), nested = true)
+            if (paths.size > before) {
+                scripts += Script(directory, text)
+            }
+        }
+    }
+}
+
+private val KEYWORDS: Set<String?> =
+    setOf("if", "then", "elif", "else", "fi", "do", "done", "while", "until", "case", "esac", "select", "{", "}", "!")
+private val OPENING = setOf("if", "while", "until", "case", "select")
+private val CLOSING = setOf("fi", "done", "esac")
+private val LOOPS = setOf("for", "while", "until", "select")
+private val DECLARING: Set<String?> = setOf("export", "local", "readonly", "declare", "typeset")
+private val WRAPPERS: Set<String?> = setOf("time", "nohup", "exec", "command")
+private val SHELLS = setOf("sh", "bash", "zsh", "dash", "ksh")
+
+/** The long options of a shell that take a value. Of the short ones `o` and `O` do. */
+private val VALUED = setOf("--rcfile", "--init-file")
+private val NAME = Regex("""[A-Za-z_]\w*""")
+private val ASSIGNED = Regex("""([A-Za-z_]\w*)(\+?)=(.*)""", RegexOption.DOT_MATCHES_ALL)
+private val GRADLE = Regex("""(?:\S*/)?gradlew?""")
 private val SPACE = Regex("""\s+""")
 private val TASK = Regex("""[:A-Za-z][:\w.-]*""")
-private val OPTIONS_WITH_A_VALUE =
+
+/** A file a command runs by its path that is a shell script by its name. */
+private val SCRIPT = Regex("""\.(?:sh|bash|zsh)$""")
+
+/** The first line of a file that a shell runs. */
+private val SHELL_LINE = Regex("""^#!.*[/ ](?:sh|bash|zsh|dash|ksh)\b""")
+
+/** A `cd` target only the shell can resolve: the previous directory, or a word with a home directory or a pattern in it. */
+private val UNRESOLVED = Regex("""^-|[*?\[{~]""")
+
+/** What the shell expands in a here-document whose end is not quoted. */
+private val EXPANDED = listOf("$", "`", "\\")
+private val OPTIONS_WITH_A_VALUE: Set<String?> =
     """
     -x --exclude-task --tests -I --init-script -g --gradle-user-home --max-workers --priority --console --warning-mode
     --project-cache-dir --include-build --configuration --dependency --task
     """.split(SPACE).filter(String::isNotEmpty).toSet()
 
 /** Options that run Gradle on a build in another directory. */
-private val ELSEWHERE = setOf("-p", "--project-dir", "-b", "--build-file", "-c", "--settings-file")
+private val ELSEWHERE: Set<String?> = setOf("-p", "--project-dir", "-b", "--build-file", "-c", "--settings-file")
+private const val MAX_STEPS = 5_000
+private const val MAX_VALUES = 64
+private const val MAX_SCRIPTS = 8
