@@ -46,6 +46,42 @@ class ProjectFileTest {
     }
 
     @Test
+    fun `a project file reads into its settings, its streams and its flags, with the usual for what it leaves out`() {
+        val directory = temporary()
+        val project = project(directory, """, "cap": 50, "timeout": 600, "flags": [{"pattern": "rm -rf", "note": "deletes"}]""")
+        val streams =
+            listOf(
+                Stream(name = "one", worktree = "$directory/one", harness = "claude", model = "claude-m", gradleHome = "gradle/home-1"),
+                Stream(name = "two", worktree = "$directory/two", harness = "codex", model = "openai.gpt-6.1-sol", command = "/opt/codex"),
+            )
+
+        assertThat(project.settings)
+            .isEqualTo(
+                ProjectSettings(
+                    base = "abc",
+                    tasks = "tasks.json",
+                    closing = "Close.",
+                    streams = streams,
+                    checks = mapOf("unit_tests" to "{module}:test", "lint" to "{module}:lint"),
+                    dependencyCache = "gradle/ro",
+                    cap = 50.0,
+                    timeout = 600.0,
+                    flags = listOf(Flag("rm -rf", "deletes")),
+                )
+            )
+        assertThat(project.settings.variable).isEqualTo("var")
+        assertThat(project.settings.goal).isTrue()
+        assertThat(project.settings.codexFullAccess).isTrue()
+    }
+
+    @Test
+    fun `a task reads with no kind, modules, paths or patterns when its line names none`() {
+        val project = project(temporary(), "")
+
+        assertThat(project.tasks[1]).isEqualTo(Task(id = "b", level = "heavy", prompt = "Do B."))
+    }
+
+    @Test
     fun `paths are taken from the project file's directory, with a tilde as the home`() {
         val directory = temporary()
         val project = project(directory, "")

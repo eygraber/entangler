@@ -45,6 +45,13 @@ class LoggedEventTest {
     }
 
     @Test
+    fun `a finding the agent was told reads with nothing for what its line leaves out`() {
+        val read = LoggedEvent.read("""{"session":"s","event":"Stop","told":[{"file":"A.kt","line":3},{}]}""")!!
+
+        assertThat(read.told).containsExactly(ToldFinding(file = "A.kt", line = 3), ToldFinding()).inOrder()
+    }
+
+    @Test
     fun `a line that is not an event, or has a field of the wrong type, is none`() {
         assertThat(LoggedEvent.read("not json")).isNull()
         assertThat(LoggedEvent.read("""[1]""")).isNull()

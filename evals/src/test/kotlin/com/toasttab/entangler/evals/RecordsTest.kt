@@ -106,6 +106,14 @@ class RecordsTest {
     }
 
     @Test
+    fun `what entangler did, a check, a quality grade and a timed event each read with the usual for what their line lacks`() {
+        assertThat(row<InHooks>("""{"hooks": 3}""")).isEqualTo(InHooks(hooks = 3))
+        assertThat(row<Check>("""{"passes": true}""")).isEqualTo(Check(passes = true))
+        assertThat(row<QualityGrade>("""{"run": "r", "overall": 4}""")).isEqualTo(QualityGrade(run = "r", overall = 4))
+        assertThat(row<Timed>("""{"at": 1.5}""")).isEqualTo(Timed(at = 1.5))
+    }
+
+    @Test
     fun `a grade is written with its run last, and a change that did not apply with what git said`() {
         val grade = Grade(true, NOTE, 1, 2, 3, mapOf("lint" to CHECK), false, "r")
 
