@@ -34,7 +34,6 @@ import com.toasttab.entangler.parseObject
 import com.toasttab.entangler.sha256
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.put
 import org.tomlj.Toml
 import java.io.File
 import java.io.IOException
@@ -187,22 +186,22 @@ internal class Wirings(
 
     /**
      * What is watched for a worktree, and what a change there is to bring about.
-     *
-     * @property whole whether everything the worktree's build logic is in is watched. When it is not, [need] looks again
-     * every time.
-     * @property logic where the worktree's build logic is, as the last look found it
-     * @property needed a file someone needed of each module, by the module, for asking again after a change no session made
-     * @property looking 0 when no look is set off, 1 while one runs, and more when a change came while it ran
      */
     private class Watched(
         val watch: Watch
     ) {
+        /** Whether everything the worktree's build logic is in is watched. When it is not, [need] looks again every time. */
         @Volatile
         var whole = false
 
+        /** Where the worktree's build logic is, as the last look found it. */
         @Volatile
         var logic = Logic(emptySet(), emptySet(), emptySet(), emptySet())
+
+        /** A file someone needed of each module, by the module, for asking again after a change no session made. */
         val needed = ConcurrentHashMap<String, String>()
+
+        /** 0 when no look is set off, 1 while one runs, and more when a change came while it ran. */
         val looking = AtomicInteger()
     }
 
@@ -239,7 +238,7 @@ internal class Wirings(
         Caffeine
             .newBuilder()
             .maximumWeight(MODEL_CHARACTERS_KEPT)
-            .weigher<Path, Loaded> { _, it -> it.characters }
+            .weigher<Path, Loaded> { _, loaded -> loaded.characters }
             .executor(Runnable::run)
             .build<Path, Loaded>()
     private val attempts = ConcurrentHashMap<String, Attempt>()
@@ -812,7 +811,7 @@ internal class Wirings(
                 ?.projects
                 .orEmpty()
                 .map { it to ProjectReport.of(it) }
-                .filter { (_, report) -> (report.dir to report.scriptHash) !in fresh }
+                .filter { (_, report) -> Pair(report.dir, report.scriptHash) !in fresh }
                 .groupBy { (_, report) -> report.dir }
                 .values
                 .flatMap { variants -> variants.sortedByDescending { (_, report) -> report.synced }.take(VARIANTS_KEPT - 1) }
@@ -974,8 +973,6 @@ private const val OFFLINE = "offline mode"
 private const val WENT_WRONG = "* What went wrong:"
 private const val TRY = "* Try:"
 private const val FAILURE_LENGTH = 1_200
-
-private const val FORMAT = "format"
 
 /** Names how a stored model is laid out. */
 private const val MODEL_FORMAT = 3

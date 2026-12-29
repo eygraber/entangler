@@ -66,7 +66,7 @@ internal class Toolchain(
 
     /** The artifact at [relPath] as built in this worktree, else the most recently built copy among the donors. */
     fun built(worktree: Worktree, relPath: String): Path? =
-        artifacts.get(worktree.root to relPath) {
+        artifacts.get(worktree.root to relPath) { _ ->
             val roots = worktree.buildRoots()
             roots.first().resolve(relPath).takeIf { it.exists() }
                 ?: roots.map { it.resolve(relPath) }.filter { it.exists() }.maxByOrNull { Files.getLastModifiedTime(it) }

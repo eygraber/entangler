@@ -66,7 +66,7 @@ private fun ProjectReader.spotless(states: MutableMap<String, String>): Entry? {
     val lib = sortedSetOf<String>()
     val formats =
         (spotless.field("formats") as Map<*, *>?).orEmpty().map { (name, format) ->
-            val base = "spotless${(name as String).replaceFirstChar(Char::uppercaseChar)}"
+            val base = "spotless${(checkNotNull(name) as String).replaceFirstChar(Char::uppercaseChar)}"
             val entry = entry("name" to name)
             try {
                 val steps = task(base).read<Any>("stepsInternalRoundtrip").read<List<Any>>("steps")
@@ -76,7 +76,7 @@ private fun ProjectReader.spotless(states: MutableMap<String, String>): Entry? {
             } catch (failure: Exception) {
                 entry["unable"] = unable(failure)
             }
-            entry["ending"] = (format!!.field("lineEndings") ?: spotless.read<Any>("lineEndings")).toString()
+            entry["ending"] = (checkNotNull(format).field("lineEndings") ?: spotless.read<Any>("lineEndings")).toString()
             entry["encoding"] = (format.field("encoding") ?: spotless.read<Any>("encoding")).toString()
             val targets = trees(format.field("target"))
             val excluded = trees(format.field("targetExclude"))
@@ -120,15 +120,15 @@ private fun frozen(step: Any, roots: List<String>, states: MutableMap<String, St
  * Writes a Spotless step so that it can be read in any checkout of the repository: a file inside one of [roots] is written as the
  * same path under a mark that stands for the checkout. A step may hold a file as its path, so a string that names a file counts
  * too.
- *
- * @property local the files inside the checkout that the step names, relative to it
- * @property fetched the files outside the checkout that the step names, which Gradle fetched
  */
 internal class Freezer(
     out: OutputStream,
     private val roots: List<String>
 ) : ObjectOutputStream(out) {
+    /** The files inside the checkout that the step names, relative to it. */
     val local: SortedSet<String> = sortedSetOf()
+
+    /** The files outside the checkout that the step names, which Gradle fetched. */
     val fetched: SortedSet<String> = sortedSetOf()
 
     init {

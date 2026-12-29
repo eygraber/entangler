@@ -55,8 +55,8 @@ private class Flagging : FormatterStep {
         return null
     }
 
-    override fun close() {
-    }
+    override fun close() =
+        Unit
 }
 
 private class Throwing : FormatterStep {
@@ -66,8 +66,8 @@ private class Throwing : FormatterStep {
     override fun format(rawUnix: String, file: File): String =
         error("not source yet")
 
-    override fun close() {
-    }
+    override fun close() =
+        Unit
 }
 
 /** Rewrites nothing and cannot say what it would report. */
@@ -81,8 +81,8 @@ private class Unreporting : FormatterStep {
     override fun lint(content: String, file: File): List<Lint> =
         error("cannot check")
 
-    override fun close() {
-    }
+    override fun close() =
+        Unit
 }
 
 /** Puts the content of [read] in front of the file's. */
@@ -95,8 +95,8 @@ private class Heading(
     override fun format(rawUnix: String, file: File): String =
         read.readText() + rawUnix
 
-    override fun close() {
-    }
+    override fun close() =
+        Unit
 }
 
 /** Answers with what the file it is handed holds, whatever content comes with it. */
@@ -107,8 +107,8 @@ private class Reading : FormatterStep {
     override fun format(rawUnix: String, file: File): String =
         file.readText()
 
-    override fun close() {
-    }
+    override fun close() =
+        Unit
 }
 
 /** Puts the path of the file it is handed in front of the content. */
@@ -119,8 +119,8 @@ private class Naming : FormatterStep {
     override fun format(rawUnix: String, file: File): String =
         "${file.path}\n$rawUnix"
 
-    override fun close() {
-    }
+    override fun close() =
+        Unit
 }
 
 /** Puts what [read] held when the step first ran in front of the content. */
@@ -135,8 +135,8 @@ private class Remembering(
     override fun format(rawUnix: String, file: File): String =
         (held ?: read.readText().also { held = it }) + rawUnix
 
-    override fun close() {
-    }
+    override fun close() =
+        Unit
 }
 
 /** The names of the [Closing] steps that were closed. */
@@ -172,8 +172,8 @@ private class Outdated : FormatterStep {
     override fun lint(content: String, file: File): List<Lint> =
         throw NoSuchMethodError("FormatterStep.lint")
 
-    override fun close() {
-    }
+    override fun close() =
+        Unit
 }
 
 /** Fails as a virtual machine that has run out of memory does. */
@@ -184,8 +184,8 @@ private class Exhausting : FormatterStep {
     override fun format(rawUnix: String, file: File): String =
         throw OutOfMemoryError("no memory left")
 
-    override fun close() {
-    }
+    override fun close() =
+        Unit
 }
 
 private const val FILE = "/checkout/src/A.kt"

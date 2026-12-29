@@ -229,7 +229,7 @@ internal class BufAnalyzer(
      * repository ignores and does not walk a whole checkout to find a few files.
      */
     private fun files(directory: Path, tracked: Boolean): List<Path> =
-        listings.get(directory to tracked) {
+        listings.get(directory to tracked) { _ ->
             if (tracked) {
                 val wanted = listOf("*.$PROTO") + BUF_SETTINGS.flatMap { listOf(it, "*/$it") }
                 host.processes

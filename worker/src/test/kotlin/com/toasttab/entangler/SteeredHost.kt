@@ -137,7 +137,7 @@ internal class SteeredBuild(
 internal class SteeredHost(
     private val real: Host,
     override val build: SteeredBuild,
-    private val pool: ScriptedTools<*>
+    pool: ScriptedTools<*>
 ) : Host by real {
     /** The keys of the kept trees an analyzer released, in order. */
     val released = mutableListOf<String>()

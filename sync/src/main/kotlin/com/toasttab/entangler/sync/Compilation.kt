@@ -84,7 +84,6 @@ internal fun ProjectReader.compilation(): Compilation {
 /**
  * Where a task writes or reads a lint model.
  *
- * @property unusual 1 unless the task is of a variant the project's `lint` task runs
  * @property kind 0 for the task that writes the model and 1 for one that reads it
  */
 private class LintModel(
@@ -93,6 +92,7 @@ private class LintModel(
     val task: String,
     val directory: String
 ) {
+    /** 1 unless the task is of a variant the project's `lint` task runs. */
     val unusual = if (usual.any { task.lowercase().contains(it.lowercase()) }) 0 else 1
 }
 
@@ -148,7 +148,8 @@ private fun ProjectReader.libraries(variants: List<String>, kinds: List<String>,
                                 view.componentFilter { it is ModuleComponentIdentifier }
                                 view.attributes { it.attribute(ARTIFACT_TYPE, type) }
                             }
-                            .files.files
+                            .files
+                            .files
 
                     val projects =
                         configuration.incoming.resolutionResult.allComponents
@@ -270,7 +271,8 @@ private fun only(configuration: Configuration, components: Set<String>): List<St
                 view.componentFilter { it is ModuleComponentIdentifier && "$LIBRARY${it.group}:${it.module}" in components }
                 view.attributes { it.attribute(ARTIFACT_TYPE, ANDROID_CLASSES) }
             }
-            .files.files
+            .files
+            .files
     return components.sorted() + jars.map { it.path }
 }
 

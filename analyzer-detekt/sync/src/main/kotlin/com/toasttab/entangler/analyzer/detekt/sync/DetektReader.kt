@@ -52,7 +52,7 @@ class DetektReader : SectionReader {
     /** Null when no detekt task of the project has sources. */
     override fun read(reader: ProjectReader): Section? {
         val tasks = reader.detektTasks(hashMapOf())
-        tasks.forEach { reader.analysis[it["name"] as String] = if (it["typed"] == true) "detekt-tr" else "detekt" }
+        tasks.forEach { reader.analysis[checkNotNull(it["name"]) as String] = if (it["typed"] == true) "detekt-tr" else "detekt" }
         if (tasks.isEmpty()) {
             return null
         }
@@ -88,7 +88,7 @@ private fun ProjectReader.detektTasks(jars: PluginJars): List<Entry> =
                 "excludes" to detekt.excludes.toList()
             )
         }
-        .filter { (it["sources"] as List<*>).isNotEmpty() }
+        .filter { (checkNotNull(it["sources"]) as List<*>).isNotEmpty() }
 
 /**
  * What the Kotlin compiler is given for the sources [detekt] reads: the language and API versions, arguments, opt-ins and
@@ -113,7 +113,7 @@ private fun ProjectReader.compiler(detekt: Task, compile: Task?, jars: PluginJar
         compiler["pluginOptions"] =
             compile.read<Provider<List<Any>>>("pluginOptions").get().flatMap { config ->
                 @Suppress("UNCHECKED_CAST")
-                val options = call(config.javaClass.getMethod("allOptions"), config) as Map<String, List<Any>>
+                val options = checkNotNull(call(config.javaClass.getMethod("allOptions"), config)) as Map<String, List<Any>>
                 options.flatMap { (plugin, set) ->
                     set.map { "plugin:$plugin:${it.read<String>("key")}=${it.read<String>("value").replace("$checkout/", CHECKOUT)}" }
                 }
@@ -173,7 +173,7 @@ private fun ProjectReader.detekt(tasks: List<Entry>): Entry {
             "tasks" to tasks
         )
     try {
-        val first = task(tasks.first()["name"] as String)
+        val first = task(checkNotNull(tasks.first()["name"]) as String)
         detekt["classpath"] = first.read<FileCollection>("detektClasspath").files.map(::rel)
         detekt["pluginClasspath"] = first.read<FileCollection>("pluginClasspath").files.map(::rel)
     } catch (failure: Exception) {

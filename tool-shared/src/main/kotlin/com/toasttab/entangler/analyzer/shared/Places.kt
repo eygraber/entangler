@@ -51,12 +51,14 @@ class Places<P : Place>(
 
     /** The place for [key], made by [create] when there is none. The caller uses it until it calls [leave]. */
     fun enter(key: String, create: () -> P): P =
-        places.compute(key) { _, place ->
-            (place ?: create()).also {
-                it.users.incrementAndGet()
-                it.usedAt = clock.instant()
+        checkNotNull(
+            places.compute(key) { _, place ->
+                (place ?: create()).also {
+                    it.users.incrementAndGet()
+                    it.usedAt = clock.instant()
+                }
             }
-        }!!
+        )
 
     /** Ends one use of [place], then disposes the least recently used unused places beyond [limit]. */
     fun leave(place: P, limit: Int) {

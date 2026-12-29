@@ -44,6 +44,8 @@ internal class Repo(
     watching: Watching
 ) {
     private val bookkeeping = main.resolve(".git/worktrees")
+
+    @Suppress("PropertyUsedBeforeDeclaration")
     private val watch: Watch =
         watching.watch({ false }) { entry ->
             if (entry == null || entry == bookkeeping || entry.parent == bookkeeping || entry.name == LOCATION) {
@@ -59,6 +61,7 @@ internal class Repo(
     fun checkouts(): List<Path> =
         listed.get(main)
 
+    @Suppress("PropertyUsedBeforeDeclaration")
     private fun list(): List<Path> {
         val entries = bookkeeping.takeIf { it.isDirectory() }?.listDirectoryEntries().orEmpty()
         if (!watch.cover(listOf(main.resolve(".git"), bookkeeping) + entries, emptyList())) {
@@ -191,7 +194,7 @@ internal class Worktrees(
     }
 
     private fun worktree(root: Path): Worktree =
-        byRoot.computeIfAbsent(root) {
+        byRoot.computeIfAbsent(root) { _ ->
             val main = gitDirectory(root)?.toString()?.takeIf { LINKED in it }?.let { Path.of(it.substringBefore(LINKED)) }
             Worktree(root, repos.computeIfAbsent(main?.let { runCatching { it.toRealPath() }.getOrDefault(it) } ?: root) { Repo(it, watching) })
         }

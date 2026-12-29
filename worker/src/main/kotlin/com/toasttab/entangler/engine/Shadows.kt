@@ -27,6 +27,7 @@ import java.time.Duration
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteIfExists
 import kotlin.io.path.deleteRecursively
@@ -102,7 +103,7 @@ internal class Shadow(
     }
 
     /** Deletes the tree, once whoever is using it is done. */
-    @OptIn(kotlin.io.path.ExperimentalPathApi::class)
+    @OptIn(ExperimentalPathApi::class)
     fun discard() {
         turn.withLock {
             written.clear()
@@ -134,7 +135,7 @@ internal class Shadows(
             .build<String, Shadow>()
 
     /** What [block] makes of a file that holds [content] at [relPath] in a tree of its own, which is deleted afterwards. */
-    @OptIn(kotlin.io.path.ExperimentalPathApi::class)
+    @OptIn(ExperimentalPathApi::class)
     fun <T> copy(relPath: String, content: String, block: (Path) -> T): T {
         val root = base.resolve("shadow/${ProcessHandle.current().pid()}-${counter.incrementAndGet()}")
         val file = root.resolve(relPath)
@@ -181,7 +182,7 @@ internal class Shadows(
     }
 
     /** Deletes every tree an earlier worker left behind. */
-    @OptIn(kotlin.io.path.ExperimentalPathApi::class)
+    @OptIn(ExperimentalPathApi::class)
     fun clear() {
         base.resolve("shadow").deleteRecursively()
     }

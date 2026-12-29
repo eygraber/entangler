@@ -46,11 +46,11 @@ class Unread(
         /** The tasks read nothing the analyzer here does not. */
         val NOTHING = Unread()
 
+        private val EVERYTHING = Patterns(emptyList(), emptyList())
+
         /** The files at [paths], whatever they are. */
         fun files(paths: Collection<String>): List<Tree> =
             paths.distinct().map { Tree(it, EVERYTHING) }
-
-        private val EVERYTHING = Patterns(emptyList(), emptyList())
     }
 }
 
