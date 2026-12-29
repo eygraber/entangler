@@ -25,7 +25,6 @@ import kotlinx.serialization.json.decodeFromJsonElement
  * not name is ignored, a null where a value is required is the value's default, and a number or a boolean reads as text where
  * text is expected. Throws a `SerializationException` when the section is of another shape, which leaves the section out.
  */
-@Suppress("NoRawJson")
 inline fun <reified T> JsonObject.reported(): T =
     REPORTS.decodeFromJsonElement<T>(this)
 

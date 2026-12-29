@@ -211,7 +211,6 @@ internal class FormattedBuild(
         WiringReader(builtIn.parsers).project("", ProjectReport.of(parseObject(reported.resolve("%other.json").readText())!!))
 
     /** The Spotless step the last sync wrote as [id]. */
-    @Suppress("NoRawJson")
     fun state(id: String): JsonObject =
         parseObject(reported.resolve("shared/spotless/$id.json").readText())!!
 }

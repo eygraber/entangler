@@ -64,7 +64,6 @@ internal class WiringReader(
         )
 
     /** What the sections share, as [stored] holds it by the reader's id and then by its own, each read by the reader's parser. */
-    @Suppress("NoRawJson")
     fun shared(stored: Map<String, Map<String, JsonObject>>): Map<String, Map<String, Any>> =
         stored
             .mapNotNull { (section, held) ->
@@ -93,7 +92,6 @@ internal class WiringReader(
             generates = report.generates,
         )
 
-    @Suppress("NoRawJson")
     private fun sections(reported: Map<String, JsonObject>): Map<String, Any> =
         reported
             .mapNotNull { (id, section) ->
@@ -227,7 +225,6 @@ internal class StoredFollow(
  * @property sets the project's source sets, or null for a project whose sync did not say
  * @property synced when it was synced, in epoch milliseconds
  */
-@Suppress("NoRawJson")
 @Serializable
 internal class ProjectReport(
     val path: String = "",
@@ -258,7 +255,6 @@ internal class ProjectReport(
  *
  * @property apart how the variants differ, which names the usual variant as `from` and each other one by its kind
  */
-@Suppress("NoRawJson")
 @Serializable
 internal class CompileReport(
     val models: List<String> = emptyList(),

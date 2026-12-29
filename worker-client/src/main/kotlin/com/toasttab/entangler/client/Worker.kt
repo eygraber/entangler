@@ -116,7 +116,6 @@ class Worker(
  * The id of the session a harness printed [events] for: the first id one of them names, in a field for a session's id or as
  * the `id` of a record whose `type` is `session`.
  */
-@Suppress("NoRawJson")
 fun sessionOf(events: List<JsonObject>): String? =
     events.firstNotNullOfOrNull { event ->
         val keys = if (event.text("type") == SESSION_RECORD) SESSION_KEYS + "id" else SESSION_KEYS

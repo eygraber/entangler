@@ -223,7 +223,6 @@ internal class ScriptedModel(
 }
 
 /** Makes [directory] an empty Claude Code home with [settings] alone. */
-@Suppress("NoRawJson")
 internal fun scriptedHome(directory: Path, settings: JsonObject) {
     deleteTree(directory)
     directory.createDirectories()

@@ -52,7 +52,6 @@ class ClaudeCode : HookHarness() {
 
     override val holdsWithContext = true
 
-    @Suppress("NoRawJson")
     override fun call(tool: String, input: JsonObject): ToolCall =
         when (tool) {
             "Bash" -> shell(input)

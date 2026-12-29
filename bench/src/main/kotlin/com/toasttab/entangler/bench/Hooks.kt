@@ -286,7 +286,6 @@ private val NOWHERE = Path.of("/nowhere/A.kt")
 /** A tool call as a harness names it in a hook event: the tool's [name] and its [input]. */
 internal class ToolUse(
     val name: String,
-    @Suppress("NoRawJson")
     val input: JsonElement
 )
 

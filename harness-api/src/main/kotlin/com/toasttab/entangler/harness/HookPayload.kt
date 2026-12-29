@@ -37,7 +37,6 @@ import kotlinx.serialization.json.decodeFromJsonElement
  * @property backgroundTasks what the harness says still runs in the background, or null when it does not say
  * @property raw the whole object as it was sent, for a harness whose format is its own
  */
-@Suppress("NoRawJson")
 @Serializable
 data class HookPayload(
     @SerialName("hook_event_name") val hookEventName: String? = null,
@@ -55,6 +54,7 @@ data class HookPayload(
     fun print(): String =
         FORMAT.encodeToString(serializer(), this)
 
+    @Suppress("NoRawJson")
     companion object {
         /** The payload [text] holds, or null when it is not JSON of this shape. */
         fun read(text: String): HookPayload? =

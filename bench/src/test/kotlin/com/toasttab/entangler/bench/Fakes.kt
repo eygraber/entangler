@@ -101,7 +101,6 @@ internal class FakeExchange : Exchange {
 }
 
 /** What the tool of a hook event was called with. */
-@Suppress("NoRawJson")
 internal fun HookPayload.input(): JsonObject =
     toolInput as JsonObject
 

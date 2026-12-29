@@ -851,7 +851,6 @@ internal class Wirings(
      * library of its groups refers to has that version. A model is for the versions those keys pin: it holds what Gradle
      * resolved with them.
      */
-    @Suppress("NoRawJson")
     private fun follows(root: Path, build: String, projects: List<ProjectReport>, shared: Map<String, Map<String, JsonObject>>): List<Follow> {
         val reader = WiringReader(roster.parsers)
         val held = reader.shared(shared).mapValues { it.value.values }
