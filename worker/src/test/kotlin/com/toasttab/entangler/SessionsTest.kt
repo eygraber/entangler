@@ -147,6 +147,22 @@ class SessionsTest {
     }
 
     @Test
+    fun `a session whose event is under way when its idle time has passed is left alone for another idle time, and rests then`() {
+        val sessions = Sessions(Duration.ofHours(1), IDLE, deadlines::now, clock, deadlines) { 0 }
+        val session = sessions.get("s")
+
+        session.turn.lock()
+        deadlines.pass(IDLE)
+        val during = session.resting
+        session.turn.unlock()
+        deadlines.pass(IDLE)
+
+        assertThat(during).isFalse()
+        assertThat(session.resting).isTrue()
+        assertThat(deadlines.size).isEqualTo(0)
+    }
+
+    @Test
     fun `each event of a session moves the time it rests at`() {
         val sessions = Sessions(Duration.ofHours(1), IDLE, deadlines::now, clock, deadlines) { 0 }
         val session = sessions.get("s")
