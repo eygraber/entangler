@@ -366,8 +366,8 @@ internal class Session(
     /** Whether the agent has been told that files it changed wait on the sync under way. */
     var awaiting = false
 
-    /** When the syncs under way that a turn's end has waited for were asked for. An end waits for a sync once. */
-    var awaited: Set<Instant> = emptySet()
+    /** What tells apart the syncing under way that a turn's end has waited for. An end waits for a build's syncing once. */
+    var awaited: Set<Any> = emptySet()
 
     /**
      * Gives up the content of each file the session changed, as it was before and as it is, with the analyses of both, and
