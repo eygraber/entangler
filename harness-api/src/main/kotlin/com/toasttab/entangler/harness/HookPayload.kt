@@ -28,6 +28,10 @@ import kotlinx.serialization.json.decodeFromJsonElement
  * What a hook sends, in the format Claude Code defined. Every field may be absent, and fields this does not name are ignored.
  *
  * @property hookEventName the event, which [event] names instead in a payload that comes through an MCP tool call
+ * @property sessionId the harness's id for the session
+ * @property agentId the subagent the event is of, absent for the session's own agent
+ * @property cwd the directory the session works in
+ * @property toolName the harness's name for the tool a tool call uses
  * @property toolInput what the tool was called with, whose shape depends on the harness and the tool
  * @property stopHookActive whether the turn or subagent that wants to end was already kept from ending once
  * @property backgroundTasks what the harness says still runs in the background, or null when it does not say
@@ -69,7 +73,10 @@ data class HookPayload(
     }
 }
 
-/** Something a harness says runs in the background of a session. A task with no [status] is taken to be running. */
+/**
+ * Something a harness says runs in the background of a session, by its [id] and the [type] the harness gives it. A task
+ * with no [status] is taken to be running.
+ */
 @Serializable
 data class BackgroundTask(
     val id: String? = null,
@@ -81,6 +88,7 @@ data class BackgroundTask(
  * What a hook prints, in the format Claude Code defined. One with nothing set prints as an empty object.
  *
  * @property decision `block` to keep a turn from ending, for the [reason] given
+ * @property hookSpecificOutput context for the agent to read, or null when there is none
  * @property systemMessage a line for the person at the keyboard
  */
 @Serializable
@@ -105,7 +113,7 @@ data class HookReply(
     }
 }
 
-/** Context a hook adds for the agent to read at the event named [hookEventName]. */
+/** Context, [additionalContext], that a hook adds for the agent to read at the event named [hookEventName]. */
 @Serializable
 data class HookOutput(
     val hookEventName: String,

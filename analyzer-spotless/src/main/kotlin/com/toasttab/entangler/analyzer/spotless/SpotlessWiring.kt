@@ -27,7 +27,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import java.util.Base64
 
-/** One step of a Spotless format, with the id its state has in the build's model. */
+/** One step of a Spotless format: its [name], and the id its [state] has in the build's model. */
 class SpotlessStep(
     val name: String,
     val state: String
@@ -36,6 +36,9 @@ class SpotlessStep(
 /**
  * One Spotless format of a project.
  *
+ * @property name the format's name in the build
+ * @property encoding the character set Spotless reads and writes the format's files in, by its name
+ * @property steps the format's steps, in the order Spotless runs them
  * @property ending the line ending Spotless leaves in the format's files, by the name Spotless has for it
  * @property unable why the sync could not read the format's steps, or null when it read them
  * @property targets what the format reads before its exclusions
@@ -49,6 +52,7 @@ class SpotlessFormat(
     val steps: List<SpotlessStep>,
     val unable: String?,
 ) {
+    /** Whether the format reads the file at [relPath]. */
     fun covers(relPath: String): Boolean =
         targets.any { it.covers(relPath) } && excluded.none { it.covers(relPath) }
 }
@@ -57,11 +61,13 @@ class SpotlessFormat(
  * Spotless as a project's build runs it.
  *
  * @property lib the jars of Spotless itself that the build loaded, as Gradle fetched them
+ * @property formats the project's formats
  */
 class SpotlessWiring(
     val lib: List<String>,
     val formats: List<SpotlessFormat>
 ) {
+    /** The formats that read the file at [relPath]. */
     fun formats(relPath: String): List<SpotlessFormat> =
         formats.filter { it.covers(relPath) }
 }
@@ -69,6 +75,7 @@ class SpotlessWiring(
 /**
  * A Spotless step as a build configured it, written by the sync in a form any checkout of the repository can read.
  *
+ * @property bytes the step as the sync wrote it
  * @property local the files inside the checkout that the step names, relative to the checkout
  * @property fetched the files outside the checkout that the step names, which Gradle fetched
  */

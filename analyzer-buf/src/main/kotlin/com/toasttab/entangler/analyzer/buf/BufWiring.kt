@@ -22,7 +22,11 @@ import com.toasttab.entangler.analyzer.api.reported
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
-/** One directory of the workspace the buf plugin makes of a project: [dir] relative to the checkout, under the [name] it gets there. */
+/**
+ * One directory of the workspace the buf plugin makes of a project: [dir] relative to the checkout, under the [name] it gets there.
+ *
+ * @property linted whether the project's lint task reads the directory, and not only what it imports
+ */
 class BufModule(
     val dir: String,
     val name: String,

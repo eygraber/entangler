@@ -51,6 +51,7 @@ class Model(
  * Project sources are neither compiled nor run. Dependencies are resolved for the compile classpaths and for what the
  * analyzers' [SectionReader]s read.
  *
+ * @property project the project that is read
  * @param root the checkout the build is in, which paths inside it are reported relative to
  */
 class ProjectReader(

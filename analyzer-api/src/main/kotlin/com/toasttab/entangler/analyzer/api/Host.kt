@@ -21,12 +21,25 @@ import java.time.Duration
 
 /** What an analyzer may ask of the worker that hosts it. */
 interface Host {
+    /** Facts about files the worker does not own. */
     val files: FileFacts
+
+    /** How a checkout is built. */
     val build: Build
+
+    /** Where the tool halves of analyzers run. */
     val tools: ToolHalves
+
+    /** Directories and trees for what an analyzer writes. */
     val scratch: Scratch
+
+    /** Per-file baselines cut out of repo-wide ones. */
     val baselines: Baselines
+
+    /** Other programs, each run with a time limit. */
     val processes: Processes
+
+    /** The limits the worker was started with. */
     val limits: Limits
 
     /** A memory of its own for facts another program can change, each believed for a moment and then read again. */
@@ -35,6 +48,7 @@ interface Host {
 
 /** Answers remembered by key. Requests for a key that is being read wait for that read. */
 interface Memo<K : Any, V> {
+    /** The answer for [key], which [read] gives when none is remembered. */
     fun get(key: K, read: (K) -> V): V
 }
 
@@ -43,13 +57,16 @@ interface FileFacts {
     /** Names each file's path, modification time and size, and for a directory the names of its entries too. */
     fun stamp(files: List<Path?>): String
 
+    /** Names the path, modification time and size of [file], and for a directory the names of its entries too. */
     fun stamp(file: Path?): String
 
+    /** Whether [file] is there. */
     fun exists(file: Path): Boolean
 
     /** Names the files' contents, so equal files in different checkouts get the same name. */
     fun identity(files: List<Path?>): String
 
+    /** The text of [file], or null when it cannot be read. */
     fun text(file: Path): String?
 
     /** What [file] holds, or null when it is no regular file or holds more than an analyzer is given. */
@@ -68,6 +85,7 @@ interface FileFacts {
 /**
  * The jars a sync reported for an analyzer, as they are now.
  *
+ * @property files where the jars are
  * @property stamp names the files as they are
  * @property missing the first that is gone, as the sync reported it, or null when all are there
  */
@@ -195,6 +213,7 @@ interface Scratch {
  * way they do for the real file, and beside it what a run writes or copies in.
  */
 interface KeptTree {
+    /** The tree's top directory. */
     val root: Path
 
     /** The file under analysis. */
@@ -217,6 +236,7 @@ interface KeptTree {
  * How a command ended and what it printed.
  *
  * @property exit its exit code, or [TIMED_OUT] for one that was ended
+ * @property output what it wrote to its standard output
  * @property errors what it wrote to its error output, when that was asked for
  */
 class Printed(

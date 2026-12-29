@@ -24,7 +24,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.io.path.deleteIfExists
 import kotlin.io.path.readText
 
-/** How a process ended and what it wrote to its output and to its error stream. */
+/** How a process ended, its exit [status], and what it wrote to its [output] and to its error stream, [errors]. */
 data class Ran(
     val status: Int,
     val output: String,

@@ -73,6 +73,7 @@ abstract class ModelTask : DefaultTask() {
     @get:OutputFile
     abstract val target: RegularFileProperty
 
+    /** Writes [model] to [target], and beside it each of [shared] that is not there yet. */
     @TaskAction
     fun write() {
         val file = target.get().asFile

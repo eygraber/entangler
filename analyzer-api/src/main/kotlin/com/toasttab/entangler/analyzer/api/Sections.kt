@@ -42,8 +42,10 @@ interface SectionParser {
 
 /** Gives the parsers of one build's model the same object for equal values, which the projects of a build mostly report. */
 interface Sharing {
+    /** One string for every [text] that is equal to it. */
     fun text(text: String): String
 
+    /** One list for equal [texts], of strings shared as [text] shares them. */
     fun texts(texts: List<String>): List<String>
 
     /** One list for the projects that report the same jars. */

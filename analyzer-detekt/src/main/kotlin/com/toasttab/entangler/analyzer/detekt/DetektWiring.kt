@@ -28,6 +28,11 @@ import kotlinx.serialization.json.JsonObject
 /**
  * One detekt task of a project. Paths are relative to the checkout.
  *
+ * @property name the task's name
+ * @property configs the configuration files the task reads
+ * @property baseline the baseline the task leaves out the findings of, or null when it has none
+ * @property buildUponDefaultConfig whether the task's configuration adds to detekt's own
+ * @property jvmTarget the JVM the task resolves types for, or null for detekt's own
  * @property typed whether it runs with type resolution
  * @property checked whether the project's `check` task runs it
  * @property compiler what the Kotlin compile task of the same sources compiles with, or null when the sync did not report it
@@ -44,6 +49,7 @@ class DetektTask(
     private val sources: List<Tree>,
     private val patterns: Patterns,
 ) {
+    /** Whether the task reads the file at [relPath]. */
     fun covers(relPath: String): Boolean =
         sources.any { tree -> tree.inside(relPath)?.let(patterns::allow) == true }
 
@@ -55,6 +61,7 @@ class DetektTask(
 /**
  * What a Kotlin compile task gives the compiler beside its classpath and JVM target.
  *
+ * @property languageVersion the Kotlin language version, or null for the compiler's own, as is [apiVersion]
  * @property arguments the compiler arguments, with the opt-ins and the explicit API mode as arguments
  * @property plugins the jars of its compiler plugins, as a sync reports jars
  * @property pluginOptions each as `plugin:<plugin id>:<key>=<value>`, a path inside the checkout starting with [CHECKOUT]
@@ -78,6 +85,7 @@ data class CompilerSettings(
  * The detekt tasks that stand for what the build enforces. The detekt plugin also registers a task per source set or variant,
  * which nothing runs unless the build says so.
  *
+ * @property version the version of detekt the build runs, or null when the sync found none
  * @property plugins rule jars built in the repository, as paths, and published ones, as coordinates
  * @property classpath the jars the build runs detekt from, as its Gradle resolved them: one built in the repository relative to
  * the checkout, and one Gradle fetched where its cache holds it
@@ -99,6 +107,7 @@ class DetektWiring(
     val plain: List<DetektTask> = untyped.filter { it.checked }.ifEmpty { untyped }
     val typed: List<DetektTask> = tasks.filter { it.typed && (it.checked || untyped.none(it::configuredLike)) }.sortedBy { it.name }
 
+    /** The first task of the kind [typed] names that reads the file at [relPath], or null when none does. */
     fun task(relPath: String, typed: Boolean): DetektTask? =
         tasks(typed).firstOrNull { it.covers(relPath) }
 

@@ -61,6 +61,7 @@ import kotlin.io.path.writeText
 import kotlin.system.exitProcess
 import com.github.benmanes.caffeine.cache.Scheduler as CacheScheduler
 
+/** Serves the installation that [args] name after `serve`. Any other [args] print how the program is used and exit with 2. */
 fun main(args: Array<String>) {
     val home = args.takeIf { it.size == 2 && it[0] == "serve" }?.let { homeOf(Path.of(it[1]).toAbsolutePath().normalize(), System.getenv()) }
     if (home == null) {

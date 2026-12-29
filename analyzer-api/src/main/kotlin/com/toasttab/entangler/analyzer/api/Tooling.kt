@@ -43,6 +43,7 @@ class Unread(
     val kind: (String) -> Boolean = { false }
 ) {
     companion object {
+        /** The tasks read nothing the analyzer here does not. */
         val NOTHING = Unread()
 
         /** The files at [paths], whatever they are. */
@@ -56,6 +57,8 @@ class Unread(
 /**
  * A tool as a project's build resolved it.
  *
+ * @property name the tool's name in the model
+ * @property version the version the build resolved, or null when the sync found none
  * @property jars the jars it runs from, as the sync reported them
  * @property unable why Gradle could not resolve them, or null when it did
  */
@@ -71,6 +74,7 @@ data class ResolvedTool(
  * one of [groups], Maven groups and plugin ids, refers to has that version.
  *
  * @property name names what is versioned in a model
+ * @property version the version the build runs
  */
 data class Versioned(
     val name: String,

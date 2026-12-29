@@ -31,9 +31,11 @@ fun JsonObject.str(key: String): String? =
 fun JsonObject.bool(key: String): Boolean =
     (this[key] as? JsonPrimitive)?.booleanOrNull ?: false
 
+/** The whole number at [key], or null when there is none. */
 fun JsonObject.int(key: String): Int? =
     (this[key] as? JsonPrimitive)?.intOrNull
 
+/** The object at [key], or null when there is none. */
 fun JsonObject.obj(key: String): JsonObject? =
     this[key] as? JsonObject
 

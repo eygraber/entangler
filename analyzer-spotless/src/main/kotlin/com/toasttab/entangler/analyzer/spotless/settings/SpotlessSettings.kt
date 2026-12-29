@@ -28,6 +28,8 @@ class SpotlessSettings(
     val configs: Map<String, String>,
 ) {
     /**
+     * @property name the step's name in the build
+     * @property id names the step's state, the same for steps that are set up alike
      * @property bytes the step as the sync wrote it
      * @property local for each file of the checkout that the step names, relative to the checkout, the file to read in its place
      * @property file for a step that reads the file it is handed and not the content, a file that holds the content, or else null

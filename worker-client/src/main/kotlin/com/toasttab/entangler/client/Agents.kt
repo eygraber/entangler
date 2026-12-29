@@ -21,8 +21,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * A headless agent session to start: its [harness], `claude`, `codex`, `devin` or `agy`, the harness's executable, by default
- * its name, and the [model] it runs on, by default haiku for Claude Code and the harness's own choice for the others.
+ * A headless agent session to start: its [harness], `claude`, `codex`, `devin` or `agy`, the harness's executable [command], by
+ * default its name, and the [model] it runs on, by default haiku for Claude Code and the harness's own choice for the others.
  *
  * Devin approves every tool call itself and runs in a directory it was not told to trust, as a session nobody watches has to.
  * Antigravity runs in its `auto` mode, which lets it run shell commands, and prints its events.

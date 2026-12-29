@@ -20,6 +20,9 @@ import java.nio.file.Path
 /**
  * What lint needs to know from an Android module's manifest.
  *
+ * @property packageName the package the module's code is in, as the lint model names it
+ * @property minSdk the lowest Android API level the module runs on, as the lint model names it
+ * @property targetSdk the Android API level the module targets, as the lint model names it
  * @property merged where the build that wrote the lint model merges the module's manifests to, whether or not it has
  * @property root the checkout that build ran in
  * @property sources the manifests the build merges for the module's main sources, relative to the module, whether or not they exist
@@ -33,7 +36,16 @@ class ManifestFacts(
     val sources: List<String>,
 )
 
-/** Lint settings as the build wrote them into the module's lint model. */
+/**
+ * Lint settings as the build wrote them into the module's lint model.
+ *
+ * @property disabled the ids of the checks the build turns off
+ * @property warningsAsErrors whether the build has lint report its warnings as errors
+ * @property checkTestSources whether the build has lint run all its checks on test sources
+ * @property severities the severity the build gives a check, by the check's id
+ * @property ignoreTestSources whether the build has lint leave test sources alone
+ * @property ignoreTestFixtures whether the build has lint leave test fixtures alone
+ */
 class LintOptions(
     val disabled: List<String>,
     val warningsAsErrors: Boolean,
@@ -45,10 +57,19 @@ class LintOptions(
 
 /** What kind of sources a source set holds, by the names lint has for them. */
 enum class SourceKind {
+    /** The module's main sources. */
     MAIN,
+
+    /** Tests that run on the machine that builds them. */
     UNIT_TESTS,
+
+    /** Tests that run on a device. */
     INSTRUMENTATION_TESTS,
+
+    /** Tests the lint model names without saying which of the two they are. */
     UNKNOWN_TEST,
+
+    /** Sources the module's tests and other modules' tests share. */
     TEST_FIXTURES;
 
     /** Whether lint runs only its checks for tests on these, unless the build has it check test sources. */
@@ -128,6 +149,14 @@ data class Unbuilt(
 /**
  * What a module's sources compile against, read from the lint model the Android Gradle plugin writes during a build.
  *
+ * @property module the module's directory, relative to the checkout
+ * @property test whether lint is to take the sources for test sources
+ * @property android whether the Android Gradle plugin builds the module for Android, and not as a plain JVM library
+ * @property boot the jars of the platform the sources compile against
+ * @property compileTarget the Android SDK the module compiles against, as the lint model names it, or empty without one
+ * @property manifest what lint needs to know from the module's manifest, or null when the model has none of it
+ * @property lint the lint settings the build wrote into the model
+ * @property origin the directory the model was read from
  * @property entries dependency classes and the module's own compiled classes, in classpath order
  * @property friends the module's own compiled classes, whose internal declarations its sources may use
  * @property stamp changes whenever the model this was read from changes or a module of the repository on the classpath is rebuilt
