@@ -34,6 +34,7 @@ import com.toasttab.entangler.analyzer.api.Unbuilt
 import com.toasttab.entangler.analyzer.api.Verdict
 import com.toasttab.entangler.analyzer.api.classpath
 import com.toasttab.entangler.analyzer.api.named
+import com.toasttab.entangler.analyzer.api.reread
 import com.toasttab.entangler.analyzer.api.sha256
 import com.toasttab.entangler.analyzer.api.sourcesOf
 import com.toasttab.entangler.analyzer.api.steady
@@ -366,8 +367,10 @@ internal class DetektAnalyzer(
      * Whether [classpath] changed under a run that began with it: it is no longer what [target] compiles against, or its
      * entries were all there, which [whole] says, and are not now.
      */
-    private fun moved(target: Target, classpath: ModuleClasspath, whole: Boolean): Boolean =
-        changedUnder(classpath.stamp, host.classpath(target) { return true }.stamp, whole, classpath.entries.all(host.files::exists))
+    private fun moved(target: Target, classpath: ModuleClasspath, whole: Boolean): Boolean {
+        host.reread(target, classpath)
+        return changedUnder(classpath.stamp, host.classpath(target) { return true }.stamp, whole, classpath.entries.all(host.files::exists))
+    }
 
     /** What detekt makes of the target with [inputs], with the rules run or the [errorsOnly]. */
     private fun ask(inputs: Inputs, errorsOnly: Boolean): ToolReply {

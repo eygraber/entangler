@@ -41,16 +41,29 @@ inline fun Host.classpath(target: Target, otherwise: (Plan.Skip) -> Nothing): Mo
  * Whether [classpath] is still what the target compiles against and all its entries exist. It is false while a build is
  * rewriting a module's models and classes, and results compiled against the classpath in the meantime are unreliable.
  */
-fun Host.steady(target: Target, classpath: ModuleClasspath): Boolean =
-    classpath.entries.all(files::exists) && classpath(target) { return false }.stamp == classpath.stamp
+fun Host.steady(target: Target, classpath: ModuleClasspath): Boolean {
+    if (!classpath.entries.all(files::exists)) {
+        return false
+    }
+    reread(target, classpath)
+    return classpath(target) { return false }.stamp == classpath.stamp
+}
+
+/** Reads again what the target compiles against, the sources [classpath] was found for. */
+fun Host.reread(target: Target, classpath: ModuleClasspath) =
+    build.reread(target.checkout, classpath.module, sourcesOf(target.relPath, classpath.module))
 
 /**
  * Whether [classpath] is still what the target compiles against for [variant], a variant other than the usual one, and all its
  * entries exist.
  */
-fun Host.steady(target: Target, classpath: ModuleClasspath, variant: String): Boolean =
-    classpath.entries.all(files::exists) &&
-        build.classpath(target.checkout, classpath.module, sourcesOf(target.relPath, classpath.module), variant)?.stamp == classpath.stamp
+fun Host.steady(target: Target, classpath: ModuleClasspath, variant: String): Boolean {
+    if (!classpath.entries.all(files::exists)) {
+        return false
+    }
+    reread(target, classpath)
+    return build.classpath(target.checkout, classpath.module, sourcesOf(target.relPath, classpath.module), variant)?.stamp == classpath.stamp
+}
 
 /**
  * The classpaths to lint the target against: one for each variant the checkout's commands have asked lint for, and the one

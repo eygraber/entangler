@@ -233,6 +233,11 @@ internal class ModuleModels(
     private fun find(worktree: Worktree, module: String, sources: String, variant: String?): ModuleClasspath? =
         seen(Sources(worktree, module, sources, variant)).classpath
 
+    /** Resolves [sources] of [module] again now, for the usual variant and each one the worktree's commands have asked lint for. */
+    fun reread(worktree: Worktree, module: String, sources: String) {
+        (listOf(null) + preferred(worktree)).forEach { resolved.again(Sources(worktree, module, sources, it)) }
+    }
+
     /**
      * The cached resolution of [sources], resolved again when it has no classpath or a sync has changed the worktree's wiring
      * since, so that the classpath the sync found for the sources is used at once.

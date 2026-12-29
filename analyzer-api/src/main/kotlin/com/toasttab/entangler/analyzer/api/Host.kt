@@ -95,6 +95,12 @@ interface Build {
     /** The classpath [sources] of [module] compile against for [variant], another one than the usual, or null when nothing tells the two apart. */
     fun classpath(checkout: Checkout, module: String, sources: String, variant: String): ModuleClasspath?
 
+    /**
+     * Reads again what [sources] of [module] compile against, so that the next classpath asked for is as the disk is now. A
+     * classpath is otherwise answered as last read, which may be from before a build began rewriting it.
+     */
+    fun reread(checkout: Checkout, module: String, sources: String)
+
     /** The classpaths [sources] of [module] compile against for the variants the checkout's commands have asked for. */
     fun asked(checkout: Checkout, module: String, sources: String): List<ModuleClasspath>
 
