@@ -30,7 +30,10 @@ import java.nio.file.Path
 import java.time.Duration
 import java.time.Instant
 import java.time.InstantSource
+import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
+import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.name
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 
@@ -65,6 +68,17 @@ private fun JsonObject.text(key: String): String? =
 class ScriptedTest {
     @TempDir
     lateinit var temporary: Path
+
+    @Test
+    fun `a scripted session's home is made anew with the settings alone`() {
+        val home = temporary.resolve("home")
+        home.resolve("projects").createDirectories().resolve("left.jsonl").writeText("an earlier session")
+
+        scriptedHome(home, settings(INSTALLED))
+
+        assertThat(home.listDirectoryEntries().map { it.name }).containsExactly("settings.json")
+        assertThat(home.resolve("settings.json").readText()).isEqualTo(settings(INSTALLED).toString())
+    }
 
     @Test
     fun `a model that ends before it answers is refused with where it logged, after its fixtures were written for it`() {
