@@ -139,8 +139,8 @@ internal class Wording(
 
     /**
      * That [files] use the classes of the source sets [unbuilt], which no worktree has built, so that the analyzers that
-     * resolve types cannot check them, with the Gradle tasks that build those classes. Told when an edit is found to. A file
-     * under [cwd], the directory the session runs in, is named from there.
+     * resolve types cannot check them, with the Gradle tasks that build those classes and that the files are checked again once
+     * they are built. Told when an edit is found to. A file under [cwd], the directory the session runs in, is named from there.
      */
     fun unbuilt(files: List<Path>, unbuilt: List<Unbuilt>, cwd: Path?): String {
         val within = cwd?.let { runCatching { it.toRealPath() }.getOrDefault(it) }
@@ -150,13 +150,14 @@ internal class Wording(
         val build =
             when (tasks.size) {
                 0 -> "Compile them with Gradle first."
-                1 -> "This Gradle task builds them: ${tasks.single()}"
-                else -> "These Gradle tasks build them: ${tasks.joinToString(", ")}"
+                1 -> "This Gradle task builds them: ${tasks.single()}."
+                else -> "These Gradle tasks build them: ${tasks.joinToString(", ")}."
             }
+        val checked = "${if (files.size == 1) "The file is" else "The files are"} checked again here once they are built."
         val lacking = unbuilt.joinToString(", ") { it.named }
         return "entangler: $named ${if (files.size == 1) "uses" else "use"} classes that no worktree of this repository has built: " +
             "$lacking. The analyzers that resolve types cannot check ${if (files.size == 1) "it" else "them"} " +
-            "until those are built, and the unresolved references are not errors in your change. $build\n"
+            "until those are built, and the unresolved references may not be errors in your change. $build $checked\n"
     }
 
     /** That Gradle could not read the build as the checkout has it, with what Gradle [said] went wrong. */
@@ -196,7 +197,10 @@ internal class Wording(
             "repository's formatter would: $command format <file>\n"
     }
 
-    /** [header], then [findings] by file, how many [more] there are, and the command that formats the files a formatter would rewrite. */
+    /**
+     * [header], then [findings] by file, how many [more] there are, and the command that formats the files a formatter would
+     * rewrite, to be run in place of editing them: a finding shows only the first line the formatter would change.
+     */
     private fun render(header: String, findings: List<Told>, more: Int): String =
         buildString {
             append(header).append('\n')
@@ -209,6 +213,7 @@ internal class Wording(
             }
             val unformatted = findings.filter { it.finding.rule == UNFORMATTED }.map { it.file }.distinct()
             if (unformatted.isNotEmpty()) {
+                append("A formatter changes more than the line shown. Run this command and do not format by hand.\n")
                 append("To format: $command format ${unformatted.joinToString(" ") { word(it.toString()) }}\n")
             }
         }
