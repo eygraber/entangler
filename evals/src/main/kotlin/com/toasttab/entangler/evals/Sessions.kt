@@ -57,6 +57,7 @@ internal fun source(harness: String, named: String?, home: String): String =
  * The settings of an empty Claude Code home with the sign-in of [theirs], and entangler's hooks when [arm] is `on`.
  * Null when the arm is `on` and [theirs] has no such hooks.
  */
+@Suppress("NoRawJson")
 internal fun claudeSettings(theirs: JsonObject, arm: String): JsonObject? {
     val hooks =
         theirs
@@ -99,6 +100,7 @@ internal fun codexConfig(config: String, source: String, directory: String, arm:
  * Makes [directory] an empty home for [harness] with the sign-in of the home [source], and entangler's hooks when [arm] is
  * `on`. Returns the environment variable that names it to the harness, with its value.
  */
+@Suppress("NoRawJson")
 internal fun harnessHome(directory: Path, harness: String, source: String, arm: String): Pair<String, String> {
     directory.createDirectories()
     if (harness == "claude") {

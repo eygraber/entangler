@@ -113,6 +113,7 @@ class Worker(
 }
 
 /** The id of the session a harness printed [events] for: the first id one of them names. */
+@Suppress("NoRawJson")
 fun sessionOf(events: List<JsonObject>): String? =
     events.firstNotNullOfOrNull { event -> SESSION_KEYS.firstNotNullOfOrNull { key -> event.text(key)?.takeIf { it.isNotEmpty() } } }
 

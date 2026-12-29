@@ -42,7 +42,7 @@ import com.toasttab.entangler.workspace.rewriting
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 import java.time.Duration
-import java.time.Instant
+import java.time.InstantSource
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
@@ -74,6 +74,7 @@ import kotlin.io.path.notExists
  *
  * @param launcher the command that checks and formats files, which the advice names
  * @param heardWithin how long after an event arrives its reply is still read
+ * @param clock the time of day, which the event log and the spans of shell commands are kept by
  */
 internal class Guidance(
     private val worktrees: Worktrees,
@@ -86,6 +87,7 @@ internal class Guidance(
     private val stats: Stats,
     launcher: Path,
     private val heardWithin: Duration,
+    private val clock: InstantSource,
 ) {
     private val wording = Wording(launcher)
     private val gradle = GradleAdvice(worktrees, wirings, scheduler, roster, settings, stats, wording)
@@ -99,7 +101,7 @@ internal class Guidance(
         }
         val session = sessions.get(event.session)
         val arrived = monotonic()
-        val at = Instant.now()
+        val at = clock.instant()
         session.turn.withLock {
             val started = monotonic()
             val heard = started - arrived < heardWithin && (event.moment != Moment.BEFORE_TOOL || event.harness.hearsBeforeTools)
@@ -194,7 +196,7 @@ internal class Guidance(
                         }
                     }
             }
-            log.append(record.entry(event, started, fresh, blocked != null).line())
+            log.append(record.entry(event, at, started, fresh, blocked != null).line())
             val byAnalyzer = fresh.groupingBy { it.finding.analyzer }.eachCount()
             byAnalyzer.forEach { (analyzer, count) -> stats.record("findings told|$analyzer", count.toLong()) }
             if (blocked != null) {
@@ -711,7 +713,7 @@ internal class Guidance(
     }
 
     private fun checkout(session: Session, worktree: Worktree): Checkout =
-        session.checkouts.getOrPut(worktree.root) { Checkout(worktree).also { it.commit = readHead(worktree.root) } }
+        session.checkouts.getOrPut(worktree.root) { Checkout(worktree, clock.instant()).also { it.commit = readHead(worktree.root) } }
 
     /** Looks at [checkout] for files a shell command changed, off the event's thread, and folds what it finds once the session is free. */
     private fun look(session: Session, checkout: Checkout) {

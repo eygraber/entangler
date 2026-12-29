@@ -180,6 +180,7 @@ internal fun judgeInput(prompt: String, diff: String): String =
  * The scores in [reply], what the judge answered: the first JSON object in it. Throws when there is none, or when a dimension
  * or `overall` is not a whole number from 1 to 5.
  */
+@Suppress("NoRawJson")
 internal fun scores(reply: String): JsonObject {
     val found = if ("{" in reply && "}" in reply) reply.substring(reply.indexOf('{'), reply.lastIndexOf('}') + 1) else ""
     val scores =
@@ -226,6 +227,7 @@ internal fun qualityReport(rows: List<ResultRow>, grades: List<QualityGrade>): S
         (tableLines(HEADER, each) + disagreement).joinToString("") { "$it\n" }
 }
 
+@Suppress("NoRawJson")
 private fun grade(
     machine: Machine,
     judging: Judging,

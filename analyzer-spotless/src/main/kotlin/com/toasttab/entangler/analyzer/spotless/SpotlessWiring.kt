@@ -98,6 +98,7 @@ internal val Reported.states: List<StepState>
     get() = shared(SpotlessSections.id).filterIsInstance<StepState>()
 
 /** Reads the Spotless a project reported, and the steps its formats name. */
+@Suppress("NoRawJson")
 internal object SpotlessSections : SectionParser {
     override val id: String = "spotless"
 

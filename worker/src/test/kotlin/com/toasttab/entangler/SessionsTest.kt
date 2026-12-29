@@ -34,6 +34,7 @@ import org.junit.jupiter.api.Test
 import java.nio.file.Path
 import java.time.Duration
 import java.time.Instant
+import java.time.InstantSource
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
@@ -66,12 +67,14 @@ private fun finished(outcome: Outcome, errors: List<Finding>) =
 
 class SessionsTest {
     private var now = Duration.ZERO
+    private var time = START
+    private val clock = InstantSource { time }
     private val released = mutableListOf<String>()
     private val deadlines = FakeDeadlines()
 
     /** Sessions kept for an hour that rest after twenty idle minutes by [now], each of which held two compiler sessions. */
     private fun sessions(): Sessions =
-        Sessions(Duration.ofHours(1), IDLE, { now }, Never) {
+        Sessions(Duration.ofHours(1), IDLE, { now }, clock, Never) {
             released += it
             2
         }
@@ -129,7 +132,7 @@ class SessionsTest {
 
     @Test
     fun `a session rests when the idle time after its last event has passed, with nothing asking it to`() {
-        val sessions = Sessions(Duration.ofHours(1), IDLE, deadlines::now, deadlines) { 0 }
+        val sessions = Sessions(Duration.ofHours(1), IDLE, deadlines::now, clock, deadlines) { 0 }
         val early = sessions.get("early")
         deadlines.pass(IDLE - Duration.ofSeconds(1))
         val late = sessions.get("late")
@@ -145,7 +148,7 @@ class SessionsTest {
 
     @Test
     fun `each event of a session moves the time it rests at`() {
-        val sessions = Sessions(Duration.ofHours(1), IDLE, deadlines::now, deadlines) { 0 }
+        val sessions = Sessions(Duration.ofHours(1), IDLE, deadlines::now, clock, deadlines) { 0 }
         val session = sessions.get("s")
         repeat(3) {
             deadlines.pass(IDLE - Duration.ofSeconds(1))
@@ -164,7 +167,7 @@ class SessionsTest {
 
     @Test
     fun `a session that is forgotten has no deadline left waiting`() {
-        val sessions = Sessions(Duration.ofMinutes(5), IDLE, deadlines::now, deadlines) { 0 }
+        val sessions = Sessions(Duration.ofMinutes(5), IDLE, deadlines::now, clock, deadlines) { 0 }
         sessions.get("s")
 
         deadlines.pass(Duration.ofMinutes(6))
@@ -200,7 +203,7 @@ class SessionsTest {
 
     @Test
     fun `a file stays with the session that edited it while that session sends events`() {
-        val sessions = Sessions(Duration.ofHours(1), IDLE, ::monotonic, Never) { 0 }
+        val sessions = Sessions(Duration.ofHours(1), IDLE, ::monotonic, clock, Never) { 0 }
         val editor = sessions.get("editor")
         val other = sessions.get("other")
 
@@ -212,12 +215,12 @@ class SessionsTest {
 
     @Test
     fun `a file is free again once the session that edited it has gone quiet`() {
-        val sessions = Sessions(Duration.ofHours(1), IDLE, ::monotonic, Never) { 0 }
+        val sessions = Sessions(Duration.ofHours(1), IDLE, ::monotonic, clock, Never) { 0 }
         val editor = sessions.get("editor")
         val other = sessions.get("other")
         sessions.edits(editor, edited)
 
-        editor.lastEvent = Instant.now() - Duration.ofMinutes(6)
+        time += Duration.ofMinutes(6)
 
         assertThat(sessions.editedByAnother(other, edited)).isFalse()
     }
@@ -235,7 +238,7 @@ class SessionsTest {
 
     @Test
     fun `a file changed while one session's shell command ran is that session's, whichever session finds it`() {
-        val sessions = Sessions(Duration.ofHours(1), IDLE, ::monotonic, Never) { 0 }
+        val sessions = Sessions(Duration.ofHours(1), IDLE, ::monotonic, clock, Never) { 0 }
         val finder = sessions.get("finder")
         val doer = sessions.get("doer")
         doer.shells.getOrPut(checkout.root, ::Shells).run {
@@ -258,7 +261,7 @@ class SessionsTest {
 
     @Test
     fun `a file changed while no command ran, or while two sessions' did, stays with the session that has it`() {
-        val sessions = Sessions(Duration.ofHours(1), IDLE, ::monotonic, Never) { 0 }
+        val sessions = Sessions(Duration.ofHours(1), IDLE, ::monotonic, clock, Never) { 0 }
         val first = sessions.get("first")
         val second = sessions.get("second")
         first.shells.getOrPut(checkout.root, ::Shells).began(START.plusSeconds(20))
@@ -274,12 +277,13 @@ class SessionsTest {
 
     @Test
     fun `such a file goes to the session that finds it once the session that had it has gone quiet`() {
-        val sessions = Sessions(Duration.ofHours(1), IDLE, ::monotonic, Never) { 0 }
+        val sessions = Sessions(Duration.ofHours(1), IDLE, ::monotonic, clock, Never) { 0 }
         val first = sessions.get("first")
         val second = sessions.get("second")
         sessions.takes(first, checkout.root, edited, START)
 
-        first.lastEvent = Instant.now() - Duration.ofMinutes(6)
+        time += Duration.ofMinutes(6)
+        sessions.get("second")
 
         assertThat(sessions.takes(second, checkout.root, edited, START.plusSeconds(1))).isTrue()
         assertThat(sessions.heldByAnother(first, edited)).isTrue()

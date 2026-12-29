@@ -21,10 +21,12 @@ import kotlinx.serialization.json.JsonObject
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 
+@Suppress("NoRawJson")
 internal fun parseObject(text: String): JsonObject? =
     runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull()
 
 /** The object [text] holds when it is JSON but for comments and trailing commas, as some tools let their settings be. */
+@Suppress("NoRawJson")
 internal fun parseCommented(text: String): JsonObject? =
     runCatching { COMMENTED.parseToJsonElement(text) as? JsonObject }.getOrNull()
 

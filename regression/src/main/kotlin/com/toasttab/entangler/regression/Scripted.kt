@@ -17,13 +17,12 @@ package com.toasttab.entangler.regression
 
 import com.toasttab.entangler.client.deleteTree
 import com.toasttab.entangler.client.refusal
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
-import kotlinx.serialization.json.putJsonObject
 import java.net.ServerSocket
 import java.net.URI
 import java.net.http.HttpClient
@@ -31,6 +30,7 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.file.Path
 import java.time.Duration
+import java.time.InstantSource
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
 
@@ -41,60 +41,90 @@ import kotlin.io.path.writeText
  * findings, upon which the script writes the file the analyzers pass. A request without it is answered by no fixture, and the
  * session fails.
  */
-internal fun script(): JsonObject {
+internal fun script(): Script {
     val held = "\$..[?search(@.text, 'static-analysis findings from this session') && search(@.text, '${Scratch.NAME}')]"
-    return buildJsonObject {
-        putJsonArray("fixtures") {
-            add(turn("", "written", null, shell(written(Scratch.PROBLEMS), "Write the class")))
-            add(turn("written", "stopped", null, said("The file is written.")))
-            add(turn("stopped", "fixed", held, shell(written(Scratch.CLEAN), "Write the class the analyzers pass")))
-            add(turn("fixed", "fixed", null, said("The file passes static analysis.")))
-        }
-    }
+    return Script(
+        listOf(
+            turn("", "written", null, shell(written(Scratch.PROBLEMS), "Write the class")),
+            turn("written", "stopped", null, Response(content = "The file is written.")),
+            turn("stopped", "fixed", held, shell(written(Scratch.CLEAN), "Write the class the analyzers pass")),
+            turn("fixed", "fixed", null, Response(content = "The file passes static analysis.")),
+        )
+    )
 }
 
 /** The shell command that leaves the scratch file holding [content]. */
 internal fun written(content: String): String =
     "cat > ${Scratch.RELATIVE} <<'$HEREDOC'\n$content$HEREDOC"
 
-private fun turn(from: String, to: String, carrying: String?, response: JsonObject): JsonObject =
-    buildJsonObject {
-        put("provider", "anthropic")
-        putJsonObject("match") {
-            put("tool_schema", SHELL)
-            carrying?.let { put("body_jsonpath", it) }
-        }
-        putJsonObject("scenario") {
-            put("name", SCENARIO)
-            put("required_state", from)
-            put("set_state", to)
-        }
-        put("response", response)
-    }
+private fun turn(from: String, to: String, carrying: String?, response: Response): Turn =
+    Turn("anthropic", Match(SHELL, carrying), Scenario(SCENARIO, from, to), response)
 
-private fun shell(command: String, description: String): JsonObject =
-    buildJsonObject {
-        putJsonArray("tool_calls") {
-            add(
-                buildJsonObject {
-                    put("name", SHELL)
-                    putJsonObject("arguments") {
-                        put("command", command)
-                        put("description", description)
-                    }
-                }
-            )
-        }
-    }
+private fun shell(command: String, description: String): Response =
+    Response(toolCalls = listOf(Called(SHELL, Arguments(command, description))))
 
-private fun said(text: String): JsonObject =
-    buildJsonObject { put("content", text) }
+/** llmposter's fixtures: the turns it answers with. */
+@Serializable
+internal class Script(
+    val fixtures: List<Turn>
+) {
+    /** The fixtures as the text of llmposter's file. */
+    fun text(): String =
+        Json.encodeToString(serializer(), this)
+}
+
+/**
+ * What llmposter answers a request with: [response], to a request of [provider] that [match] describes, once the [scenario]
+ * is in the state it requires.
+ */
+@Serializable
+internal class Turn(
+    val provider: String,
+    val match: Match,
+    val scenario: Scenario,
+    val response: Response,
+)
+
+/** The requests a turn answers: those that offer the tool [toolSchema] and, when given, hold what [bodyJsonpath] finds. */
+@Serializable
+internal class Match(
+    @SerialName("tool_schema") val toolSchema: String,
+    @SerialName("body_jsonpath") val bodyJsonpath: String? = null
+)
+
+/** The state the scenario [name] has to be in for a turn to answer, and the state the turn leaves it in. */
+@Serializable
+internal class Scenario(
+    val name: String,
+    @SerialName("required_state") val requiredState: String,
+    @SerialName("set_state") val setState: String,
+)
+
+/** What the model says: [content], or the tools it calls. */
+@Serializable
+internal class Response(
+    val content: String? = null,
+    @SerialName("tool_calls") val toolCalls: List<Called>? = null
+)
+
+@Serializable
+internal class Called(
+    val name: String,
+    val arguments: Arguments
+)
+
+@Serializable
+internal class Arguments(
+    val command: String,
+    val description: String
+)
 
 /**
  * The settings of an empty Claude Code home whose only hooks are entangler's, as [theirs], the settings of a home entangler is
  * installed for, hold them, but sent to the installation with [launcher] whose worker takes hooks on [port]. Null when
  * [theirs] hold none.
  */
+@Suppress("NoRawJson")
 internal fun scriptedSettings(theirs: JsonObject, launcher: Path, port: Int): JsonObject? {
     val hooks =
         (theirs["hooks"] as? JsonObject)
@@ -105,6 +135,7 @@ internal fun scriptedSettings(theirs: JsonObject, launcher: Path, port: Int): Js
     return if (hooks.isEmpty()) null else JsonObject(mapOf("hooks" to JsonObject(hooks)))
 }
 
+@Suppress("NoRawJson")
 private fun ours(group: JsonObject?, launcher: Path, port: Int): JsonObject? {
     val handlers =
         (group?.get("hooks") as? JsonArray).orEmpty().mapNotNull { handler ->
@@ -139,12 +170,13 @@ internal fun scriptedEnvironment(theirs: Map<String, String>, home: Path, origin
 
 /**
  * llmposter, started from [executable] to answer with [script] on a port of this machine that was free, and stopped when
- * closed. It writes its fixtures and what it logs of each request under [directory].
+ * closed. It writes its fixtures and what it logs of each request under [directory], and has by [clock] until it has to answer.
  */
 internal class ScriptedModel(
     executable: Path,
     directory: Path,
-    script: JsonObject
+    script: Script,
+    private val clock: InstantSource
 ) : AutoCloseable {
     private val port = ServerSocket(0).use { it.localPort }
     private val process: Process
@@ -155,7 +187,7 @@ internal class ScriptedModel(
     init {
         directory.createDirectories()
         val fixtures = directory.resolve("fixtures.yaml")
-        fixtures.writeText(script.toString())
+        fixtures.writeText(script.text())
         val command = listOf(executable.toString(), "--fixtures", fixtures.toString(), "--port", port.toString(), "--verbose", "--diagnostics")
         process = ProcessBuilder(command).redirectErrorStream(true).redirectOutput(directory.resolve(LOG).toFile()).start()
         if (!healthy()) {
@@ -167,8 +199,8 @@ internal class ScriptedModel(
     private fun healthy(): Boolean {
         val client = HttpClient.newHttpClient()
         val request = HttpRequest.newBuilder(URI.create("$origin/health")).timeout(POLL).build()
-        val deadline = System.nanoTime() + STARTS.toNanos()
-        while (System.nanoTime() < deadline && process.isAlive) {
+        val deadline = clock.instant() + STARTS
+        while (clock.instant() < deadline && process.isAlive) {
             val answered = runCatching { client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode() == OK }.getOrDefault(false)
             if (answered) {
                 return true
@@ -185,6 +217,7 @@ internal class ScriptedModel(
 }
 
 /** Makes [directory] an empty Claude Code home with [settings] alone. */
+@Suppress("NoRawJson")
 internal fun scriptedHome(directory: Path, settings: JsonObject) {
     deleteTree(directory)
     directory.createDirectories()

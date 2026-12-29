@@ -26,6 +26,7 @@ import java.nio.file.Path
  * A harness that speaks the hook format Claude Code defined and Codex took over. A payload names the event, the session, its
  * directory and the tool call, and a hook prints a JSON object. A harness that speaks it says what each of its tools does.
  */
+@Suppress("NoRawJson")
 abstract class HookHarness : Harness {
     /**
      * What the call of [tool] with [input] does. The input's shape is the harness's own: it decodes the tools it knows with

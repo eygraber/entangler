@@ -19,6 +19,8 @@ import com.toasttab.entangler.client.Installation
 import com.toasttab.entangler.client.Ran
 import com.toasttab.entangler.client.Worker
 import com.toasttab.entangler.client.refusal
+import com.toasttab.entangler.harness.HookPayload
+import kotlinx.serialization.json.JsonObject
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
@@ -97,6 +99,11 @@ internal class FakeExchange : Exchange {
         closed = true
     }
 }
+
+/** What the tool of a hook event was called with. */
+@Suppress("NoRawJson")
+internal fun HookPayload.input(): JsonObject =
+    toolInput as JsonObject
 
 /** A clock that stands still until a pause or a check passes time on it. */
 internal class FakeTime : Time {

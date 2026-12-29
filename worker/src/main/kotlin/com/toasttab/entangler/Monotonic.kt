@@ -21,6 +21,7 @@ import java.time.Duration
  * A reading of the clock that runs at a steady rate and never jumps, as the time of day can. Only the difference between two
  * readings means anything: how long passed between them.
  */
+@Suppress("ForbiddenMethodCall/clock")
 internal fun monotonic(): Duration =
     Duration.ofNanos(System.nanoTime())
 

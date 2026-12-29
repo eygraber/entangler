@@ -77,12 +77,13 @@ internal class Record {
     /**
      * The log's line for [event].
      *
+     * @param at the time of day it arrived
      * @param started when handling it began, a [monotonic] reading
      * @param fresh the findings its reply tells the agent for the first time
      */
-    fun entry(event: Event, started: Duration, fresh: List<Told>, blocked: Boolean): LoggedEvent =
+    fun entry(event: Event, at: Instant, started: Duration, fresh: List<Told>, blocked: Boolean): LoggedEvent =
         LoggedEvent(
-            at = Instant.now().toEpochMilli(),
+            at = at.toEpochMilli(),
             session = event.session,
             harness = event.harness.name,
             event = event.moment.label,

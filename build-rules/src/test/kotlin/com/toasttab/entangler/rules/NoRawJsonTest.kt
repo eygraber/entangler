@@ -25,7 +25,7 @@ private fun lines(code: String): List<Int> =
 
 class NoRawJsonTest {
     @Test
-    fun `an import of a tree type or builder is reported where it is imported`() {
+    fun `a tree type or builder the file imports is reported where it is used, and not where it is imported`() {
         val code =
             """
             import kotlinx.serialization.json.JsonArray
@@ -35,10 +35,50 @@ class NoRawJsonTest {
             import kotlinx.serialization.json.buildJsonArray
             import kotlinx.serialization.json.buildJsonObject
 
-            fun empty(): JsonObject = buildJsonObject {}
+            fun empty(): JsonObject =
+                buildJsonObject {}
+
+            fun none() =
+                buildJsonArray {}
+
+            fun text(element: JsonElement) =
+                (element as? JsonPrimitive)?.content ?: JsonArray(emptyList()).toString()
             """.trimIndent()
 
-        assertThat(lines(code)).containsExactly(1, 2, 3, 4, 5, 6).inOrder()
+        assertThat(lines(code)).containsExactly(8, 9, 12, 14, 15, 15).inOrder()
+    }
+
+    @Test
+    fun `a tree type imported by another name, or with the whole package, is reported where it is used`() {
+        val renamed =
+            """
+            import kotlinx.serialization.json.JsonObject as Tree
+
+            fun size(json: Tree): Int = json.size
+            """.trimIndent()
+        val whole =
+            """
+            import kotlinx.serialization.json.*
+
+            fun size(json: JsonObject): Int = json.size
+            """.trimIndent()
+
+        assertThat(listOf(renamed, whole).map(::lines)).containsExactly(listOf(3), listOf(3)).inOrder()
+    }
+
+    @Test
+    fun `a use in a declaration that is marked as permitted is not reported, and one beside it is`() {
+        val code =
+            """
+            import kotlinx.serialization.json.JsonObject
+
+            @Suppress("NoRawJson")
+            fun size(json: JsonObject): Int = json.size
+
+            fun keys(json: JsonObject): Set<String> = json.keys
+            """.trimIndent()
+
+        assertThat(lines(code)).containsExactly(6)
     }
 
     @Test

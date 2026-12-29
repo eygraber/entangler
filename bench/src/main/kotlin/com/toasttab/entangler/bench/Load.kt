@@ -133,7 +133,7 @@ internal class Sessions(
 
     /** Runs one session for each of [indexes] for [time], each waiting around [thinkMs] between its checks. */
     fun stage(indexes: List<Int>, time: Duration, thinkMs: Double): Stage {
-        val salt = "${ProcessHandle.current().pid()} ${System.nanoTime()}"
+        val salt = "${ProcessHandle.current().pid()} ${client.time.nanos()}"
         val lock = Any()
         val wall = indexes.associateWith { mutableListOf<Double>() }
         val inside = mutableMapOf<String, MutableList<Double>>()

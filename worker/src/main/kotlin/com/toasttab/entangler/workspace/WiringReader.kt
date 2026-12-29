@@ -64,6 +64,7 @@ internal class WiringReader(
         )
 
     /** What the sections share, as [stored] holds it by the reader's id and then by its own, each read by the reader's parser. */
+    @Suppress("NoRawJson")
     fun shared(stored: Map<String, Map<String, JsonObject>>): Map<String, Map<String, Any>> =
         stored
             .mapNotNull { (section, held) ->
@@ -92,6 +93,7 @@ internal class WiringReader(
             generates = report.generates,
         )
 
+    @Suppress("NoRawJson")
     private fun sections(reported: Map<String, JsonObject>): Map<String, Any> =
         reported
             .mapNotNull { (id, section) ->
@@ -108,6 +110,7 @@ internal class WiringReader(
             null
         }
 
+    @Suppress("NoRawJson")
     private fun apart(source: JsonObject): VariantsApart? {
         val from = source.str("from") ?: return null
         val kinds =
@@ -166,6 +169,7 @@ internal const val SECTIONS = "sections"
  * @property format which layout the model has. One of another layout is not read
  * @property shared what the sections share, by the reader's id and then by its own
  */
+@Suppress("NoRawJson")
 @Serializable
 internal class StoredModel(
     val format: Int = 0,
@@ -223,6 +227,7 @@ internal class StoredFollow(
  * @property sets the project's source sets, or null for a project whose sync did not say
  * @property synced when it was synced, in epoch milliseconds
  */
+@Suppress("NoRawJson")
 @Serializable
 internal class ProjectReport(
     val path: String = "",
@@ -253,6 +258,7 @@ internal class ProjectReport(
  *
  * @property apart how the variants differ, which names the usual variant as `from` and each other one by its kind
  */
+@Suppress("NoRawJson")
 @Serializable
 internal class CompileReport(
     val models: List<String> = emptyList(),
@@ -261,6 +267,7 @@ internal class CompileReport(
 )
 
 /** Calls [each] with every string value under this element, in the order the text has them. */
+@Suppress("NoRawJson")
 private fun JsonElement.eachString(each: (String) -> Unit) {
     when (this) {
         is JsonObject -> values.forEach { it.eachString(each) }
@@ -276,6 +283,7 @@ private fun JsonElement.eachString(each: (String) -> Unit) {
 }
 
 /** This element with each string value [other] gives another for in its place. */
+@Suppress("NoRawJson")
 private fun JsonElement.replaced(other: (String) -> JsonPrimitive?): JsonElement =
     when (this) {
         is JsonObject -> JsonObject(mapValues { (_, value) -> value.replaced(other) })

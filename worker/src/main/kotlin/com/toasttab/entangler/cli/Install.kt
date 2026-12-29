@@ -59,6 +59,7 @@ import kotlin.io.path.writeText
  * @param userHome the person's home directory
  * @param harnesses every harness this tool can be installed for
  */
+@Suppress("NoRawJson")
 internal class Install(
     private val home: Home,
     private val userHome: Path,

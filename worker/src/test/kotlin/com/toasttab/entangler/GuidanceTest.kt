@@ -53,6 +53,7 @@ import org.junit.jupiter.api.assertTimeoutPreemptively
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
+import java.time.Instant
 import java.time.InstantSource
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
@@ -277,7 +278,11 @@ class GuidanceTest {
 
     /** How far ahead of the clock the sessions' idle time is measured by. */
     private var ahead = Duration.ZERO
-    private val sessions = Sessions(Duration.ofHours(1), IDLE, { monotonic() + ahead }, Never, scheduler::released)
+
+    /** The time of day the guidance and the sessions are told, or null for the system's. */
+    private var time: Instant? = null
+    private val clock = InstantSource { time ?: Instant.now() }
+    private val sessions = Sessions(Duration.ofHours(1), IDLE, { monotonic() + ahead }, clock, Never, scheduler::released)
     private val guidance =
         Guidance(
             Worktrees(Unwatched),
@@ -290,6 +295,7 @@ class GuidanceTest {
             stats,
             home.launcher,
             Duration.ofHours(1),
+            clock,
         )
 
     init {
@@ -413,6 +419,7 @@ class GuidanceTest {
                 stats,
                 home.launcher,
                 Duration.ofHours(1),
+                clock,
             )
         hook("PostToolUse", EDIT)
         settle()
@@ -705,6 +712,28 @@ class GuidanceTest {
         hook("PostToolUse", SHELL)
 
         assertThat(hook("Stop")).isEqualTo(NOTHING)
+    }
+
+    @Test
+    fun `a file that differed when the session came to its checkout is the session's once it is modified after that time`() {
+        sync()
+        synced.main.resolve(OTHER).writeText(MARKED)
+        time = Files.getLastModifiedTime(synced.main.resolve(OTHER)).toInstant() - Duration.ofMinutes(1)
+        hook("SessionStart")
+
+        hook("PostToolUse", SHELL)
+
+        assertThat(held()).contains("$OTHER\n  2:1 detekt Marked")
+    }
+
+    @Test
+    fun `an event is logged with the time of day it arrived`() {
+        val arrived = Instant.parse("2026-01-01T00:00:00Z")
+        time = arrived
+
+        hook("SessionStart")
+
+        assertThat(events.file.readLines().single()).contains("\"at\":${arrived.toEpochMilli()},")
     }
 
     @Test

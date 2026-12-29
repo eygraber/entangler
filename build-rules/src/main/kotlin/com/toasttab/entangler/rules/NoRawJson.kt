@@ -22,21 +22,33 @@ import dev.detekt.api.Rule
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtElement
+import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtImportDirective
+import org.jetbrains.kotlin.psi.KtPackageDirective
+import org.jetbrains.kotlin.psi.KtSimpleNameExpression
 import org.jetbrains.kotlin.psi.KtUserType
+import org.jetbrains.kotlin.psi.psiUtil.getParentOfType
 
 /**
- * Reports each use of kotlinx.serialization's JSON tree: an import or a qualified name of one of its types or builders, and a
- * call of `parseToJsonElement`. The files that have to read or write JSON whose shape they do not own are named by the rule's
- * `excludes` in the configuration.
+ * Reports each use of kotlinx.serialization's JSON tree: a type or builder the file imports, wherever the file names it, a
+ * qualified name of one, and a call of `parseToJsonElement`. An import is not reported, so a declaration that has to read or
+ * write JSON whose shape it does not own is marked with `@Suppress("NoRawJson")` and the rest of its file is still checked.
  */
 class NoRawJson(
     config: Config
 ) : Rule(config, "JSON is read and written as @Serializable classes, not as a tree of JsonElement.") {
-    override fun visitImportDirective(importDirective: KtImportDirective) {
-        val name = importDirective.importedFqName?.asString()
-        if (name in TREE) {
-            found(importDirective, "$name is kotlinx.serialization's JSON tree.")
+    private var imported = emptyMap<String, String>()
+
+    override fun visitKtFile(file: KtFile) {
+        imported = file.importDirectives.flatMap(::names).toMap()
+        super.visitKtFile(file)
+    }
+
+    override fun visitSimpleNameExpression(expression: KtSimpleNameExpression) {
+        super.visitSimpleNameExpression(expression)
+        val name = imported[expression.getReferencedName()] ?: return
+        if (!qualified(expression) && expression.getParentOfType<KtImportDirective>(true) == null) {
+            found(expression, "$name is kotlinx.serialization's JSON tree.")
         }
     }
 
@@ -53,7 +65,7 @@ class NoRawJson(
         val selector = expression.selectorExpression
         val called = (selector as? KtCallExpression)?.calleeExpression ?: selector
         val name = expression.receiverExpression.text + "." + called?.text
-        if (name in TREE) {
+        if (name in TREE && expression.getParentOfType<KtImportDirective>(true) == null) {
             found(expression, "$name is kotlinx.serialization's JSON tree.")
         }
     }
@@ -65,6 +77,23 @@ class NoRawJson(
         }
     }
 
+    /** The names an import gives the tree's types and builders in the file, each with the name it has in the library. */
+    private fun names(directive: KtImportDirective): List<Pair<String, String>> {
+        val name = directive.importedFqName?.asString() ?: return emptyList()
+        return when {
+            directive.isAllUnder && name == PACKAGE -> TREE.map { it.substringAfterLast('.') to it }
+            name in TREE -> listOf((directive.aliasName ?: name.substringAfterLast('.')) to name)
+            else -> emptyList()
+        }
+    }
+
+    /** Whether [expression] is the last name of a qualified one, or part of the file's package, which is not the file's use of an import. */
+    private fun qualified(expression: KtSimpleNameExpression): Boolean {
+        val parent = expression.parent
+        val selects = (parent as? KtCallExpression ?: expression).let { (it.parent as? KtDotQualifiedExpression)?.selectorExpression === it }
+        return selects || (parent as? KtUserType)?.qualifier != null || expression.getParentOfType<KtPackageDirective>(true) != null
+    }
+
     private fun found(element: KtElement, message: String) {
         report(Finding(Entity.from(element), "$message Decode a @Serializable class instead."))
     }
@@ -72,7 +101,9 @@ class NoRawJson(
 
 private const val PARSE = "parseToJsonElement"
 
+private const val PACKAGE = "kotlinx.serialization.json"
+
 private val TREE =
     listOf("JsonObject", "JsonElement", "JsonArray", "JsonPrimitive", "buildJsonObject", "buildJsonArray")
-        .map { "kotlinx.serialization.json.$it" }
+        .map { "$PACKAGE.$it" }
         .toSet()

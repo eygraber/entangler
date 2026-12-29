@@ -23,8 +23,8 @@ import org.gradle.kotlin.dsl.withType
 
 /**
  * Analyzes the project's Kotlin with detekt at the catalog's version, as part of `check`: each source set with the classpath it
- * compiles against, by the rules of `config/detekt.yml` and of the `build-rules` project and no others. Findings listed in a
- * `detekt-baseline-<source set>.xml` beside the build script are not reported.
+ * compiles against, by the rules of `config/detekt.yml` and of the `build-rules` project and no others. No baseline is read: a
+ * finding is fixed, or its declaration is marked with `@Suppress`.
  *
  * `detekt` runs the analysis of every source set and analyzes nothing itself.
  */
@@ -35,6 +35,7 @@ fun Project.analyzeKotlin() {
         toolVersion.set(catalog.version("detekt"))
         config.setFrom(layout.settingsDirectory.file("config/detekt.yml"))
         parallel.set(true)
+        baseline.unsetConvention()
     }
 
     dependencies {

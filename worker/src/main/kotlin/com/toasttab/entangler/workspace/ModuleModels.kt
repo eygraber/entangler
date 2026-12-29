@@ -38,6 +38,7 @@ import org.w3c.dom.Element
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
+import java.time.InstantSource
 import java.util.concurrent.Executor
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
@@ -51,11 +52,13 @@ import kotlin.io.path.name
  * the models. [find] answers from what it last saw. When that is older than [fresh] it then looks again on [refresher], so
  * the first request after a build may still get the classpath from before it.
  *
+ * @param clock the time of day, which a class directory's time is compared with
  * @param wiring where each module's build writes its lint models and what it builds for the modules that depend on it
  */
 internal class ModuleModels(
     fresh: Duration,
     refresher: Executor,
+    private val clock: InstantSource,
     private val preferred: (Worktree) -> List<String>,
     private val wiring: (Worktree) -> Wiring
 ) {
@@ -852,7 +855,7 @@ internal class ModuleModels(
             holding
                 .filter { it.isDirectory() }
                 .flatMap { directory -> runCatching { directory.listDirectoryEntries("*.kotlin_module") }.getOrDefault(emptyList()) }
-        if (files.isNotEmpty() && written.all { it < System.currentTimeMillis() - SETTLED.toMillis() }) {
+        if (files.isNotEmpty() && written.all { it < clock.millis() - SETTLED.toMillis() }) {
             markers.put(key, Marked(files, written))
         }
         return files

@@ -53,6 +53,7 @@ internal class SampleWiring(
 internal object SampleSections : SectionParser {
     override val id: String = "sample"
 
+    @Suppress("NoRawJson")
     override fun project(section: JsonObject, sharing: Sharing): SampleWiring =
         SampleWiring(sharing.text(section.str("path").orEmpty()), section.bool("checked"))
 }

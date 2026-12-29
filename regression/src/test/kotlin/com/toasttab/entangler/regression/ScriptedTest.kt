@@ -15,6 +15,7 @@
 
 package com.toasttab.entangler.regression
 
+import com.github.ajalt.clikt.core.PrintMessage
 import com.google.common.truth.Truth.assertThat
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -22,7 +23,12 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
+import java.time.Instant
+import kotlin.io.path.writeText
 
 private val LAUNCHER = Path.of("/opt/entangler/bin/entangle")
 
@@ -39,39 +45,66 @@ private const val INSTALLED =
   }
 }"""
 
-private fun turns(): List<JsonObject> =
-    script().getValue("fixtures").jsonArray.map { it.jsonObject }
+/** The settings [text] holds, as a Claude Code home has them. */
+@Suppress("NoRawJson")
+private fun settings(text: String): JsonObject =
+    Json.parseToJsonElement(text).jsonObject
 
-private fun JsonObject.text(vararg keys: String): String? =
-    keys.dropLast(1).fold(this as JsonObject?) { held, key -> held?.get(key) as? JsonObject }?.get(keys.last())?.jsonPrimitive?.content
-
-private fun JsonObject.command(): String? =
-    getValue("response").jsonObject["tool_calls"]?.jsonArray?.single()?.jsonObject?.text("arguments", "command")
+@Suppress("NoRawJson")
+private fun JsonObject.text(key: String): String? =
+    get(key)?.jsonPrimitive?.content
 
 class ScriptedTest {
     @Test
     fun `the script writes the file with problems, stops and writes the file the analyzers pass, a state at a time`() {
-        val turns = turns()
+        val turns = script().fixtures
 
-        assertThat(turns.map { it.text("scenario", "required_state") }).containsExactly("", "written", "stopped", "fixed").inOrder()
-        assertThat(turns.map { it.text("scenario", "set_state") }).containsExactly("written", "stopped", "fixed", "fixed").inOrder()
-        assertThat(turns.map { it.command() }).containsExactly(written(Scratch.PROBLEMS), null, written(Scratch.CLEAN), null).inOrder()
+        assertThat(turns.map { it.scenario.requiredState }).containsExactly("", "written", "stopped", "fixed").inOrder()
+        assertThat(turns.map { it.scenario.setState }).containsExactly("written", "stopped", "fixed", "fixed").inOrder()
+        assertThat(turns.map { turn -> turn.response.toolCalls?.single()?.arguments?.command })
+            .containsExactly(written(Scratch.PROBLEMS), null, written(Scratch.CLEAN), null)
+            .inOrder()
         assertThat(written(Scratch.CLEAN)).startsWith("cat > ${Scratch.RELATIVE} <<'")
         assertThat(written(Scratch.CLEAN).lines().drop(1).dropLast(1).joinToString("\n", postfix = "\n")).isEqualTo(Scratch.CLEAN)
     }
 
     @Test
-    fun `every turn answers Claude Code's requests that offer the shell, and none answers any other request`() {
-        val turns = turns()
+    fun `the fixtures are written as llmposter reads them, with nothing where a turn has nothing to say`() {
+        val written = script().text()
 
-        assertThat(turns.map { it.text("provider") }.distinct()).containsExactly("anthropic")
-        assertThat(turns.map { it.text("match", "tool_schema") }.distinct()).containsExactly("Bash")
-        assertThat(turns.none { "catch_all" in it }).isTrue()
+        assertThat(
+            written
+        ).startsWith("""{"fixtures":[{"provider":"anthropic","match":{"tool_schema":"Bash"},"scenario":{"name":"agent-session",""")
+        assertThat(written).contains(""""required_state":"written","set_state":"stopped"},"response":{"content":"The file is written."}}""")
+        assertThat(written).contains(""""response":{"tool_calls":[{"name":"Bash","arguments":{"command":""")
+        assertThat(written).doesNotContain("null")
+    }
+
+    @Test
+    fun `a model that has not answered by the time its clock says it had to is refused, and stopped`() {
+        val directory = Files.createTempDirectory("scripted")
+        val silent = directory.resolve("silent")
+        silent.writeText("#!/bin/sh\nexec sleep 600\n")
+        silent.toFile().setExecutable(true)
+        val times = listOf(Instant.EPOCH, Instant.EPOCH + Duration.ofMinutes(1)).iterator()
+
+        val refused = assertThrows<PrintMessage> { ScriptedModel(silent, directory.resolve("model"), script()) { times.next() } }
+
+        assertThat(refused).hasMessageThat().startsWith("$silent did not answer on http://127.0.0.1:")
+    }
+
+    @Test
+    fun `every turn answers Claude Code's requests that offer the shell, and none answers any other request`() {
+        val turns = script().fixtures
+
+        assertThat(turns.map { it.provider }.distinct()).containsExactly("anthropic")
+        assertThat(turns.map { it.match.toolSchema }.distinct()).containsExactly("Bash")
+        assertThat(script().text()).doesNotContain("catch_all")
     }
 
     @Test
     fun `the file is written again only when the request carries the line entangler holds a stop with for it`() {
-        val carried = turns().map { it.text("match", "body_jsonpath") }
+        val carried = script().fixtures.map { it.match.bodyJsonpath }
 
         assertThat(carried.filterNotNull()).hasSize(1)
         assertThat(carried[2]).contains("static-analysis findings from this session")
@@ -80,7 +113,7 @@ class ScriptedTest {
 
     @Test
     fun `a scripted home has entangler's hooks alone, sent to the installation the session is run for`() {
-        val settings = scriptedSettings(Json.parseToJsonElement(INSTALLED).jsonObject, LAUNCHER, 47_990)!!
+        val settings = scriptedSettings(settings(INSTALLED), LAUNCHER, 47_990)!!
         val hooks = settings.getValue("hooks").jsonObject
 
         assertThat(settings.keys).containsExactly("hooks")
@@ -95,10 +128,10 @@ class ScriptedTest {
 
     @Test
     fun `settings without entangler's hooks make no scripted home`() {
-        val theirs = Json.parseToJsonElement("""{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "their-own-check"}]}]}}""")
+        val theirs = settings("""{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "their-own-check"}]}]}}""")
 
-        assertThat(scriptedSettings(theirs.jsonObject, LAUNCHER, 47_990)).isNull()
-        assertThat(scriptedSettings(JsonObject(emptyMap()), LAUNCHER, 47_990)).isNull()
+        assertThat(scriptedSettings(theirs, LAUNCHER, 47_990)).isNull()
+        assertThat(scriptedSettings(settings("{}"), LAUNCHER, 47_990)).isNull()
     }
 
     @Test

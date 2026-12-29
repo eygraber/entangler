@@ -32,6 +32,7 @@ import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 import java.time.Duration
 import java.time.Instant
+import java.time.InstantSource
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -215,13 +216,16 @@ internal class FileState(
         if (upkeep.isDone) listOfNotNull(baseline, current).flatMap { it.analyses.values }.filter { !it.isDone } else listOf(upkeep)
 }
 
-/** A checkout the session works in, which is not always the directory it was started in. */
+/**
+ * A checkout the session works in, which is not always the directory it was started in.
+ *
+ * @property entered when the session first had to do with the checkout. What differed from its commit before then is not the
+ * session's doing
+ */
 internal class Checkout(
-    val worktree: Worktree
+    val worktree: Worktree,
+    val entered: Instant
 ) {
-    /** When the session first had to do with the checkout. What differed from its commit before then is not the session's doing. */
-    val entered: Instant = Instant.now()
-
     /** The commit the checkout was at when the session last looked. */
     var commit: String? = null
 
@@ -394,6 +398,7 @@ internal class Session(
  * @param kept how long after its last event a session is remembered
  * @param idle how long after its last event a session rests
  * @param now the clock both are measured by, a reading like [monotonic]'s
+ * @param clock the time of day, by which a session's last event is known to be recent
  * @param deadlines where each session's idle time waits, from its last event
  * @param release closes the compiler sessions the session of an id held, and returns how many
  */
@@ -401,6 +406,7 @@ internal class Sessions(
     kept: Duration,
     private val idle: Duration,
     private val now: () -> Duration,
+    private val clock: InstantSource,
     private val deadlines: Deadlines,
     private val release: (String) -> Int
 ) {
@@ -438,7 +444,7 @@ internal class Sessions(
 
     fun get(id: String): Session =
         sessions.get(id) { Session(id) }.also { session ->
-            session.lastEvent = Instant.now()
+            session.lastEvent = clock.instant()
             session.heard = now()
             quiets.computeIfAbsent(id) { Quiet(deadlines, idle, now) { idled(session) } }.touch()
         }
@@ -512,7 +518,7 @@ internal class Sessions(
     /** The session [takes] found [file] to be the doing of last, while it has sent an event within [EDITOR_QUIET]. */
     private fun holder(file: Path): Session? {
         val holder = holders[file] ?: return null
-        if (holder.lastEvent < Instant.now() - EDITOR_QUIET) {
+        if (holder.lastEvent < clock.instant() - EDITOR_QUIET) {
             holders.remove(file, holder)
             return null
         }
@@ -525,7 +531,7 @@ internal class Sessions(
         if (editor === session) {
             return false
         }
-        if (editor.lastEvent < Instant.now() - EDITOR_QUIET) {
+        if (editor.lastEvent < clock.instant() - EDITOR_QUIET) {
             editors.remove(file, editor)
             return false
         }
@@ -534,7 +540,7 @@ internal class Sessions(
 
     /** How many sessions sent an event within the last [span]. */
     fun active(span: Duration): Int {
-        val since = Instant.now() - span
+        val since = clock.instant() - span
         return sessions.asMap().values.count { it.lastEvent >= since }
     }
 }

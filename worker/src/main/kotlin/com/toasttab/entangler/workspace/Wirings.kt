@@ -770,6 +770,7 @@ internal class Wirings(
      * @return null, with nothing stored, when a file of the build logic, a project's build script or a version catalog was
      * written after [started], or one of [before] is gone: what Gradle read is then not known to be what the worktree has now
      */
+    @Suppress("NoRawJson")
     private fun ingest(worktree: Worktree, build: String, out: Path, started: Instant, before: List<String>): String? {
         val root = worktree.root
         val now = clock()
@@ -851,6 +852,7 @@ internal class Wirings(
      * library of its groups refers to has that version. A model is for the versions those keys pin: it holds what Gradle
      * resolved with them.
      */
+    @Suppress("NoRawJson")
     private fun follows(root: Path, build: String, projects: List<ProjectReport>, shared: Map<String, Map<String, JsonObject>>): List<Follow> {
         val reader = WiringReader(roster.parsers)
         val held = reader.shared(shared).mapValues { it.value.values }

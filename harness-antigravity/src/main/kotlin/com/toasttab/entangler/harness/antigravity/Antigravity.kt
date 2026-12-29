@@ -140,6 +140,7 @@ class Antigravity : Harness {
         return reply?.let { FORMAT.encodeToString(Reply.serializer(), it) } ?: NOTHING
     }
 
+    @Suppress("NoRawJson")
     private fun <T> decode(shape: DeserializationStrategy<T>, input: JsonObject): T? =
         try {
             FORMAT.decodeFromJsonElement(shape, input)
@@ -171,6 +172,7 @@ private class Sent(
     @SerialName("continuationActive") val continued: Boolean = false,
 )
 
+@Suppress("NoRawJson")
 @Serializable
 private class Called(
     val name: String? = null,

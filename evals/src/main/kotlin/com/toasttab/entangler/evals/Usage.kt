@@ -68,6 +68,7 @@ private abstract class Reading {
     val shells = mutableListOf<Shell>()
     private val opened = mutableMapOf<String, Opened>()
 
+    @Suppress("NoRawJson")
     abstract fun read(at: Double, event: JsonObject)
 
     fun open(id: String?, at: Double, command: String?, behind: Boolean = false) {
@@ -91,6 +92,7 @@ private class Opened(
 )
 
 private class Claude : Reading() {
+    @Suppress("NoRawJson")
     override fun read(at: Double, event: JsonObject) {
         val said = printed<ClaudeEvent>(event) ?: return
         val blocks = said.message?.content.orEmpty()
@@ -126,6 +128,7 @@ private class Claude : Reading() {
 }
 
 private class Codex : Reading() {
+    @Suppress("NoRawJson")
     override fun read(at: Double, event: JsonObject) {
         val said = printed<CodexEvent>(event) ?: return
         val item = said.item
@@ -167,6 +170,7 @@ private class Block(
     val name: String? = null,
     val id: String? = null,
     @SerialName("tool_use_id") val toolUse: String? = null,
+    @Suppress("NoRawJson")
     val input: JsonObject? = null,
 )
 
@@ -207,6 +211,7 @@ private class CodexUsage(
 )
 
 /** The [T] a harness printed as [event], or null when the event has another shape. */
+@Suppress("NoRawJson")
 private inline fun <reified T> printed(event: JsonObject): T? =
     try {
         PRINTED.decodeFromJsonElement<T>(event)

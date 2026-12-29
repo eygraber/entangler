@@ -13,14 +13,18 @@
  * limitations under the License.
  */
 
-package com.toasttab.entangler
+package com.toasttab.entangler.harness
 
 import com.google.common.truth.Truth.assertThat
 import java.time.Duration
 import java.time.Instant
 
-/** Waits up to twenty seconds for [done] to hold, and fails when it never does. */
-internal fun await(done: () -> Boolean) {
+/**
+ * Waits up to twenty seconds for [done] to hold, and fails when it never does. The one place a test waits for what another
+ * thread or process does.
+ */
+@Suppress("ForbiddenMethodCall/sleep")
+fun await(done: () -> Boolean) {
     val deadline = Instant.now() + Duration.ofSeconds(20)
     while (!done() && Instant.now() < deadline) {
         Thread.sleep(Duration.ofMillis(20))
