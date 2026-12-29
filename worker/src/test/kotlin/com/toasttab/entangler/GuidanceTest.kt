@@ -1359,6 +1359,17 @@ class GuidanceTest {
     }
 
     @Test
+    fun `nothing is said about a gradle task whose analyzer could not check a file the branch changes, and the record names the file`() {
+        sync()
+        branchFromHere()
+        synced.main.resolve(SOURCE).writeText(BROKEN)
+
+        assertThat(hook("PreToolUse", GRADLE)).isEqualTo(NOTHING)
+        assertThat(parseObject(events.file.readLines().last())!!.obj("tasks")!!.str("verdict"))
+            .isEqualTo("not checked, detekt could not check $SOURCE")
+    }
+
+    @Test
     fun `nothing is said about gradle tasks while a merge is unfinished, and the record says why`() {
         sync()
         branchFromHere()

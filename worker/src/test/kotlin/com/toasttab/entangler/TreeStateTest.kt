@@ -147,6 +147,20 @@ class TreeStateTest {
     }
 
     @Test
+    fun `a command that closes its output and runs on is not waited for past the limit`() {
+        val printed = output(listOf("sh", "-c", "echo printed; exec >&-; exec sleep 60"), emptyMap(), null, Duration.ofMillis(500))
+
+        assertThat(printed).isNull()
+    }
+
+    @Test
+    fun `a command that ends without reading what it is given prints what it prints all the same`() {
+        val printed = output(listOf("sh", "-c", "echo printed"), emptyMap(), ByteArray(4 * 1024 * 1024), Duration.ofMinutes(2))
+
+        assertThat(printed?.decodeToString()).isEqualTo("printed\n")
+    }
+
+    @Test
     fun `a command whose output stays open after it ends is not waited for past the limit`() {
         val printed = output(listOf("sh", "-c", "(sleep 30 &); echo printed"), emptyMap(), null, Duration.ofMillis(500))
 
