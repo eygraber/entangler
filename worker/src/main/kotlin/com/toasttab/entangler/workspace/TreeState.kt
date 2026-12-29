@@ -158,6 +158,13 @@ internal fun operationUnderWay(root: Path): Boolean =
     gitDirectory(root)?.let { directory -> UNFINISHED.any { Files.exists(directory.resolve(it)) } } == true
 
 /**
+ * Whether a git command holds the index of the worktree at [root], as a checkout, reset, merge or stash does for as long as it
+ * rewrites the working tree. A command that died without letting go holds it until its lock file is removed.
+ */
+internal fun rewriting(root: Path): Boolean =
+    gitDirectory(root)?.let { Files.exists(it.resolve(INDEX_LOCK)) } == true
+
+/**
  * What a shell command may have changed in the checkout at [root]: the source files changed by commits made here since it was
  * at [since], and the ones that differ from its commit and were modified after [entered]. A file [seen] has a time for counts
  * only when it was modified after that. A look takes in so many files at a time and leaves the rest to the next.
@@ -368,6 +375,7 @@ private val SOURCE_SUFFIXES = listOf(KOTLIN, ".kts", ".java", ".proto", ".toml",
 private const val UNTRACKED = '?'
 private const val COMMIT_HEADER = "# branch.oid "
 private const val GIT_DIRECTORY = "gitdir: "
+private const val INDEX_LOCK = "index.lock"
 private val UNFINISHED = listOf("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
 private const val REFLOG_LIMIT = 40
 private val COMMIT_ID = Regex("[a-f0-9]{40,64}")

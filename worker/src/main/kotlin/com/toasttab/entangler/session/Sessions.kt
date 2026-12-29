@@ -189,6 +189,9 @@ internal class FileState(
     /** The file as it was when the agent was told that an analyzer could not say what is in it, or null when it never was. */
     var unanalyzed: Snapshot? = null
 
+    /** The file as it was when a turn's end last left that unsaid because git was rewriting its checkout, or null when none did. */
+    var spared: Snapshot? = null
+
     /** The source sets the agent was last told the file uses and no worktree has built, none when its last analyses named none. */
     var lacking: List<Unbuilt> = emptyList()
 
@@ -237,6 +240,9 @@ internal class Checkout(
 
     /** When the last look at the checkout started, a [monotonic] reading. */
     var lookStarted: Duration = Duration.ZERO
+
+    /** Whether a turn's end found git rewriting the checkout, and the session's files in it are yet to be read again. */
+    var rewritten = false
 
     /** The subagent whose shell command here started last since a look after its end was taken in. What a look finds is its doing. */
     var commander: String? = null
@@ -367,6 +373,7 @@ internal class Session(
             state.baseline = null
             state.baselineKnown = false
             state.current = null
+            state.spared = null
         }
         for (checkout in checkouts.values) {
             checkout.survey = null

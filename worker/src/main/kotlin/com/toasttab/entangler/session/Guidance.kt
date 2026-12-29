@@ -38,6 +38,7 @@ import com.toasttab.entangler.workspace.readCommitted
 import com.toasttab.entangler.workspace.readHead
 import com.toasttab.entangler.workspace.readSource
 import com.toasttab.entangler.workspace.readSurvey
+import com.toasttab.entangler.workspace.rewriting
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 import java.time.Duration
@@ -115,6 +116,7 @@ internal class Guidance(
             val roots = (concerned.map { it.worktree } + named).map { it.root }
             val near = { mine(session, actor).filter { it.worktree.root in roots } }
             recheck(session, concerned.map { it.worktree }) { session.files.values.filter { it.worktree.root in roots } }
+            revisit(session)
             if (actor != null && event.moment != Moment.SUBAGENT_STOP) {
                 session.running += actor
             }
@@ -397,7 +399,8 @@ internal class Guidance(
      * and left in place. Each checkout is looked at first, unless a look at it started after the session's last tool call that
      * could have changed a file unseen. That is known only of a harness that tells of every tool call. A subagent's end looks
      * only at a checkout its own shell command may have changed since the last look. A file of a subagent that has not stopped
-     * does not hold the session's turn.
+     * does not hold the session's turn. Nor does a file that is gone when the reply is decided, of which nothing is said, or
+     * one no analyzer could say anything about while git is rewriting its checkout.
      *
      * @param fresh receives the findings a refusal tells the agent for the first time
      * @return null when the turn may end
@@ -430,6 +433,9 @@ internal class Guidance(
         recheck(session, emptyList(), mine)
         fresh += gather(session, actor, deadline, record, mine)
         val edited = mine()
+        val gone = edited.filter { it.current != null && it.worktree.root.resolve(it.relPath).notExists() }
+        gone.forEach { it.current = null }
+        fresh.removeAll { told -> gone.any { it.worktree.root.resolve(it.relPath) == told.file } }
         val alone = alone(session)
         val byState = edited.associateWith { unresolved(it, alone) }
         val unresolved = byState.flatMap { (state, findings) -> findings.values.flatten().map { told(state, it) } }
@@ -447,9 +453,30 @@ internal class Guidance(
 
             waiting.isNotEmpty() -> awaiting(waiting, event, finishing = true).also { session.awaiting = true }
 
-            untold.isNotEmpty() -> unanalyzed(untold, event)
+            else -> settled(session, untold).takeIf { it.isNotEmpty() }?.let { unanalyzed(it, event) }
+        }
+    }
 
-            else -> null
+    /**
+     * Those of [untold] whose checkout git is not rewriting. What an analyzer could not say of a file in a checkout that git is
+     * rewriting is left unsaid once for the file as it is, and the session's files there are read again at its first event
+     * after git has let go of the checkout.
+     */
+    private fun settled(session: Session, untold: List<Pair<FileState, Unanalyzed>>): List<Pair<FileState, Unanalyzed>> {
+        val candidates = untold.filter { (state, _) -> state.spared !== state.current }
+        val rewritten = candidates.map { it.first.worktree.root }.distinct().filter(::rewriting)
+        val spared = candidates.filter { it.first.worktree.root in rewritten }
+        spared.forEach { (state, _) -> state.spared = state.current }
+        rewritten.forEach { session.checkouts[it]?.rewritten = true }
+        return untold - spared.toSet()
+    }
+
+    /** Reads again the session's files in each checkout a turn's end found git rewriting, once git has let go of it. */
+    private fun revisit(session: Session) {
+        for (checkout in session.checkouts.values.filter { it.rewritten && !rewriting(it.worktree.root) }) {
+            checkout.rewritten = false
+            checkout.looked = false
+            session.files.values.filter { it.edited && it.worktree.root == checkout.worktree.root }.forEach { refreshLater(session, it) }
         }
     }
 

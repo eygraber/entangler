@@ -1065,6 +1065,124 @@ class GuidanceTest {
     }
 
     @Test
+    @Timeout(60)
+    fun `a turn's end is not held for findings in a file that is deleted while the end waits for its analysis`() {
+        sync()
+        synced.main.resolve(SOURCE).writeText(AFTER)
+        hook("PostToolUse", EDIT)
+        settle()
+        val told = hook("UserPromptSubmit")
+        synced.main.resolve(SOURCE).writeText("$AFTER\n")
+        val gate = CountDownLatch(1)
+        marked.gate = gate
+        val ended = CompletableFuture.supplyAsync { hook("Stop") }
+        marked.waiting.acquire()
+
+        synced.main.resolve(SOURCE).deleteExisting()
+        gate.countDown()
+
+        assertThat(told).contains("3:1 detekt Marked")
+        assertThat(ended.join()).isEqualTo(NOTHING)
+        assertThat(parseObject(events.file.readLines().last())!!.int("unresolved")).isEqualTo(0)
+    }
+
+    @Test
+    @Timeout(60)
+    fun `a turn's end is not held for a file no analyzer could say anything about that is deleted while the end waits for its analysis`() {
+        sync()
+        synced.main.resolve(SOURCE).writeText(UNCOMPILED)
+        hook("PostToolUse", EDIT)
+        settle()
+        synced.main.resolve(SOURCE).writeText(BROKEN)
+        val gate = CountDownLatch(1)
+        marked.gate = gate
+        val ended = CompletableFuture.supplyAsync { hook("Stop") }
+        marked.waiting.acquire()
+
+        synced.main.resolve(SOURCE).deleteExisting()
+        gate.countDown()
+
+        assertThat(ended.join()).isEqualTo(NOTHING)
+        assertThat(parseObject(events.file.readLines().last())!!.int("unanalyzed")).isEqualTo(0)
+    }
+
+    @Test
+    @Timeout(60)
+    fun `a subagent's end is not held for a file that is deleted while the end waits for its analysis`() {
+        sync()
+        synced.main.resolve(SOURCE).writeText(UNCOMPILED)
+        hook("PostToolUse", EDIT + BY_A)
+        settle()
+        synced.main.resolve(SOURCE).writeText(BROKEN)
+        val gate = CountDownLatch(1)
+        marked.gate = gate
+        val ended = CompletableFuture.supplyAsync { hook("SubagentStop", BY_A) }
+        marked.waiting.acquire()
+
+        synced.main.resolve(SOURCE).deleteExisting()
+        gate.countDown()
+
+        assertThat(ended.join()).isEqualTo(NOTHING)
+    }
+
+    @Test
+    fun `a turn's end is not held for a file no analyzer could say anything about while git rewrites its checkout, and is once git has let go`() {
+        sync()
+        synced.main.resolve(SOURCE).writeText(UNCOMPILED)
+        hook("PostToolUse", EDIT)
+        settle()
+        val lock = synced.main.resolve(".git/index.lock")
+        lock.writeText("")
+
+        val during = hook("Stop")
+        val recorded = parseObject(events.file.readLines().last())!!.int("unanalyzed")
+        lock.deleteExisting()
+        val after = holding(hook("Stop"))
+
+        assertThat(during).isEqualTo(NOTHING)
+        assertThat(recorded).isEqualTo(1)
+        assertThat(after).startsWith("entangler: static analysis could not be completed here for ")
+        assertThat(after).contains(SOURCE)
+    }
+
+    @Test
+    fun `a file a turn's end left unsaid while git rewrote its checkout is read again at the first event after git has let go`() {
+        sync()
+        synced.main.resolve(SOURCE).writeText(UNCOMPILED)
+        hook("PostToolUse", EDIT)
+        settle()
+        val lock = synced.main.resolve(".git/index.lock")
+        lock.writeText("")
+        hook("Stop")
+        settle()
+        synced.main.resolve(SOURCE).writeText(AFTER)
+        marked.plans.clear()
+
+        hook("UserPromptSubmit")
+        settle()
+        val during = marked.plans.map { it.first }
+        lock.deleteExisting()
+        hook("UserPromptSubmit")
+        settle()
+
+        assertThat(during).isEmpty()
+        assertThat(marked.plans.map { it.first }).contains(synced.main.resolve(SOURCE))
+        assertThat(hook("UserPromptSubmit")).contains("3:1 detekt Marked")
+    }
+
+    @Test
+    fun `a turn's end is held for a file no analyzer could say anything about when git still holds its checkout at the next end`() {
+        sync()
+        synced.main.resolve(SOURCE).writeText(UNCOMPILED)
+        hook("PostToolUse", EDIT)
+        settle()
+        synced.main.resolve(".git/index.lock").writeText("")
+        hook("Stop")
+
+        assertThat(holding(hook("Stop"))).contains("could not be completed")
+    }
+
+    @Test
     fun `a turn that ends on its second try says nothing, and what was not told is told at the next prompt`() {
         sync()
         synced.main.resolve(SOURCE).writeText(AFTER)
