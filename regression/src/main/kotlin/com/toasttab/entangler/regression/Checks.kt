@@ -23,10 +23,10 @@ internal class Checks(
 
     /** Prints whether [what] [held], with the first lines of [detail] when it did not. Returns [held]. */
     fun expect(held: Boolean, what: String, detail: Any? = ""): Boolean {
-        print("${if (held) "ok  " else "FAIL"}  $what")
+        print((if (held) HELD else FAILED) + what)
         if (!held) {
             failed++
-            detail.toString().trimEnd().split("\n").take(DETAIL_LINES).forEach { print("        " + it.take(DETAIL_WIDTH)) }
+            detail.toString().trimEnd().split("\n").take(DETAIL_LINES).forEach { print(DETAIL + it.take(DETAIL_WIDTH)) }
         }
         return held
     }
@@ -38,5 +38,33 @@ internal class Checks(
     }
 }
 
+/** One thing a command checked, as it printed it: [what] it was, whether it [held], and the [detail] it printed when it did not. */
+data class Outcome(
+    val what: String,
+    val held: Boolean,
+    val detail: String,
+)
+
+/** What the lines a command [printed] say it checked, in the order it checked them. */
+fun outcomes(printed: String): List<Outcome> {
+    val found = mutableListOf<Outcome>()
+    printed.lineSequence().forEach { line ->
+        when {
+            line.startsWith(HELD) -> found += Outcome(line.removePrefix(HELD), true, "")
+
+            line.startsWith(FAILED) -> found += Outcome(line.removePrefix(FAILED), false, "")
+
+            line.startsWith(DETAIL) && found.lastOrNull()?.held == false -> {
+                val last = found.removeLast()
+                found += last.copy(detail = (last.detail + "\n" + line.removePrefix(DETAIL)).trimStart('\n'))
+            }
+        }
+    }
+    return found
+}
+
+private const val HELD = "ok    "
+private const val FAILED = "FAIL  "
+private const val DETAIL = "        "
 private const val DETAIL_LINES = 12
 private const val DETAIL_WIDTH = 200

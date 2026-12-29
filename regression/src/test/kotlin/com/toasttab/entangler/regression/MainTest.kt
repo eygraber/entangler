@@ -38,4 +38,10 @@ class MainTest {
         assertThat(described[2].stdout).contains("A real agent")
         assertThat(described[3].stdout).contains("An analyzer the installation does not ship")
     }
+
+    @Test
+    fun `the status of a command that is refused or unknown is the one the program would exit with`() {
+        assertThat(status(listOf("agent-session", "--harness", "none"))).isNotEqualTo(0)
+        assertThat(status(listOf("against-gradle", "--help"))).isEqualTo(0)
+    }
 }

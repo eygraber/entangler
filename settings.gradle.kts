@@ -19,10 +19,23 @@ dependencyResolutionManagement {
         mavenCentral()
         google()
         gradlePluginPortal()
+        exclusiveContent {
+            forRepository {
+                ivy("https://github.com/SkillDoAI/llmposter/releases/download") {
+                    name = "llmposter"
+                    patternLayout { artifact("v[revision]/[module]-v[revision]-[classifier].[ext]") }
+                    metadataSources { artifact() }
+                }
+            }
+            filter { includeModule("SkillDoAI", "llmposter") }
+        }
     }
 }
 
 rootProject.name = "entangler"
+
+// The to-do app is copied whole into the installation the regression suite runs, and what its repository ignores with it.
+org.apache.tools.ant.DirectoryScanner.removeDefaultExclude("**/.gitignore")
 
 include("analyzer-api")
 include("analyzer-buf")

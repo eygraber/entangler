@@ -60,37 +60,61 @@ fun Project.coverage(minimum: String) {
 }
 
 /**
- * Reports under `build/reports/jacoco/testCodeCoverageReport` which lines of every measured project's main sources the tests
- * of all of them run, and fails the build's `check` when that is fewer than [minimum] of them, a fraction such as `0.9`. A
+ * Reports which lines of every measured project's main sources are run, and fails the build's `check` when too few are. A
  * module's code that another module's tests run counts.
+ *
+ * `build/reports/jacoco/testCodeCoverageReport` is of the tests of all projects, which have to run [tests] of the lines, a
+ * fraction such as `0.9`. `build/reports/jacoco/regressionTestCodeCoverageReport` adds what the regression suite runs, in its
+ * own JVM and in the worker it starts, and with it [all] of the lines have to be run. Where the suite skipped its commands
+ * because the machine lacks what they need, the worker ran nothing and only [tests] is checked.
  */
-fun Project.buildCoverage(minimum: String) {
+fun Project.buildCoverage(tests: String, all: String) {
     pluginManager.apply("jacoco-report-aggregation")
     subprojects.forEach { dependencies.add("jacocoAggregation", dependencies.project(mapOf("path" to it.path))) }
-    extensions.getByType<ReportingExtension>().reports.register<JacocoCoverageReport>("testCodeCoverageReport") { testSuiteName.set("test") }
-    val report = tasks.named<JacocoReport>("testCodeCoverageReport")
-    report.configure {
-        val compiled = files(classDirectories.from.toList())
-        classDirectories.setFrom(compiled.asFileTree.matching { exclude(COMPILED_TWICE) })
+    val reports = extensions.getByType<ReportingExtension>().reports
+    reports.register<JacocoCoverageReport>("testCodeCoverageReport") { testSuiteName.set("test") }
+    reports.register<JacocoCoverageReport>("regressionTestCodeCoverageReport") { testSuiteName.set(REGRESSION_SUITE) }
+    val tested = tasks.named<JacocoReport>("testCodeCoverageReport")
+    val everything = tasks.named<JacocoReport>("regressionTestCodeCoverageReport")
+    listOf(tested, everything).forEach { report ->
+        report.configure {
+            val compiled = files(classDirectories.from.toList())
+            classDirectories.setFrom(compiled.asFileTree.matching { exclude(COMPILED_TWICE) })
+        }
     }
-    val verification =
-        tasks.register<JacocoCoverageVerification>("testCodeCoverageVerification") {
-            executionData.from(report.map { it.executionData })
-            classDirectories.from(report.map { it.classDirectories })
-            sourceDirectories.from(report.map { it.sourceDirectories })
-            violationRules {
-                rule {
-                    limit {
-                        counter = "LINE"
-                        this.minimum = minimum.toBigDecimal()
+    val regression = files(everything.map { it.executionData.from.toList() })
+    everything.configure {
+        executionData.from(tested.map { it.executionData })
+    }
+    val verifications =
+        listOf(tested to tests, everything to all).map { (report, minimum) ->
+            tasks.register<JacocoCoverageVerification>(report.name.removeSuffix("Report") + "Verification") {
+                executionData.from(report.map { it.executionData })
+                classDirectories.from(report.map { it.classDirectories })
+                sourceDirectories.from(report.map { it.sourceDirectories })
+                violationRules {
+                    rule {
+                        limit {
+                            counter = "LINE"
+                            this.minimum = minimum.toBigDecimal()
+                        }
                     }
                 }
             }
         }
+    verifications.last().configure {
+        onlyIf("the regression suite ran its worker") { regression.any { it.name == WORKER_COVERAGE && it.exists() } }
+    }
     tasks.named("check") {
-        dependsOn(report, verification)
+        dependsOn(tested, everything, verifications)
     }
 }
+
+/** The name of the test suite that runs the regression commands, in the project that has one. */
+const val REGRESSION_SUITE = "regressionTest"
+
+/** The name of the file the worker the regression suite starts leaves its coverage in, under its project's `build/jacoco`. */
+const val WORKER_COVERAGE = "regressionWorker.exec"
 
 /** The classes each tool half compiles for itself from the sources they share, which JaCoCo cannot tell apart by name. */
 private const val COMPILED_TWICE = "com/toasttab/entangler/analyzer/shared/**"
