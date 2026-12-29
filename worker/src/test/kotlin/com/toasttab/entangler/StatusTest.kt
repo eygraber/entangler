@@ -124,6 +124,23 @@ class StatusTest {
     }
 
     @Test
+    fun `status says of each tool a build resolved how many jars it has, and how many of them are gone`() {
+        val kept = synced.base.resolve("jars/detekt-cli.jar").also { it.parent.createDirectories() }.also { it.writeText("") }
+        val gone = synced.base.resolve("jars/detekt-core.jar")
+        val root = """{"path": ":", "dir": "", "sections": {"detekt": {"version": "2.0.0", "classpath": ["$kept", "$gone"], "tasks": []}}}"""
+        synced.report(synced.main, root, """{"path": ":app", "dir": "app"}""", emptyMap())
+        wirings.sync(synced.worktree)
+        worktrees.at(synced.main)
+
+        val missing = status.render().lines()
+        gone.writeText("")
+        val whole = status.render().lines()
+
+        assertThat(missing).contains("  tool detekt 2.0.0: 1 of 2 jars are gone")
+        assertThat(whole).contains("  tool detekt 2.0.0: 2 jars")
+    }
+
+    @Test
     fun `status says of each artifact the analyzers load from the repository where it was built and when, or that no worktree has built it`() {
         val checks = "rules/build/libs/checks.jar"
         val app = """{"path": ":app", "dir": "app", "compile": {"models": []}, "sections": {"lint": {"agp": "9.5.1", "checks": ["$checks"]}}}"""
