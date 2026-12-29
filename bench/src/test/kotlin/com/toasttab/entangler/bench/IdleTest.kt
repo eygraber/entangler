@@ -93,6 +93,19 @@ class IdleTest {
     }
 
     @Test
+    fun `the files of a measured pass are checked two seconds apart, and those of the passes around it back to back`() {
+        val fake = fake()
+        val worktree = fake.files("A.kt", "B.kt", "C.kt")
+        val files = listOf("A.kt", "B.kt", "C.kt").map { worktree.resolve(it).toString() }
+
+        val result = Idle(fake.client).test(files + listOf("--gaps", "0", "--rounds", "1", "--warm", "1", "--settle", "1"))
+
+        assertThat(result.stderr).isEmpty()
+        assertThat(fake.checked.map { it.first }).isEqualTo(files + files.first() + files + files)
+        assertThat(fake.time.pauses).containsExactly(Duration.ofSeconds(2), Duration.ofSeconds(2))
+    }
+
+    @Test
     fun `a gap is waited out before each of its rounds`() {
         val fake = fake()
         val file = fake.files("A.kt").resolve("A.kt")
