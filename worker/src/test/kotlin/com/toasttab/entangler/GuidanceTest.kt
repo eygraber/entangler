@@ -1359,6 +1359,18 @@ class GuidanceTest {
     }
 
     @Test
+    fun `nothing is said about gradle tasks while a merge is unfinished, and the record says why`() {
+        sync()
+        branchFromHere()
+        synced.main.resolve(SOURCE).writeText(AFTER)
+        synced.main.resolve(".git/MERGE_HEAD").writeText("")
+
+        assertThat(hook("PreToolUse", GRADLE)).isEqualTo(NOTHING)
+        assertThat(parseObject(events.file.readLines().last())!!.obj("tasks")!!.str("verdict"))
+            .isEqualTo("not checked, a merge or rebase is unfinished")
+    }
+
+    @Test
     fun `a lint task is answered for a branch that changes and deletes XML resources, and not for one that changes an image`() {
         synced.report(synced.main, ROOT_PROJECT, APP_PROJECT.replace(""""tasks": {""", LINTED), emptyMap())
         listOf(LAYOUT, IMAGE).forEach { synced.main.resolve(it).parent.createDirectories() }

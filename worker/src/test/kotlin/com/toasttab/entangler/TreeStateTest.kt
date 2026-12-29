@@ -174,6 +174,15 @@ class TreeStateTest {
     }
 
     @Test
+    fun `no commit is listed since a commit that git's record of where the checkout has been does not reach`() {
+        val root = repository()
+        root.resolve("src/Kept.kt").writeText("class Kept { }\n")
+        git(root, "commit", "--quiet", "-am", "second")
+
+        assertThat(readCommitsSince(root, "0".repeat(40))).isEmpty()
+    }
+
+    @Test
     fun `moving to another branch is not a commit made here`() {
         val root = repository()
         val start = readHead(root)!!
