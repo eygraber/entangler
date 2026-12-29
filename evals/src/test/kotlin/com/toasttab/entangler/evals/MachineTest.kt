@@ -18,7 +18,6 @@ package com.toasttab.entangler.evals
 import com.google.common.truth.Truth.assertThat
 import com.toasttab.entangler.client.Ran
 import com.toasttab.entangler.client.text
-import com.toasttab.entangler.harness.await
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -27,8 +26,7 @@ import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.io.path.exists
+import kotlin.io.path.readText
 
 private val LONG = Duration.ofMinutes(10)
 
@@ -41,6 +39,13 @@ class MachineTest {
 
     private fun temporary(): Path =
         Files.createTempDirectory(given.toRealPath(), "evals")
+
+    /** A pipe by name, which a script writes to when it has come as far as a test waits for. */
+    private fun fifo(): Path {
+        val pipe = temporary().resolve("told")
+        check(Host.run(listOf("mkfifo", pipe.toString()), null).status == 0)
+        return pipe
+    }
 
     @Test
     fun `a command runs in the directory it is given`() {
@@ -94,22 +99,37 @@ class MachineTest {
 
     @Test
     fun `a session is ended once it is overdue, though it prints nothing more, and only the end of its errors is kept`() {
-        val printed = temporary().resolve("printed")
-        val script = "printf '%0900d' 0 >&2; echo '{}'; touch $printed; exec sleep 600"
-        val over = AtomicBoolean()
+        val told = fifo()
+        val script = "printf '%0900d' 0 >&2; echo '{}'; echo told > $told; exec sleep 600"
 
         val ended =
             Host.session(shell(script), Path.of("/"), emptyMap()) { end ->
                 CompletableFuture.runAsync {
-                    await { printed.exists() || over.get() }
+                    assertThat(told.readText()).isEqualTo("told\n")
                     end()
                 }
             }
-        over.set(true)
 
         assertThat(ended.events).hasSize(1)
         assertThat(ended.exit).isEqualTo(KILLED)
         assertThat(ended.errors).hasLength(800)
+    }
+
+    @Test
+    fun `the event a session printed before it was ended is read, though it was ended before anything was`() {
+        val told = fifo()
+        val script = "echo '{\"type\":\"a\"}'; echo late >&2; echo told > $told; exec sleep 600"
+
+        val ended =
+            Host.session(shell(script), Path.of("/"), emptyMap()) { end ->
+                assertThat(told.readText()).isEqualTo("told\n")
+                end()
+                CompletableFuture.completedFuture(Unit)
+            }
+
+        assertThat(ended.events.map { it.event.text("type") }).containsExactly("a")
+        assertThat(ended.exit).isEqualTo(KILLED)
+        assertThat(ended.errors).isEqualTo("late\n")
     }
 
     @Test
