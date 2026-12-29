@@ -34,9 +34,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "entangler"
 
-// The to-do app is copied whole into the installation the regression suite runs, and what its repository ignores with it.
-org.apache.tools.ant.DirectoryScanner.removeDefaultExclude("**/.gitignore")
-
 include("analyzer-api")
 include("analyzer-buf")
 include("analyzer-buf:sync")
