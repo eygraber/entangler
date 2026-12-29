@@ -1071,9 +1071,9 @@ class GuidanceTest {
     fun `a turn's end is not held for findings in a file that is deleted while the end waits for its analysis`() {
         sync()
         synced.main.resolve(SOURCE).writeText(AFTER)
-        hook("PostToolUse", EDIT)
+        val edited = hook("PostToolUse", EDIT)
         settle()
-        val told = hook("UserPromptSubmit")
+        val told = edited + hook("UserPromptSubmit")
         synced.main.resolve(SOURCE).writeText("$AFTER\n")
         val gate = CountDownLatch(1)
         marked.gate = gate
