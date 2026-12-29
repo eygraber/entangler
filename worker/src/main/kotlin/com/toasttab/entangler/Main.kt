@@ -133,6 +133,7 @@ internal class Worker(
     private val commands =
         Commands(
             home,
+            Path.of(System.getProperty("user.home")),
             settings,
             stats,
             events,

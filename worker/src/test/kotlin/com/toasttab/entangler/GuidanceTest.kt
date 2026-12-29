@@ -39,6 +39,7 @@ import com.toasttab.entangler.harness.HookPayload
 import com.toasttab.entangler.harness.NOTHING
 import com.toasttab.entangler.harness.claude.ClaudeCode
 import com.toasttab.entangler.harness.codex.Codex
+import com.toasttab.entangler.log.CheckTimings
 import com.toasttab.entangler.session.Guidance
 import com.toasttab.entangler.session.Sessions
 import com.toasttab.entangler.workspace.Wirings
@@ -1369,6 +1370,49 @@ class GuidanceTest {
         val missing = synced.main.resolve("Gone.kt")
 
         assertThat(Check(Worktrees(Unwatched), wirings, scheduler).print(missing)).isEqualTo("$missing: no such file\n")
+    }
+
+    @Test
+    fun `a file a session reads is analyzed before any edit of it, and one outside every checkout is left alone`() {
+        sync()
+        val read = synced.main.resolve(OTHER).also { it.writeText(MARKED) }
+        val outside = synced.base.resolve("Outside.kt").also { it.writeText(MARKED) }
+        marked.plans.clear()
+
+        val inside = hook("PostToolUse", ""","tool_name":"Read","tool_input":{"file_path":"$read"}""")
+        val beyond = hook("PostToolUse", ""","tool_name":"Read","tool_input":{"file_path":"$outside"}""")
+        settle()
+
+        assertThat(listOf(inside, beyond)).containsExactly(NOTHING, NOTHING)
+        assertThat(marked.plans.map { it.first }.distinct()).containsExactly(read)
+        assertThat(holding(hook("Stop"))).isNull()
+    }
+
+    @Test
+    fun `a timed check of content says what each analyzer found in it and whether the result was kept, whatever the file holds`() {
+        sync()
+        val check = Check(Worktrees(Unwatched), wirings, scheduler)
+        val file = synced.main.resolve(OTHER).toString()
+
+        val first = CheckTimings.read(check.timings(file, MARKED))!!.analyses!!.single { it.analyzer == "detekt" }
+        val again = CheckTimings.read(check.timings(file, MARKED))!!.analyses!!.single { it.analyzer == "detekt" }
+
+        assertThat(first.outcome).isEqualTo("OK")
+        assertThat(first.found.single()).startsWith("2:1 Marked ")
+        assertThat(first.cached).isFalse()
+        assertThat(first.totalMicros).isAtLeast(0)
+        assertThat(again.cached).isTrue()
+        assertThat(again.found).isEqualTo(first.found)
+    }
+
+    @Test
+    fun `a timed check of a file outside every checkout says so and analyzes nothing`() {
+        val outside = synced.base.resolve("Outside.kt")
+
+        val timings = CheckTimings.read(Check(Worktrees(Unwatched), wirings, scheduler).timings(outside.toString(), MARKED))!!
+
+        assertThat(timings.error).isEqualTo("$outside: not in a git checkout with a Gradle wrapper")
+        assertThat(timings.analyses).isNull()
     }
 
     @Test

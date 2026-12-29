@@ -69,4 +69,13 @@ class CodexTest {
         assertThat(shell.command).isEqualTo("ls")
         assertThat(shell.edited).isEmpty()
     }
+
+    @Test
+    fun `a tool that is neither the shell nor a patch writes no file and runs no command`() {
+        val viewed = event("view_image", """{"path":"/repo/shot.png","command":"ls"}""")
+
+        assertThat(viewed.edited).isEmpty()
+        assertThat(viewed.command).isNull()
+        assertThat(viewed.tool).isEqualTo("view_image")
+    }
 }

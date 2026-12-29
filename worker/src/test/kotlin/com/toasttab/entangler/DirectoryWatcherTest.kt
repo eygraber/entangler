@@ -24,6 +24,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.LinkedBlockingQueue
 import kotlin.io.path.createDirectories
+import kotlin.io.path.deleteExisting
 import kotlin.io.path.name
 import kotlin.io.path.writeText
 
@@ -112,5 +113,58 @@ class DirectoryWatcherTest {
         other.close()
 
         assertThat(listOf(both, one, moved, watcher.size)).containsExactly(2, 2, 1, 0).inOrder()
+    }
+
+    @Test
+    fun `a covered directory that is deleted is told as changed itself, and is registered no longer`() {
+        val directory = base.resolve("doomed").createDirectories()
+        watch.cover(listOf(directory), emptyList())
+
+        directory.deleteExisting()
+
+        assertThat(awaited(directory)).isEqualTo(directory)
+        assertThat(watcher.size).isEqualTo(0)
+    }
+
+    @Test
+    fun `a reader that fails when told of a change is reported, and the other readers are told`() {
+        val directory = base.resolve("read").createDirectories()
+        watcher.watch({ false }) { error("reader broke") }.cover(listOf(directory), emptyList())
+        watch.cover(listOf(directory), emptyList())
+
+        directory.resolve("a.txt").writeText("a")
+        awaited(directory.resolve("a.txt"))
+        directory.resolve("b.txt").writeText("b")
+        awaited(directory.resolve("b.txt"))
+
+        assertThat(failures).contains("watch of $directory")
+    }
+
+    @Test
+    fun `a directory that cannot be read is reported, and the watch says that not everything is watched`() {
+        val tree = base.resolve("tree")
+        val locked = tree.resolve("locked").createDirectories()
+        locked.toFile().setReadable(false)
+        try {
+            val walked = watch.cover(emptyList(), listOf(tree))
+            val registered = watch.cover(listOf(locked), emptyList())
+
+            assertThat(walked).isFalse()
+            assertThat(registered).isFalse()
+            assertThat(failures).containsExactly("watch of $locked")
+            assertThat(watcher.size).isEqualTo(0)
+        } finally {
+            locked.toFile().setReadable(true)
+        }
+    }
+
+    @Test
+    fun `a tree that does not exist yet leaves nothing unwatched, and a reader that watches nothing says that it does not`() {
+        val whole = watch.cover(emptyList(), listOf(base.resolve("absent")))
+        val unwatched = Unwatched.watch({ false }) {}.use { it.cover(listOf(base), listOf(base)) }
+
+        assertThat(whole).isTrue()
+        assertThat(watcher.size).isEqualTo(0)
+        assertThat(unwatched).isFalse()
     }
 }
