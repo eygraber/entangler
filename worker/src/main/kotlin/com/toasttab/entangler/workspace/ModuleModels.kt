@@ -700,7 +700,7 @@ internal class ModuleModels(
             val model = models.firstOrNull { it.variant == variant } ?: models.firstOrNull()
             val directories =
                 if (model == null || variant == null) {
-                    fixtureOutputs(declaredOutputs(worktree, root, module)).filter {
+                    fixtureOutputs(mainOutputs(worktree, root, module, variant)).filter {
                         variant == null ||
                             it.any { name -> name.toString() == variant + FIXTURES_SUFFIX }
                     }
@@ -716,6 +716,21 @@ internal class ModuleModels(
         }
 
         return at(roots.first()) ?: roots.drop(1).mapNotNull(::at).maxByOrNull { it.written }
+    }
+
+    /**
+     * Where a build compiles the main classes of [module] to under [root]: as a main lint model of [variant] says, from
+     * whichever worktree has one, since every worktree compiles to the same places, else as [declaredOutputs] finds under [root].
+     */
+    private fun mainOutputs(worktree: Worktree, root: Path, module: String, variant: String?): List<Path> {
+        val locations = wiring(worktree).at(module)?.compile?.models.orEmpty()
+        val models =
+            worktree
+                .buildRoots()
+                .flatMap { other -> locations.mapNotNull { location -> coverage(other.resolve(location))?.takeIf { it.main.isNotEmpty() } } }
+        val model = models.firstOrNull { it.variant == variant } ?: models.firstOrNull() ?: return declaredOutputs(worktree, root, module)
+        val base = root.resolve(module)
+        return model.outputs.map { base.resolve(if (variant == null) it else renamed(it, model.variant, variant)) }
     }
 
     private fun holdsJava(directory: Path): Boolean =
