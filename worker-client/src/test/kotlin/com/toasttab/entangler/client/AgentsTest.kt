@@ -74,6 +74,26 @@ class AgentsTest {
     }
 
     @Test
+    fun `OpenCode is run headless with a server of its own, approving its tool calls and printing its events`() {
+        val openCode = Headless("opencode", null, null, tools = "Bash", budget = "1.00")
+
+        assertThat(openCode.words("Do it.")).containsExactly("opencode", "run", "--standalone", "--auto", "--format", "json", "Do it.").inOrder()
+        assertThat(openCode.copy(command = "opencode-alt", model = "anthropic/m").words("Do it."))
+            .containsExactly("opencode-alt", "run", "--standalone", "--auto", "--format", "json", "--model", "anthropic/m", "Do it.")
+            .inOrder()
+    }
+
+    @Test
+    fun `pi is run headless without a saved session, printing its events`() {
+        val pi = Headless("pi", null, null, tools = "Bash", budget = "1.00")
+
+        assertThat(pi.words("Do it.")).containsExactly("pi", "-p", "Do it.", "--mode", "json", "--no-session").inOrder()
+        assertThat(pi.copy(command = "pi-alt", model = "anthropic/m").words("Do it."))
+            .containsExactly("pi-alt", "-p", "Do it.", "--mode", "json", "--no-session", "--model", "anthropic/m")
+            .inOrder()
+    }
+
+    @Test
     fun `Codex is run headless on its own choice of model, writing only in its workspace, with the prompt last`() {
         assertThat(CODEX.words("Do it.")).containsExactly("codex", "exec", "--json", "--ephemeral", "-s", "workspace-write", "Do it.").inOrder()
     }

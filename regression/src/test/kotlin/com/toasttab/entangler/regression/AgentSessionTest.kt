@@ -142,7 +142,7 @@ class AgentSessionTest {
         assertThat(result.statusCode).isEqualTo(0)
         assertThat(result.stdout).contains("Usage: agent-session")
         assertThat(result.stdout).contains("A real agent")
-        assertThat(result.stdout).contains("--harness=(claude|codex|devin|agy)")
+        assertThat(result.stdout).contains("--harness=(claude|codex|devin|agy|pi|opencode)")
         listOf("--command", "--model", "--transcript", "--scripted").forEach { assertThat(result.stdout).contains(it) }
     }
 
@@ -206,6 +206,49 @@ class AgentSessionTest {
 
         assertThat(judged.failed()).isEmpty()
         assertThat(judged.sessions).containsExactly("c1")
+    }
+
+    @Test
+    fun `pi names its session in the record it prints first`() {
+        val judged = judged(PASSING, HEARD)
+
+        judged.judge(
+            "pi",
+            Ran(0, """{"type":"session","version":3,"id":"p1","cwd":"/repo"}""" + "\n" + """{"type":"agent_start"}""" + "\n", ""),
+            latest = "other"
+        )
+
+        assertThat(judged.failed()).isEmpty()
+        assertThat(judged.sessions).containsExactly("p1")
+    }
+
+    @Test
+    fun `pi is run headless on its own choice of model, or on the one that is named`() {
+        assertThat(withoutPrompt(agent("pi", null, null))).containsExactly("pi", "-p", "--mode", "json", "--no-session").inOrder()
+        assertThat(agent("pi", "pi-alt", "anthropic/m").first()).isEqualTo("pi-alt")
+        assertThat(agent("pi", null, "anthropic/m").takeLast(2)).containsExactly("--model", "anthropic/m").inOrder()
+    }
+
+    @Test
+    fun `OpenCode names its session in every event it prints`() {
+        val judged = judged(PASSING, HEARD)
+        val step = """{"type":"step_start","timestamp":1798575398044,"sessionID":"o1","part":{"sessionID":"o1","type":"step-start"}}"""
+
+        judged.judge("opencode", Ran(0, step + "\n", ""), latest = "other")
+
+        assertThat(judged.failed()).isEmpty()
+        assertThat(judged.sessions).containsExactly("o1")
+    }
+
+    @Test
+    fun `OpenCode is run headless on its own choice of model, or on the one that is named`() {
+        val headless = listOf("run", "--standalone", "--auto", "--format", "json")
+
+        assertThat(withoutPrompt(agent("opencode", null, null))).isEqualTo(listOf("opencode") + headless)
+        assertThat(agent("opencode", "opencode-alt", "scripted/m").first()).isEqualTo("opencode-alt")
+        assertThat(
+            withoutPrompt(agent("opencode", null, "scripted/m"))
+        ).isEqualTo(listOf("opencode") + headless + listOf("--model", "scripted/m"))
     }
 
     @Test

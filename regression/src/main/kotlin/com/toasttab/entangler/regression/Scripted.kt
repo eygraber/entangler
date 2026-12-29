@@ -32,23 +32,29 @@ import java.nio.file.Path
 import java.time.Duration
 import java.time.InstantSource
 import kotlin.io.path.createDirectories
+import kotlin.io.path.isExecutable
 import kotlin.io.path.writeText
 
 /**
  * What a model that is no model says, turn by turn, to the session `agent-session` runs, as fixtures of llmposter, which
- * answers Claude Code in a model's place. The session writes the scratch file with what the analyzers object to and says it is
+ * answers a harness in a model's place. The session writes the scratch file with what the analyzers object to and says it is
  * done. The turn after that is answered only when the request carries what entangler holds a stop with, that the file has
  * findings, upon which the script writes the file the analyzers pass. A request without it is answered by no fixture, and the
  * session fails.
+ *
+ * The harness's shell tool is called [shell], and a call of it says what it is for when [described]. No turn follows one
+ * tool call with another: llmposter 0.5.0 refuses a request whose last two user messages are both tool results.
  */
-internal fun script(): Script {
+internal fun script(shell: String, described: Boolean): Script {
     val held = "\$..[?search(@.text, 'static-analysis findings from this session') && search(@.text, '${Scratch.NAME}')]"
+    val problems = called(shell, written(Scratch.PROBLEMS), "Write the class".takeIf { described })
+    val clean = called(shell, written(Scratch.CLEAN), "Write the class the analyzers pass".takeIf { described })
     return Script(
         listOf(
-            turn("", "written", null, shell(written(Scratch.PROBLEMS), "Write the class")),
-            turn("written", "stopped", null, Response(content = "The file is written.")),
-            turn("stopped", "fixed", held, shell(written(Scratch.CLEAN), "Write the class the analyzers pass")),
-            turn("fixed", "fixed", null, Response(content = "The file passes static analysis.")),
+            turn(shell, "", "written", null, problems),
+            turn(shell, "written", "stopped", null, Response(content = "The file is written.")),
+            turn(shell, "stopped", "fixed", held, clean),
+            turn(shell, "fixed", "fixed", null, Response(content = "The file passes static analysis.")),
         )
     )
 }
@@ -57,11 +63,11 @@ internal fun script(): Script {
 internal fun written(content: String): String =
     "cat > ${Scratch.RELATIVE} <<'$HEREDOC'\n$content$HEREDOC"
 
-private fun turn(from: String, to: String, carrying: String?, response: Response): Turn =
-    Turn("anthropic", Match(SHELL, carrying), Scenario(SCENARIO, from, to), response)
+private fun turn(shell: String, from: String, to: String, carrying: String?, response: Response): Turn =
+    Turn("anthropic", Match(shell, carrying), Scenario(SCENARIO, from, to), response)
 
-private fun shell(command: String, description: String): Response =
-    Response(toolCalls = listOf(Called(SHELL, Arguments(command, description))))
+private fun called(shell: String, command: String, description: String?): Response =
+    Response(toolCalls = listOf(Called(shell, Arguments(command, description))))
 
 /** llmposter's fixtures: the turns it answers with. */
 @Serializable
@@ -116,7 +122,7 @@ internal class Called(
 @Serializable
 internal class Arguments(
     val command: String,
-    val description: String
+    val description: String? = null
 )
 
 /**
@@ -228,11 +234,33 @@ internal fun scriptedHome(directory: Path, settings: JsonObject) {
 internal fun installedSettings(environment: Map<String, String>, userHome: String): Path =
     Path.of(environment["CLAUDE_CONFIG_DIR"] ?: "$userHome/.claude").resolve("settings.json")
 
-private const val SHELL = "Bash"
+/**
+ * Puts where an installed extension or plugin looks for the launcher, under `~/.entangler` of [home], a command that runs
+ * [launcher]: a link to the installation would put the installation inside itself when the home is under it.
+ */
+internal fun reach(home: Path, launcher: Path) {
+    val reached = home.resolve(REACHED)
+    reached.parent.createDirectories()
+    reached.writeText("#!/bin/sh\nexec \"$launcher\" \"\$@\"\n")
+    reached.toFile().setExecutable(true)
+}
+
+/** The first executable called [name] in a directory of the PATH of [environment], or null when there is none. */
+internal fun onPath(environment: Map<String, String>, name: String): Path? =
+    environment["PATH"]
+        .orEmpty()
+        .split(':')
+        .filter { it.isNotEmpty() }
+        .map { Path.of(it).resolve(name) }
+        .firstOrNull { it.isExecutable() }
+
+/** What Claude Code calls its shell tool. */
+internal const val CLAUDE_SHELL = "Bash"
 private const val SCENARIO = "agent-session"
 private const val HEREDOC = "ENTANGLER_REGRESSION"
 private const val HOOK_COMMAND = " hook claude"
 private const val HOOK_URL = "/hook/claude"
+private const val REACHED = ".entangler/bin/entangle"
 private const val LOG = "llmposter.log"
 private const val OK = 200
 private val SIGN_INS = setOf("ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_OAUTH_TOKEN")

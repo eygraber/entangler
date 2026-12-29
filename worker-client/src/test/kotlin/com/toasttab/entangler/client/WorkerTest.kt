@@ -234,4 +234,20 @@ class WorkerTest {
         assertThat(sessionOf(events.take(2))).isNull()
         assertThat(sessionOf(emptyList())).isNull()
     }
+
+    @Test
+    fun `a session is also the id of a record of the type session, and of no other record`() {
+        val header = """{"type":"session","version":3,"id":"01a2c325-c195-70ed-bc56-2011dab3e79c","cwd":"/repo"}"""
+        val call = """{"type":"tool_execution_start","id":"toolu_1"}"""
+
+        assertThat(sessionOf(objects(sequenceOf(call, header)))).isEqualTo("01a2c325-c195-70ed-bc56-2011dab3e79c")
+        assertThat(sessionOf(objects(sequenceOf(call, """{"type":"session","id":""}""")))).isNull()
+    }
+
+    @Test
+    fun `a session is also what a harness names as a session's id in its own spelling`() {
+        val step = """{"type":"step_start","timestamp":1798575398044,"sessionID":"ses_d3c8d6463ffeNJrccwTB7QmWeF"}"""
+
+        assertThat(sessionOf(objects(sequenceOf(step)))).isEqualTo("ses_d3c8d6463ffeNJrccwTB7QmWeF")
+    }
 }

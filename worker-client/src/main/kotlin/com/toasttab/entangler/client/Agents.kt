@@ -21,11 +21,14 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
 /**
- * A headless agent session to start: its [harness], `claude`, `codex`, `devin` or `agy`, the harness's executable [command], by
- * default its name, and the [model] it runs on, by default haiku for Claude Code and the harness's own choice for the others.
+ * A headless agent session to start: its [harness], `claude`, `codex`, `devin`, `agy`, `pi` or `opencode`, the harness's
+ * executable [command], by default its name, and the [model] it runs on, by default haiku for Claude Code and the harness's own
+ * choice for the others.
  *
  * Devin approves every tool call itself and runs in a directory it was not told to trust, as a session nobody watches has to.
- * Antigravity runs in its `auto` mode, which lets it run shell commands, and prints its events.
+ * Antigravity runs in its `auto` mode, which lets it run shell commands, and prints its events. pi asks nobody before it runs
+ * a tool, prints its events and saves no session. OpenCode runs with a server of its own, approves what its settings do not
+ * deny, and prints its events.
  *
  * Claude Code is allowed its [tools] and to spend [budget] dollars. Codex runs in its [sandbox], in [directory] whether or not
  * that is a repository when one is named, and may use the network and write the build caches under the home [writable] when
@@ -54,6 +57,10 @@ data class Headless(
                 return listOf(command ?: "devin", "-p", prompt, "--permission-mode", "dangerous", "--respect-workspace-trust", "false") + chosen
 
             "agy" -> return listOf(command ?: "agy", "-p", prompt, "--mode", "auto", "--output-format", "stream-json") + chosen
+
+            "pi" -> return listOf(command ?: "pi", "-p", prompt, "--mode", "json", "--no-session") + chosen
+
+            "opencode" -> return listOf(command ?: "opencode", "run", "--standalone", "--auto", "--format", "json") + chosen + prompt
         }
         val caches =
             writable?.let { home ->

@@ -112,13 +112,20 @@ class Worker(
     }
 }
 
-/** The id of the session a harness printed [events] for: the first id one of them names. */
+/**
+ * The id of the session a harness printed [events] for: the first id one of them names, in a field for a session's id or as
+ * the `id` of a record whose `type` is `session`.
+ */
 @Suppress("NoRawJson")
 fun sessionOf(events: List<JsonObject>): String? =
-    events.firstNotNullOfOrNull { event -> SESSION_KEYS.firstNotNullOfOrNull { key -> event.text(key)?.takeIf { it.isNotEmpty() } } }
+    events.firstNotNullOfOrNull { event ->
+        val keys = if (event.text("type") == SESSION_RECORD) SESSION_KEYS + "id" else SESSION_KEYS
+        keys.firstNotNullOfOrNull { key -> event.text(key)?.takeIf { it.isNotEmpty() } }
+    }
 
 private const val ASK = "ASK "
 
 /** The byte that, alone on a line, ends the worker's reply to a request that starts with [ASK]. */
 private const val SEPARATOR = 0x1E
-private val SESSION_KEYS = listOf("session_id", "thread_id", "conversation_id")
+private val SESSION_KEYS = listOf("session_id", "thread_id", "conversation_id", "sessionID")
+private const val SESSION_RECORD = "session"
