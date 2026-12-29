@@ -23,8 +23,8 @@ import com.toasttab.entangler.analyzer.api.tool.ToolRequest
 import com.toasttab.entangler.regression.extension.settings.SampleSettings
 import java.time.Duration
 
-/** A class only the tool half's jar holds. */
-class Apart
+/** A type only the tool half's jar holds. */
+interface Apart
 
 /**
  * The sample extension's tool half. Its one finding says which of the worker's classes its loader can reach: the tool-half
