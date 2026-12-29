@@ -381,6 +381,43 @@ class LauncherTest {
     }
 
     @Test
+    fun `a check exits with what the last line of the worker's answer stands for`() {
+        listen()
+        Files.writeString(elsewhere.resolve("A.kt"), "")
+        val endings = listOf("passed", "found problems", "incomplete", "failed")
+
+        val ran =
+            endings.map { ending ->
+                said = "A.kt\n  detekt     OK\nentangler: check $ending: 1 file, 0 findings, 0 files not analyzed\n"
+                run("", "check", "A.kt").also { assertThat(it.output).isEqualTo(said) }
+            }
+
+        assertThat(ran.map { it.exit }).containsExactly(0, 3, 4, 1).inOrder()
+    }
+
+    @Test
+    fun `a check answered by a worker that ends its answer with no such line exits as it did before there was one`() {
+        listen()
+        Files.writeString(elsewhere.resolve("A.kt"), "")
+        val answers =
+            listOf(
+                "A.kt\n  detekt     OK\n    1:1 Rule: entangler: check found problems: 1 file\n",
+                "entangler: check found problems: 1 file\nA.kt\n",
+                "entangler: format found problems: 1 file\n",
+                "entangler: check found problems\n",
+            )
+
+        val ran =
+            answers.map {
+                said = it
+                run("", "check", "A.kt")
+            }
+
+        assertThat(ran.map { it.output }).containsExactlyElementsIn(answers).inOrder()
+        assertThat(ran.map { it.exit }).containsExactly(0, 0, 0, 0).inOrder()
+    }
+
+    @Test
     fun `files to check or format are named by their absolute paths`() {
         listen()
 

@@ -1552,20 +1552,20 @@ class GuidanceTest {
         synced.main.resolve("notes.txt").writeText("not source\n")
         val check = Check(Worktrees(Unwatched), wirings, scheduler)
 
-        val printed = check.print(synced.main)
+        val printed = check.print(listOf(synced.main))
 
         assertThat(printed).contains("$OTHER\n")
         assertThat(printed).contains("2:1 Marked")
         assertThat(printed).doesNotContain(SOURCE)
         assertThat(printed).doesNotContain("notes.txt")
-        assertThat(check.print(synced.main.resolve("gradle"))).contains("the branch changes no source file here")
+        assertThat(check.print(listOf(synced.main.resolve("gradle")))).contains("the branch changes no source file here")
     }
 
     @Test
     fun `the check command says of a path that names nothing that there is no such file`() {
         val missing = synced.main.resolve("Gone.kt")
 
-        assertThat(Check(Worktrees(Unwatched), wirings, scheduler).print(missing)).isEqualTo("$missing: no such file\n")
+        assertThat(Check(Worktrees(Unwatched), wirings, scheduler).print(listOf(missing))).startsWith("$missing: no such file\n")
     }
 
     @Test

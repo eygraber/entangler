@@ -16,6 +16,7 @@
 package com.toasttab.entangler.cli
 
 import com.toasttab.entangler.MICROS_PER_MILLI
+import com.toasttab.entangler.analyzer.api.Outcome
 import com.toasttab.entangler.analyzer.api.Target
 import com.toasttab.entangler.engine.Scheduler
 import com.toasttab.entangler.log.CheckTimings
@@ -24,9 +25,6 @@ import com.toasttab.entangler.monotonic
 import com.toasttab.entangler.toMicros
 import com.toasttab.entangler.workspace.Wirings
 import com.toasttab.entangler.workspace.Worktrees
-import com.toasttab.entangler.workspace.isSource
-import com.toasttab.entangler.workspace.readBranchChanges
-import com.toasttab.entangler.workspace.readTreeState
 import java.nio.file.Path
 import java.time.Duration
 import java.util.Locale
@@ -43,41 +41,64 @@ internal class Check(
     private val scheduler: Scheduler,
 ) {
     /**
-     * Prints what each analyzer finds in [file], once a sync under way of the build it is in has ended. A directory stands for
-     * the source files under it that its checkout's branch changes. A path that names nothing gets one line that says so.
+     * Prints what each analyzer finds in each of [paths], once a sync under way of the build it is in has ended, and last a line
+     * that says how the check ended and counts the files, the findings and the files not analyzed. A directory stands for the
+     * source files under it that its checkout's branch changes. A file is not analyzed when an analyzer that covers it did
+     * not answer `OK`, or when its build is not synced as the checkout is now. A path that cannot be checked gets one line that
+     * says so.
      */
-    fun print(file: Path): String {
-        if (!file.exists()) {
-            return "$file: no such file\n"
+    fun print(paths: List<Path>): String {
+        val tally = Tally()
+        val printed = paths.joinToString("") { print(it, tally) }
+        return printed + tally.line()
+    }
+
+    private fun print(path: Path, tally: Tally): String {
+        if (!path.exists()) {
+            return tally.unchecked("$path: no such file\n")
         }
-        if (file.isDirectory()) {
-            val changed = changed(file) ?: return outside(file)
-            return changed.joinToString("") { print(it) }.ifEmpty { "$file: the branch changes no source file here\n" }
+        if (!path.isDirectory()) {
+            return analyze(path, tally)
         }
-        val (worktree, relPath) = worktrees.find(file) ?: return outside(file)
-        val content = runCatching { file.readText() }.getOrElse { return "$file: unreadable\n" }
+        val changed = worktrees.changedUnder(path) ?: return tally.unchecked(outside(path))
+        val gap = changed.gap?.let { tally.unchecked("$path: $it\n") }.orEmpty()
+        if (changed.files.isEmpty()) {
+            return gap.ifEmpty { "$path: the branch changes no source file here\n" }
+        }
+        return gap + changed.files.joinToString("") { analyze(it, tally) }
+    }
+
+    private fun analyze(file: Path, tally: Tally): String {
+        if (!tally.seen.add(file)) {
+            return ""
+        }
+        val (worktree, relPath) = worktrees.find(file) ?: return tally.unchecked(outside(file))
+        val content = runCatching { file.readText() }.getOrElse { return tally.unchecked("$file: unreadable\n") }
         wirings.need(worktree, relPath)
         wirings.settle(worktree, relPath, LIMIT)
-        val analyses = scheduler.submit(Target(worktree, relPath, content))
+        val analyses =
+            scheduler.submit(Target(worktree, relPath, content)).map { (analyzer, future) ->
+                analyzer to
+                    future.get(LIMIT.toMinutes(), TimeUnit.MINUTES)
+            }
+        val stale = wirings.outdated(worktree, relPath).firstOrNull()?.second?.takeIf { analyses.isNotEmpty() }
+        tally.files++
+        tally.findings += analyses.sumOf { it.second.verdict.findings.size }
+        if (stale != null || analyses.any { it.second.verdict.outcome != Outcome.OK }) {
+            tally.unanalyzed++
+        }
         return buildString {
             append(relPath).append('\n')
-            for ((analyzer, future) in analyses) {
-                val analysis = future.get(LIMIT.toMinutes(), TimeUnit.MINUTES)
+            if (stale != null) {
+                append("  not synced: $stale, so the analyzers read the build as it was\n")
+            }
+            for ((analyzer, analysis) in analyses) {
                 val verdict = analysis.verdict
                 val source = if (analysis.cached) "cached" else "%.1f ms".format(Locale.ROOT, analysis.took.toMicros() / MICROS_PER_MILLI)
                 append("  %-10s %-9s %-9s %s\n".format(analyzer, verdict.outcome, source, verdict.note.orEmpty()))
                 verdict.findings.forEach { append("    ${it.line}:${it.column} ${it.rule}: ${it.message.take(240)}\n") }
             }
         }
-    }
-
-    /** The source files under [directory] that its checkout's branch changes, or null when git cannot say. */
-    private fun changed(directory: Path): List<Path>? {
-        val root = worktrees.at(directory)?.root ?: return null
-        val tree = readTreeState(root) ?: return null
-        val files = readBranchChanges(root, tree)?.files ?: tree.present
-        val within = directory.toRealPath()
-        return files.filter(::isSource).map(root::resolve).filter { it.startsWith(within) || it.startsWith(directory) }
     }
 
     /**
@@ -110,3 +131,36 @@ internal class Check(
 }
 
 private val LIMIT = Duration.ofMinutes(5)
+
+/** What a run of the `check` command has come to so far. */
+private class Tally {
+    val seen = mutableSetOf<Path>()
+    var files = 0
+    var findings = 0
+    var unanalyzed = 0
+    private var unchecked = 0
+
+    /** Counts a path that could not be checked, of which [said] is what is printed. */
+    fun unchecked(said: String): String {
+        unchecked++
+        return said
+    }
+
+    fun line(): String {
+        val ending =
+            when {
+                unchecked > 0 -> Ending.FAILED
+                findings > 0 -> Ending.FOUND
+                unanalyzed > 0 -> Ending.INCOMPLETE
+                else -> Ending.PASSED
+            }
+        val counts =
+            listOfNotNull(
+                counted(files, "file"),
+                counted(findings, "finding"),
+                "${counted(unanalyzed, "file")} not analyzed",
+                "${counted(unchecked, "path")} not checked".takeIf { unchecked > 0 },
+            )
+        return ending("check", ending, counts)
+    }
+}
