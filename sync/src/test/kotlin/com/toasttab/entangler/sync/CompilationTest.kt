@@ -59,6 +59,19 @@ class CompilationTest {
     }
 
     @Test
+    fun `a project whose sources use its own test fixtures is reported as lending them to itself`() {
+        androidLint(project)
+        project.pluginManager.apply("java-library")
+        project.pluginManager.apply("java-test-fixtures")
+        val model = checkout.file("build/intermediates/lint_model/Release/module.xml")
+        checkout.file("build.gradle").setLastModified(model.lastModified() + 2_000)
+
+        val libraries = checkout.reported().at("compile")["libraries"]
+
+        assertThat(libraries).isEqualTo(mapOf("main" to emptyList<String>(), "test" to listOf("fixtures:${project.path}")))
+    }
+
+    @Test
     fun `a build script written after the lint model has the libraries it compiles against now reported, and one written before has none`() {
         androidLint(project)
         val repository = checkout.file("repository/lib/added/1/added-1.jar").parentFile

@@ -223,6 +223,41 @@ class ModuleModelsTest {
     }
 
     @Test
+    fun `a source set no lint model covers that uses its own module's test fixtures has them where a build compiled the variant's`() {
+        val checkout = Checkout(""""libraries": {"behaviorTest": ["fixtures::app"]}, """)
+        checkout.tested()
+        val sources = checkout.root.resolve("app/src/testFixtures/kotlin").createDirectories()
+
+        val before = checkout.find("src/behaviorTest")!!
+        val classes = checkout.file("app/build/out/debugTestFixtures/classes/Fixture.class", COMPILED).parent
+        checkout.file("app/build/out/releaseTestFixtures/classes/Fixture.class", COMPILED)
+        val after = checkout.find("src/behaviorTest")!!
+
+        val fixtures = Unbuilt("app", "debug test fixtures", listOf(sources), ":app:compileDebugTestFixturesKotlin", "")
+        assertThat(before.unbuilt).containsExactly(fixtures)
+        assertThat(after.unbuilt).isEmpty()
+        assertThat(after.entries.filter { it.startsWith(checkout.root.resolve("app/build/out")) }).containsExactly(classes)
+        assertThat(checkout.find().unbuilt).isEmpty()
+    }
+
+    @Test
+    fun `test fixtures a sync found are found beside main classes in a directory named for the task that compiles them`() {
+        val checkout = Checkout(""""libraries": {"behaviorTest": ["fixtures::app"]}, """)
+        checkout.model(
+            "debug",
+            """<sourceProviders><sourceProvider javaDirectories="src/main/kotlin"/></sourceProviders>
+               <artifact classOutputs="build/kotlinc/debug/compileDebugKotlin/classes" type="MAIN"/>""",
+        )
+        checkout.file("app/build/kotlinc/debug/compileDebugKotlin/classes/Main.class", COMPILED)
+        val classes = checkout.file("app/build/kotlinc/debugTestFixtures/compileDebugTestFixturesKotlin/classes/Fixture.class", COMPILED).parent
+
+        val found = checkout.find("src/behaviorTest")!!
+
+        assertThat(found.entries).contains(classes)
+        assertThat(found.unbuilt).isEmpty()
+    }
+
+    @Test
     fun `test fixtures whose jar is gone are the classes this worktree compiled them to, with the sources written since`() {
         val checkout = Checkout()
         checkout.tested(FIXTURES)

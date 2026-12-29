@@ -64,13 +64,17 @@ internal class ModuleModels(
     /**
      * A library whose jars the model names: one from a repository or a project of the build, named by [key] as a sync names it.
      *
-     * @property gone the project of the build the library is, when a jar the model names for it is gone
+     * @property local the project of the build the library is, or null for one from a repository
+     * @property gone [local] when a jar the model names for it is gone
      */
     private class Jars(
         val paths: List<Path>,
         val key: String,
-        val gone: Local?
-    ) : Library
+        val local: Local?,
+        missing: Boolean
+    ) : Library {
+        val gone = local.takeIf { missing }
+    }
 
     /** A project of the build as a lint model names a library: its [module], its [variant] when the name has one, and whether the library is its test [fixtures]. */
     private class Local(
@@ -407,7 +411,7 @@ internal class ModuleModels(
                     jars.isNotEmpty() -> {
                         val listed = library.files("jars").map(Path::of)
                         val there = listed.filter { it.exists() }
-                        Jars(there, keyOf(named), if (there.size < listed.size) localOf(named) else null)
+                        Jars(there, keyOf(named), localOf(named), there.size < listed.size)
                     }
 
                     project.isNotEmpty() -> Dependency(project.trim(':').replace(':', '/'))
@@ -508,16 +512,18 @@ internal class ModuleModels(
         val known = model.libraries.filterIsInstance<Dependency>().mapTo(mutableSetOf()) { it.module }
         known += stood.keys.mapNotNull { library -> library.gone?.takeIf { !it.fixtures }?.module }
         val added = projects.mapNotNull(::directory).filter { it !in known && it != module }.distinct()
-        val lent =
+        val modeled = model.libraries.filterIsInstance<Jars>().mapNotNull { library -> library.local?.takeIf { it.fixtures }?.module }
+        val lending =
             fixtures
                 .map { it.removePrefix(FIXTURES).trim(':').replace(':', '/') }
-                .filter { it != module }
+                .filter { if (it == module) beyond != null else it !in modeled }
                 .distinct()
-                .flatMap { fixtureOutputs(declaredOutputs(worktree, worktree.root, it)) }
+                .map { stand(worktree, place.root, Local(it, variant.takeIf { _ -> varies(worktree, it) }, true), variant) }
+        val lent = lending.flatMap { it.entries }
         val newer = added.flatMap { offer(worktree, worktree.root, it).entries } + lent + jars.map(Path::of).filter { it.exists() }
         val borrowed = lent.maxOfOrNull { it.toFile().lastModified() } ?: 0
-        val modeled = mainCoverage(place.root, project)
-        val main = modeled?.main
+        val covered = mainCoverage(place.root, project)
+        val main = covered?.main
         val shared = if (place.test && beyond == null) fixtureModels(worktree, module).flatMap { it.fixtures } else emptyList()
         val tests = if (place.test) place.coverage.test + place.coverage.fixtures + shared else emptyList()
         val visible = (main.orEmpty() + place.coverage.main + tests + listOfNotNull(beyond?.directory)).distinct()
@@ -528,11 +534,11 @@ internal class ModuleModels(
                 if (mainClasses.isEmpty()) unbuilt(worktree, module, variant, Classes.MAIN, main.orEmpty() + place.coverage.main) else null,
                 if (untested) unbuilt(worktree, module, variant, Classes.TESTS, place.coverage.unit) else null
             ) +
-                stood.values.mapNotNull { it.unbuilt }
-        val stale = stood.values.flatMap { it.stale }.distinct()
-        val standing = stood.values.map { listOf(it.entries, it.written) } + stale.map { it to it.toFile().lastModified() } + unbuilt
+                (stood.values + lending).mapNotNull { it.unbuilt }
+        val stale = (stood.values + lending).flatMap { it.stale }.distinct()
+        val standing = (stood.values + lending).map { listOf(it.entries, it.written) } + stale.map { it to it.toFile().lastModified() } + unbuilt
         val stamp = "${place.stamp}|$written|$borrowed|${newer.hashCode()}|${beyond?.directory}|${checks.hashCode()}|${standing.hashCode()}"
-        val held = place.coverage.takeIf { it.main.isNotEmpty() } ?: modeled
+        val held = place.coverage.takeIf { it.main.isNotEmpty() } ?: covered
         val resources =
             held?.resources.orEmpty().map(worktree.root.resolve(module)::resolve) +
                 held?.generated.orEmpty().map(ownRoot.resolve(module)::resolve)
@@ -605,6 +611,10 @@ internal class ModuleModels(
         val directories = sources.map(worktree.root.resolve(local.module)::resolve).distinct()
         return Stood(lent?.entries.orEmpty(), lent?.written ?: 0, lent?.let { stale(worktree, directories, it) }.orEmpty(), lacked)
     }
+
+    /** Whether [module] compiles a variant at a time, as an Android project does: a sync named a compile task for more than its source sets. */
+    private fun varies(worktree: Worktree, module: String): Boolean =
+        wiring(worktree).at(module)?.compiles.orEmpty().any { task -> PLAIN_COMPILES.none { task.startsWith(it) } }
 
     /** The project of the build a lint model calls [name], or null when it is a library from a repository. */
     private fun localOf(name: String): Local? {
@@ -800,9 +810,12 @@ internal class ModuleModels(
                 (output.nameCount - 1 downTo 1).firstNotNullOfOrNull { at ->
                     val name = output.getName(at).toString()
                     val fixtures = if (name == JVM_MAIN) JVM_FIXTURES else name + FIXTURES_SUFFIX
-                    val rest = if (at + 1 < output.nameCount) output.subpath(at + 1, output.nameCount) else null
+                    val rest = if (at + 1 < output.nameCount) output.subpath(at + 1, output.nameCount).toString() else null
                     val parent = output.root.resolve(output.subpath(0, at)).resolve(fixtures)
-                    (rest?.let(parent::resolve) ?: parent).takeIf { it.isDirectory() }
+                    listOfNotNull(rest?.let { renamed(it, name, fixtures) }, rest)
+                        .map(parent::resolve)
+                        .ifEmpty { listOf(parent) }
+                        .firstOrNull { it.isDirectory() }
                 }
             }
             .distinct()
@@ -859,6 +872,9 @@ private val FIXTURE_DIRECTORIES = listOf("src/testFixtures/java", "src/testFixtu
 
 /** What ends the name of a task that compiles a source set: the Kotlin compiler's first, and last the Java compiler's, which runs after it. */
 private val COMPILERS = listOf("Kotlin", "Java", "JavaWithJavac")
+
+/** How the names of the tasks that compile a JVM project's source sets begin, which name no variant. */
+private val PLAIN_COMPILES = listOf("compileKotlin", "compileJava", "compileTest")
 private const val UNIT_TEST = "UnitTest"
 private const val JVM_MAIN = "main"
 private const val JVM_TEST = "test"
