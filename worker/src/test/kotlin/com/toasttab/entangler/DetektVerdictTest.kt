@@ -216,6 +216,58 @@ class DetektVerdictTest {
     }
 
     @Test
+    fun `the first unresolved name no source file accounts for says the build may generate it, in a built source set the build generates for`() {
+        val detekt = TypedDetekt()
+        val sources = detekt.root.resolve("app/src/main/kotlin")
+        sources.resolve("app").createDirectories().resolve("Known.kt").writeText("package app\n\nclass Other\n")
+        val set = Unbuilt("app", "debug unit tests", listOf(sources), ":app:compileDebugUnitTestKotlin", "", true)
+        detekt.build.usual = detekt.compiled.copy(generates = set)
+        detekt.tools.reply = {
+            erring(
+                CompileError(3, 40, "Unresolved reference 'DaggerOther'.", "UNRESOLVED_REFERENCE"),
+                CompileError(3, 26, "Unresolved reference 'DaggerApp'.", "UNRESOLVED_REFERENCE"),
+                CompileError(3, 14, "Unresolved reference 'Known'.", "UNRESOLVED_REFERENCE"),
+                MISMATCH,
+            )
+        }
+
+        val verdict = detekt.run("package app\n\nfun made() = Known() to DaggerApp() to DaggerOther()\n")
+
+        assertThat(verdict.outcome).isEqualTo(Outcome.DEGRADED)
+        val told =
+            "No source file here declares DaggerApp. The build generates sources for the debug unit tests of app: if DaggerApp is one " +
+                "it generates, :app:compileDebugUnitTestKotlin makes it, and the file is checked again here once that has run."
+        assertThat(verdict.unbuilt).isEmpty()
+        assertThat(verdict.note)
+            .isEqualTo(
+                "4 compiler errors, first at 3:14 Unresolved reference 'Known'.; 3:26 Unresolved reference 'DaggerApp'.; " +
+                    "3:40 Unresolved reference 'DaggerOther'. $told"
+            )
+        assertThat(verdict.errors.map { it.message })
+            .containsExactly(
+                "Unresolved reference 'Known'.",
+                "Unresolved reference 'DaggerApp'. $told",
+                "Unresolved reference 'DaggerOther'.",
+                "Return type mismatch: expected 'Int'.",
+            )
+            .inOrder()
+    }
+
+    @Test
+    fun `an unresolved name is told as it is in a file of another source set than the one the build generates for`() {
+        val detekt = TypedDetekt()
+        val tests = detekt.root.resolve("app/src/test/kotlin").createDirectories()
+        val set = Unbuilt("app", "debug unit tests", listOf(tests), ":app:compileDebugUnitTestKotlin", "", true)
+        detekt.build.usual = detekt.compiled.copy(generates = set)
+        detekt.tools.reply = { erring(UNRESOLVED) }
+
+        val verdict = detekt.run()
+
+        assertThat(verdict.note).isEqualTo("1 compiler errors, first at 3:18 Unresolved reference 'Api'.")
+        assertThat(verdict.errors.map { it.message }).containsExactly("Unresolved reference 'Api'.")
+    }
+
+    @Test
     fun `compiler errors are not vouched for as the file's own when no lint model covers its sources`() {
         val detekt = TypedDetekt()
         detekt.build.usual = detekt.compiled.copy(modeled = false)

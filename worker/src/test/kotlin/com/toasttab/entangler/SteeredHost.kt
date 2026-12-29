@@ -203,6 +203,7 @@ internal fun compiledAgainst(root: Path, module: String, entries: List<Path>, st
         facts = sourcesOfKind(SourceKind.MAIN),
         unbuilt = emptyList(),
         stale = emptyList(),
+        generates = null,
     )
 
 /** What a lint model says of a source set of [kind] that has no resources, annotations or test folders. */

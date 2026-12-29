@@ -314,6 +314,49 @@ class ModuleModelsTest {
     }
 
     @Test
+    fun `sources of a source set the build generates code for are told so whether or not it is built, and main sources never`() {
+        val checkout = Checkout(generates = """"kspDebugUnitTestKotlin", "kaptDebugTestFixturesKotlin", "kspDebugKotlin"""")
+        checkout.tested()
+        checkout.root.resolve("app/src/test/kotlin").createDirectories()
+
+        val unbuilt = checkout.find("src/test")!!
+        checkout.file("app/build/kotlinc/debugUnitTest/compileDebugUnitTestKotlin/classes/Test.class", COMPILED)
+        val built = checkout.find("src/test")!!
+
+        val tests =
+            Unbuilt("app", "debug unit tests", listOf(checkout.root.resolve("app/src/test/kotlin")), ":app:compileDebugUnitTestKotlin", "", true)
+        assertThat(unbuilt.generates).isEqualTo(tests)
+        assertThat(built.generates).isEqualTo(tests)
+        assertThat(checkout.find("src/testFixtures")!!.generates?.classes).isEqualTo("debug test fixtures")
+        assertThat(checkout.find().generates).isNull()
+        assertThat(Checkout(generates = """"kspDebugKotlin"""").also { it.tested() }.find("src/test")!!.generates).isNull()
+    }
+
+    @Test
+    fun `a built source set no lint model covers that the build generates code for is told so`() {
+        val checkout =
+            Checkout(
+                """"libraries": {"behaviorTest": []}, """,
+                """, "compileDebugBehaviorTestJavaWithJavac"""",
+                """"kspDebugBehaviorTestKotlin""""
+            )
+        checkout.model(
+            "debug",
+            """<sourceProviders><sourceProvider javaDirectories="src/main/kotlin"/></sourceProviders>
+               <artifact classOutputs="build/kotlinc/debug/compileDebugKotlin/classes" type="MAIN"/>""",
+        )
+        checkout.file("app/build/kotlinc/debug/compileDebugKotlin/classes/Main.class", COMPILED)
+        val sources = checkout.root.resolve("app/src/behaviorTest").createDirectories()
+        checkout.file("app/build/kotlinc/debugBehaviorTest/compileDebugBehaviorTestKotlin/classes/Generated.class", COMPILED)
+
+        val found = checkout.find("src/behaviorTest")!!
+
+        assertThat(found.unbuilt).isEmpty()
+        assertThat(found.generates)
+            .isEqualTo(Unbuilt("app", "debugBehaviorTest classes", listOf(sources), ":app:compileDebugBehaviorTestJavaWithJavac", "", true))
+    }
+
+    @Test
     fun `main classes that are not built are not said to be generated for`() {
         val checkout = Checkout(generates = """"kspDebugKotlin"""")
         checkout.model(

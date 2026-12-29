@@ -144,6 +144,8 @@ data class Unbuilt(
  * @property unbuilt the source sets the sources compile against whose classes are not among [entries]
  * @property stale the Kotlin files of the test fixtures whose classes among [entries] stand for a jar that is gone, that were
  * written after those classes and, when another worktree built them, differ from its copy
+ * @property generates the source set that holds the sources, built or not, when the build generates sources for it by
+ * annotation processing, or null: said of a module's unit tests, its test fixtures and a source set no lint model covers
  */
 data class ModuleClasspath(
     val module: String,
@@ -167,6 +169,7 @@ data class ModuleClasspath(
     val facts: SourceFacts,
     val unbuilt: List<Unbuilt>,
     val stale: List<Path>,
+    val generates: Unbuilt?,
 ) {
     /** Where the classpath was read from and how much of it there is, as an event log's line says it of a run that went wrong. */
     fun described(exists: (Path) -> Boolean): String =

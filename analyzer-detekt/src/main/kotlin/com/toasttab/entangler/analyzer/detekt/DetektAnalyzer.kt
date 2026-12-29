@@ -338,7 +338,30 @@ internal class DetektAnalyzer(
         }
         val steady = classpath != null && host.steady(target, classpath)
         val told = inputs.generating?.takeIf { steady }?.let { compilerFindings(reply.errors, it) }.orEmpty()
-        return Verdict(Outcome.DEGRADED, findings, said, !reply.reused, told, against = against)
+        val absent =
+            ungenerated(inputs, reply.errors.sortedWith(compareBy({ it.line }, { it.column })).map { it.message })
+                ?: return Verdict(Outcome.DEGRADED, findings, said, !reply.reused, told, against = against)
+        val first = told.firstOrNull { UNRESOLVED.find(it.message)?.groupValues?.get(1) == absent.first }
+        val noted = told.map { if (it === first) it.copy(message = "${it.message} ${absent.second}") else it }
+        return Verdict(Outcome.DEGRADED, findings, "$said ${absent.second}", !reply.reused, noted, against = against)
+    }
+
+    /**
+     * The first name among the compiler's [errors], which are in the file's order, that no source file accounts for, with what is said of it, when the build
+     * generates sources for the target's source set: with the classes built, such a name is a mistake in the file or one the
+     * build has yet to generate. Null without one.
+     */
+    private fun ungenerated(inputs: Inputs, errors: List<String>): Pair<String, String>? {
+        val classpath = inputs.classpath
+        val set = classpath?.generates ?: return null
+        val target = inputs.target
+        if (set.sources.none(target.checkout.root.resolve(target.relPath)::startsWith)) {
+            return null
+        }
+        return errors
+            .mapNotNull { UNRESOLVED.find(it)?.groupValues?.get(1) }
+            .firstOrNull { !filed(target.content, classpath.sources, setOf(it)) }
+            ?.let { it to ungenerated(it, set) }
     }
 
     /**
