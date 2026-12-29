@@ -277,6 +277,19 @@ class QualityTest {
     }
 
     @Test
+    fun `a project with no results has nothing to judge, and says where they would be`() {
+        val directory = temporary()
+        val project = project(directory, "")
+        val machine = FakeMachine(directory.toString())
+
+        val refused = judged(machine, project, "--checkout", directory.toString())
+
+        assertThat(refused.statusCode).isEqualTo(1)
+        assertThat(refused.stderr).isEqualTo("no results at ${project.results}\n")
+        assertThat(machine.fed).isEmpty()
+    }
+
+    @Test
     fun `a project's changes are not judged without a checkout that exists`() {
         val directory = temporary()
         val project = recorded(directory, "r1")

@@ -104,6 +104,16 @@ class ProjectFileTest {
     }
 
     @Test
+    fun `a project file that lacks what a project needs is refused, with the file and what it lacks`() {
+        val file = temporary().file("project.json", """{"base": "abc", "closing": "Close."}""")
+
+        val refused = assertThrows<PrintMessage> { ProjectFile(file, "/home") }
+
+        assertThat(refused).hasMessageThat().startsWith("$file: ")
+        assertThat(refused).hasMessageThat().contains("tasks")
+    }
+
+    @Test
     fun `a stream's harness has the project's goal and cap, and the stream's executable`() {
         val usual = project(temporary(), "")
         val changed = project(temporary(), ", \"goal\": false, \"session_cap\": 7.5")

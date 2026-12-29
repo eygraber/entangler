@@ -139,6 +139,17 @@ class ProjectReportTest {
     }
 
     @Test
+    fun `a step none of the sessions ran in has no line`() {
+        val variable = temporary()
+        variable.file("steps.log", "900 step 1 off start a 1\n1900 step 2 on start b 1\n")
+
+        val report = projectReport(RESULTS.take(1).map { row<ResultRow>(it)!! }, emptyList(), variable)
+
+        assertThat(report).contains("| 1 | a | without | 1 |")
+        assertThat(report).doesNotContain("| 2 | b |")
+    }
+
+    @Test
     fun `the command reports the project's results, and refuses when there are none`() {
         val directory = temporary()
         val project = project(directory, "")

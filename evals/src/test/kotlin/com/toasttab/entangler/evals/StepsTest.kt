@@ -54,6 +54,16 @@ class StepsTest {
     }
 
     @Test
+    fun `a line of the steps log is read as the note it holds, and a line that holds none as nothing`() {
+        assertThat(StepNote.parse("900 step 1 off start a 2")).isEqualTo(StepNote(900, 1, "off", "start", "a", 2))
+        assertThat(StepNote.parse(" 900  step 1 off start a")).isEqualTo(StepNote(900, 1, "off", "start", "a", null))
+        assertThat(StepNote.parse("900 step 1 off start")).isNull()
+        assertThat(StepNote.parse("soon step 1 off start a 2")).isNull()
+        assertThat(StepNote.parse("900 step one off start a 2")).isNull()
+        assertThat(StepNote.parse("")).isNull()
+    }
+
+    @Test
     fun `each step runs its sessions on every stream, then grades them, and is noted in the log`() {
         val directory = temporary()
         val project = project(directory, "")
