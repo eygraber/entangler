@@ -22,7 +22,9 @@ import com.toasttab.entangler.harness.Command
 import com.toasttab.entangler.harness.Handler
 import com.toasttab.entangler.harness.Harness
 import com.toasttab.entangler.harness.Http
+import com.toasttab.entangler.harness.Layout
 import com.toasttab.entangler.harness.McpTool
+import com.toasttab.entangler.harness.Moment
 import com.toasttab.entangler.harness.Setup
 import com.toasttab.entangler.parseObject
 import com.toasttab.entangler.transport.HOOK_PATH
@@ -104,11 +106,16 @@ internal class Install(
         val written =
             directories.flatMap { directory ->
                 val hooks =
-                    rewrite(directory.resolve(setup.file), "wrote") { kept ->
-                        kept +
-                            setup.hooks
-                                .associate { it.moment.label to group(it.matcher, handler(harness, it.handler)) }
-                                .mapValues { (event, ours) -> JsonArray(kept[event].orEmpty() + ours) }
+                    when (setup.layout) {
+                        Layout.BY_NAME -> name(directory.resolve(setup.file), harness)
+
+                        Layout.BY_EVENT ->
+                            rewrite(directory.resolve(setup.file), "wrote") { kept ->
+                                kept +
+                                    setup.hooks
+                                        .associate { it.event to group(it.matcher, handler(harness, it.handler)) }
+                                        .mapValues { (event, ours) -> JsonArray(kept[event].orEmpty() + ours) }
+                            }
                     }
                 listOf(hooks) + listOfNotNull(setup.server?.let { register(directory.resolve(it.file), it.entry) })
             }
@@ -119,7 +126,9 @@ internal class Install(
     fun remove(): String {
         val hooks =
             harnesses.flatMap { harness ->
-                homes(harness.setup).map { it.resolve(harness.setup.file) }.filter(::holdsOurs).map { clean(it, harness.setup.owned) }
+                homes(harness.setup).map {
+                    it.resolve(harness.setup.file)
+                }.filter { holdsOurs(it, harness.setup) }.map { clean(it, harness.setup) }
             }
         val servers =
             harnesses.flatMap { harness ->
@@ -133,7 +142,7 @@ internal class Install(
 
     /** Writes again the configuration of each harness that has this tool's handlers, so they are the ones this build installs. */
     fun refresh(): String {
-        val installed = harnesses.filter { harness -> homes(harness.setup).any { holdsOurs(it.resolve(harness.setup.file)) } }
+        val installed = harnesses.filter { harness -> homes(harness.setup).any { holdsOurs(it.resolve(harness.setup.file), harness.setup) } }
         if (installed.isEmpty()) {
             return ""
         }
@@ -158,22 +167,54 @@ internal class Install(
     private fun content(file: Path): String? =
         file.takeIf { it.exists() }?.readText()
 
-    private fun holdsOurs(file: Path): Boolean {
-        val groups = content(file)?.let(::parseObject)?.obj("hooks")?.values.orEmpty().flatMap { (it as? JsonArray).orEmpty() }
+    private fun holdsOurs(file: Path, setup: Setup): Boolean {
+        val settings = content(file)?.let(::parseObject)
+        if (setup.layout == Layout.BY_NAME) {
+            return settings?.containsKey(NAMED) == true
+        }
+        val groups = settings?.obj("hooks")?.values.orEmpty().flatMap { (it as? JsonArray).orEmpty() }
         return groups.any { group -> (group as? JsonObject)?.list("hooks").orEmpty().any(::ours) }
     }
 
-    /**
-     * Takes this tool's handlers out of [file].
-     *
-     * @param discard whether to remove the file when that leaves nothing in it, which is right for a file this tool made
-     */
-    private fun clean(file: Path, discard: Boolean): String {
-        val result = rewrite(file, "cleaned") { hooks -> hooks }
-        if (discard && content(file)?.let(::parseObject)?.isEmpty() == true) {
+    /** Takes this tool's handlers out of [file], and the file away when that leaves nothing in one this tool made. */
+    private fun clean(file: Path, setup: Setup): String {
+        val result =
+            when (setup.layout) {
+                Layout.BY_NAME -> name(file, null)
+                Layout.BY_EVENT -> rewrite(file, "cleaned") { hooks -> hooks }
+            }
+        if (setup.owned && content(file)?.let(::parseObject)?.isEmpty() == true) {
             file.deleteIfExists()
         }
         return result
+    }
+
+    /**
+     * Writes [harness]'s handlers to [file] as the set of hooks named after this tool, in place of one that is there, or takes
+     * that set out when [harness] is null. An event of a tool call holds a group with the hook's matcher, which is every tool
+     * when it has none, and any other event holds the handler itself.
+     */
+    private fun name(file: Path, harness: Harness?): String {
+        val settings =
+            if (file.exists()) {
+                parseObject(file.readText()) ?: return "left $file alone: it is not a JSON object"
+            } else {
+                JsonObject(emptyMap())
+            }
+        val ours =
+            harness?.setup?.hooks?.associate { hook ->
+                val handler = handler(harness, hook.handler)
+                hook.event to
+                    if (hook.moment in TOOL_MOMENTS) {
+                        group(hook.matcher ?: EVERY_TOOL, handler)
+                    } else {
+                        JsonArray(listOf(HANDLERS.encodeToJsonElement(handler)))
+                    }
+            }
+        val result = if (ours == null) settings - NAMED else settings + (NAMED to JsonObject(ours))
+        file.parent.createDirectories()
+        file.writeText(pretty.encodeToString(JsonObject.serializer(), JsonObject(result)) + "\n")
+        return "${if (ours == null) "cleaned" else "wrote"} $file"
     }
 
     /** Puts [entry] into [file] between this tool's marks, in place of one that is there. */
@@ -304,5 +345,10 @@ private val HANDLERS =
         explicitNulls = false
     }
 private const val LAUNCHER = "~/.entangler/bin/entangle"
+
+/** What this tool's set of hooks is called in a file that names its sets. */
+private const val NAMED = "entangler"
+private const val EVERY_TOOL = "*"
+private val TOOL_MOMENTS = setOf(Moment.BEFORE_TOOL, Moment.AFTER_TOOL)
 private const val TOML_BEGIN = "# >>> entangler"
 private const val TOML_END = "# <<< entangler"

@@ -18,8 +18,10 @@ package com.toasttab.entangler.harness
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 
 /**
@@ -29,6 +31,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
  * @property toolInput what the tool was called with, whose shape depends on the harness and the tool
  * @property stopHookActive whether the turn or subagent that wants to end was already kept from ending once
  * @property backgroundTasks what the harness says still runs in the background, or null when it does not say
+ * @property raw the whole object as it was sent, for a harness whose format is its own
  */
 @Serializable
 data class HookPayload(
@@ -41,6 +44,7 @@ data class HookPayload(
     @SerialName("tool_input") val toolInput: JsonElement? = null,
     @SerialName("stop_hook_active") val stopHookActive: Boolean = false,
     @SerialName("background_tasks") val backgroundTasks: List<BackgroundTask>? = null,
+    @Transient val raw: JsonObject? = null,
 ) {
     /** The payload as a harness sends it, with nothing for what it does not say. */
     fun print(): String =
@@ -50,7 +54,7 @@ data class HookPayload(
         /** The payload [text] holds, or null when it is not JSON of this shape. */
         fun read(text: String): HookPayload? =
             try {
-                FORMAT.decodeFromString<HookPayload>(text)
+                read(FORMAT.parseToJsonElement(text))
             } catch (_: SerializationException) {
                 null
             }
@@ -58,7 +62,7 @@ data class HookPayload(
         /** The payload [element] is, or null when it is not of this shape. */
         fun read(element: JsonElement): HookPayload? =
             try {
-                FORMAT.decodeFromJsonElement<HookPayload>(element)
+                FORMAT.decodeFromJsonElement<HookPayload>(element).copy(raw = element as? JsonObject)
             } catch (_: SerializationException) {
                 null
             }

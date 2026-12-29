@@ -32,6 +32,13 @@ interface Harness {
     /** How its installs are pointed at the worker. */
     val setup: Setup
 
+    /**
+     * Whether the agent reads what a hook prints before a tool call. Where it does not, the worker says nothing then and keeps
+     * what it has to say for the next reply the agent reads.
+     */
+    val hearsBeforeTools: Boolean
+        get() = true
+
     /** The event a hook's payload describes, or null when it is not one the worker acts on. */
     fun event(payload: HookPayload): Event?
 
@@ -62,6 +69,7 @@ enum class Moment(
  * @param held whether the turn or subagent that wants to end was already kept from ending once
  * @param running the subagents the harness says are still at work in the background, or null when it does not say
  * @param listed every background task the harness lists, each as its type, status and id, for the event log
+ * @param output what the tool call printed, for a harness whose reply to a tool call replaces that
  * @param proposed the content an edited file will have once the tool call succeeds, given what it holds now, or null when that
  * cannot be known before the call runs
  */
@@ -78,6 +86,7 @@ class Event(
     val held: Boolean,
     val running: Set<String>?,
     val listed: List<String>,
+    val output: String? = null,
     val proposed: (current: String?) -> String?,
 )
 
@@ -103,6 +112,7 @@ data class Answer(
  * @param hooks the handlers to add
  * @param server the entry that registers the worker as an MCP server, for a harness whose hooks call its tool
  * @param changed what to tell the person once the hooks are not as they were
+ * @param layout how [file] holds hooks
  */
 class Setup(
     val directory: String,
@@ -111,16 +121,34 @@ class Setup(
     val hooks: List<Hook>,
     val server: Server?,
     val changed: String,
+    val layout: Layout = Layout.BY_EVENT,
 ) {
     /** Whether the harness tells of every tool call, and not only of the tools a matcher names. */
     val tellsEveryCall = hooks.any { it.moment == Moment.AFTER_TOOL && it.matcher == null }
 }
 
-/** A handler to install: at [moment], for the tools [matcher] names or for every tool, reach the worker through [handler]. */
+/** How a harness's settings file holds hooks. */
+enum class Layout {
+    /** Under `hooks`, each event holds groups of handlers with a matcher, as Claude Code's settings do. */
+    BY_EVENT,
+
+    /**
+     * Each key of the file names a set of hooks. In a set, an event of a tool call holds groups of handlers with a matcher,
+     * and any other event holds handlers, as Antigravity's hooks file does.
+     */
+    BY_NAME,
+}
+
+/**
+ * A handler to install: at [moment], for the tools [matcher] names or for every tool, reach the worker through [handler].
+ *
+ * @param event what the harness calls the event it fires at that moment
+ */
 class Hook(
     val moment: Moment,
     val matcher: String?,
-    val handler: Handler
+    val handler: Handler,
+    val event: String = moment.label,
 )
 
 /** How a hook reaches the worker, and how many seconds the harness waits for it. */
