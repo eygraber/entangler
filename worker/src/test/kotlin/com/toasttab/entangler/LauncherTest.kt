@@ -396,6 +396,20 @@ class LauncherTest {
     }
 
     @Test
+    fun `a format exits with what the last line of the worker's answer stands for`() {
+        listen()
+        val endings = listOf("passed", "found problems", "incomplete", "failed")
+
+        val ran =
+            endings.map { ending ->
+                said = "A.kt: formatted\nentangler: format $ending: 1 file, 1 rewritten, 0 with problems left, 0 not formatted\n"
+                run("", "format", "A.kt").also { assertThat(it.output).isEqualTo(said) }
+            }
+
+        assertThat(ran.map { it.exit }).containsExactly(0, 3, 4, 1).inOrder()
+    }
+
+    @Test
     fun `a check answered by a worker that ends its answer with no such line exits as it did before there was one`() {
         listen()
         Files.writeString(elsewhere.resolve("A.kt"), "")
