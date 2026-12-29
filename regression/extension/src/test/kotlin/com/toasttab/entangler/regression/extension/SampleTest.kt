@@ -204,7 +204,11 @@ class SampleTest {
     }
 
     @Test
-    fun `the provider names the parser of the sample reader's sections`() {
-        assertThat(SampleProvider().sections.map { it.id }).containsExactly("sample")
+    fun `the provider names the parser of the sample reader's sections, which share nothing with each other`() {
+        val parser = SampleProvider().sections.single()
+
+        assertThat(parser.id).isEqualTo("sample")
+        assertThat(parser.names(Json.decodeFromString("""{"path": ":app", "checked": true}"""))).isEmpty()
+        assertThat(parser.shared(Json.decodeFromString("""{"id": "a"}""")).toString()).isEqualTo("""{"id":"a"}""")
     }
 }
