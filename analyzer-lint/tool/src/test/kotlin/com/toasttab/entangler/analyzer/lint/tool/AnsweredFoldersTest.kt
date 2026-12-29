@@ -25,14 +25,19 @@ import com.toasttab.entangler.analyzer.lint.settings.LintSettings
 import com.toasttab.entangler.analyzer.lint.tool.planted.FolderChecks
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.PrintStream
+import java.net.URLClassLoader
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
 
 private const val SOURCE = "class Probe\n"
+private const val PROJECT = "com.android.tools.lint.detector.api.Project"
 
-/** What lint, in a class loader of its own as the worker loads it, makes of [SOURCE] at [file] in a project that is told [unitTests]. */
-private fun ToolHalf<LintSettings>.lint(root: Path, checks: Path, file: Path, sourceSet: String, unitTests: List<Path>): ToolReply {
+/** What lint, in a class loader of its own as the worker loads it, makes of [SOURCE] at [file] in a project that is told [folders]. */
+private fun ToolHalf<LintSettings>.lint(root: Path, checks: Path, file: Path, sourceSet: String, folders: LintFolders): ToolReply {
     val report = root.resolve("report.xml")
     val test = if (sourceSet == "MAIN") "" else " test=\"true\""
     val descriptor =
@@ -63,7 +68,7 @@ private fun ToolHalf<LintSettings>.lint(root: Path, checks: Path, file: Path, so
             resourcesStamp = "",
             partial = null,
             backported = emptyList(),
-            folders = LintFolders(unitTests.map { it.toString() }, emptyList(), emptyList()),
+            folders = folders,
         )
     return analyze(ToolRequest(file.toString(), SOURCE, root.toString(), "app", 2, settings))
 }
@@ -73,20 +78,57 @@ class AnsweredFoldersTest {
     lateinit var temporary: Path
 
     @Test
-    fun `a check is told the unit-test folders of a unit-test file's project and none of a main file's`() {
+    fun `a check is told the test and test-fixture folders of a test file's project, each by its kind, and none of a main file's`() {
         val root = temporary.toRealPath()
         val checks = checksJar(root.resolve("checks.jar"), FolderChecks::class.java)
-        val tests = root.resolve("app/src/test/kotlin")
+        val (tests, instrumented, fixtures) = listOf("test", "androidTest", "testFixtures").map { root.resolve("app/src/$it/kotlin") }
+        val told = LintFolders(listOf("$tests"), listOf("$instrumented"), listOf("$fixtures"))
+        val none = LintFolders(emptyList(), emptyList(), emptyList())
 
-        val (test, main) =
+        val (inTests, main) =
             withLint { half ->
-                val test = half.lint(root, checks, tests.resolve("Probe.kt"), "UNIT_TESTS", listOf(tests))
-                test to half.lint(root, checks, root.resolve("app/src/main/kotlin/Probe.kt"), "MAIN", emptyList())
+                val inTests =
+                    listOf(tests to "UNIT_TESTS", instrumented to "INSTRUMENTATION_TESTS", fixtures to "TEST_FIXTURES").map { (folder, kind) ->
+                        half.lint(root, checks, folder.resolve("Probe.kt"), kind, told)
+                    }
+                inTests to half.lint(root, checks, root.resolve("app/src/main/kotlin/Probe.kt"), "MAIN", none)
             }
 
-        assertThat(test.findings.map { "${it.rule} ${it.file} ${it.line}" }).containsExactly("InUnitTestFolder $tests/Probe.kt 1")
+        assertThat(inTests.map { reply -> reply.findings.map { "${it.rule} ${it.file} ${it.line}" } })
+            .containsExactly(
+                listOf("InUnitTestFolder $tests/Probe.kt 1"),
+                listOf("InInstrumentedTestFolder $instrumented/Probe.kt 1"),
+                listOf("InTestFixturesFolder $fixtures/Probe.kt 1"),
+            )
+            .inOrder()
         assertThat(main.findings).isEmpty()
         assertThat(main.reused).isTrue()
+    }
+
+    @Test
+    fun `a class loader that has used lint's project before it could be given the folders is told so once, and lint's own answers stand`() {
+        val classpath = System.getProperty("java.class.path").split(File.pathSeparator).map { File(it).toURI().toURL() }
+        val said = ByteArrayOutputStream()
+        val errors = System.err
+
+        val folders =
+            URLClassLoader(classpath.toTypedArray(), SharedParent()).use { loader ->
+                val project = Class.forName(PROJECT, true, loader)
+                val answered = loader.loadClass(AnsweredFolders::class.java.name)
+                val install = answered.getMethod("install")
+                System.setErr(PrintStream(said, true))
+                try {
+                    install.invoke(answered.getField("INSTANCE").get(null))
+                    install.invoke(answered.getField("INSTANCE").get(null))
+                } finally {
+                    System.setErr(errors)
+                }
+                project.declaredMethods.map { it.name }.filter { it.endsWith("SourceFolders\$stock") }
+            }
+
+        assertThat(said.toString().lines().filter { it.isNotEmpty() }).hasSize(1)
+        assertThat(said.toString()).startsWith("entangler: lint's projects name no test or test-fixture source folders: java.lang.LinkageError")
+        assertThat(folders).isEmpty()
     }
 
     @Test
