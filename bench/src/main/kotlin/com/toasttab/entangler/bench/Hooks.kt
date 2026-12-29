@@ -30,6 +30,7 @@ import com.toasttab.entangler.client.orFail
 import com.toasttab.entangler.client.tableLines
 import com.toasttab.entangler.harness.HookPayload
 import com.toasttab.entangler.log.LoggedEvent
+import com.toasttab.entangler.serialization.SkippedByGeneratedSerializer
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -323,7 +324,7 @@ private class Request<T>(
 
 /** What an MCP server answers a request with: a JSON object, of which nothing is read. */
 @Serializable
-private class Reply
+private class Reply @SkippedByGeneratedSerializer constructor()
 
 @Serializable
 private class Initialize(

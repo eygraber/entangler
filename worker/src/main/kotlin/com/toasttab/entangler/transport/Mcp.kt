@@ -15,6 +15,7 @@
 
 package com.toasttab.entangler.transport
 
+import com.toasttab.entangler.serialization.SkippedByGeneratedSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -45,15 +46,15 @@ internal class McpRequest(
 
 /** What a request carries: the protocol version of an `initialize`, or the arguments of a `tools/call`. */
 @Serializable
-internal class McpParams(
-    val protocolVersion: String? = null,
+internal class McpParams @SkippedByGeneratedSerializer constructor() {
+    val protocolVersion: String? = null
     val arguments: JsonElement? = null
-)
+}
 
 @Serializable
-private class Identified(
+private class Identified @SkippedByGeneratedSerializer constructor() {
     val id: JsonElement? = null
-)
+}
 
 /** The answer to the request [id] names: a [result], or else an [error]. */
 @Serializable

@@ -15,6 +15,7 @@
 
 package com.toasttab.entangler.analyzer.api
 
+import com.toasttab.entangler.serialization.SkippedByGeneratedSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -30,11 +31,11 @@ inline fun <reified T> JsonObject.reported(): T =
 
 /** Files under [path], relative to the checkout, as a sync reports them: those [includes] match and [excludes] do not. */
 @Serializable
-class TreeReport(
-    val path: String = "",
-    val includes: List<String> = emptyList(),
+class TreeReport @SkippedByGeneratedSerializer constructor() {
+    val path: String = ""
+    val includes: List<String> = emptyList()
     val excludes: List<String> = emptyList()
-)
+}
 
 @PublishedApi
 internal val REPORTS =
