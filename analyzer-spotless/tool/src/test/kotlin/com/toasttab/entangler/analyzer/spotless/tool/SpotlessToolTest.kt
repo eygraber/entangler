@@ -59,6 +59,18 @@ private class Flagging : FormatterStep {
         Unit
 }
 
+/** Rewrites every `flagged` as `fine`. */
+private class Unflagging : FormatterStep {
+    override fun getName(): String =
+        "unflagging"
+
+    override fun format(rawUnix: String, file: File): String =
+        rawUnix.replace("flagged", "fine")
+
+    override fun close() =
+        Unit
+}
+
 private class Throwing : FormatterStep {
     override fun getName(): String =
         "throwing"
@@ -257,6 +269,15 @@ class SpotlessToolTest {
         assertThat(alone.lints).containsExactly(ToolFinding("no-flag", "flagged here", "$root/src/A.kt", 2, 0, UNCORRECTED))
         assertThat(moved.lints).containsExactly(ToolFinding("no-flag", "flagged here", "$root/src/A.kt", 3, 0, UNCORRECTED))
         assertThat(moved.rewrite!!.content).isEqualTo("// header\nfine\nflagged\n")
+    }
+
+    @Test
+    fun `what a step reported by throwing is not told once a later step has rewritten what it reported`() {
+        val reply = ask("flagged\n", listOf(step(Flagging()), step(Unflagging())))
+
+        assertThat(reply.outcome).isEqualTo(ToolOutcome.TOLD)
+        assertThat(reply.findings).isEmpty()
+        assertThat(reply.rewrite!!.content).isEqualTo("fine\n")
     }
 
     @Test
