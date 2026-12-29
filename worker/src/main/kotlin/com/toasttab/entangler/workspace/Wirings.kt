@@ -17,6 +17,7 @@ package com.toasttab.entangler.workspace
 
 import com.github.benmanes.caffeine.cache.Caffeine
 import com.github.benmanes.caffeine.cache.Scheduler
+import com.toasttab.entangler.CHECKOUT
 import com.toasttab.entangler.Disk
 import com.toasttab.entangler.Home
 import com.toasttab.entangler.Kept
@@ -244,6 +245,9 @@ internal class Wirings(
     private val finishing = ConcurrentHashMap<String, CompletableFuture<Unit>>()
     private val took = ConcurrentHashMap<String, Duration>()
     private val preferred = ConcurrentHashMap<Path, List<String>>()
+
+    /** When this worker last wrote that a repository's stored models are in use, by their directory. */
+    private val marked = ConcurrentHashMap<Path, Instant>()
     private val syncing = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("sync").factory())
 
     /** The worktree's wiring as looked at since its build logic last changed. The first call after a change does the looking. Starts no sync. */
@@ -472,10 +476,31 @@ internal class Wirings(
     private fun find(worktree: Worktree, build: String): Found {
         val directory = store(worktree.repo.main, build)
         val files = runCatching { directory.listDirectoryEntries("*.json") }.getOrDefault(emptyList())
+        if (files.isNotEmpty()) {
+            used(directory.parent, worktree.repo.main)
+        }
         val newest = files.maxByOrNull { it.toFile().lastModified() }?.let { load(it, build) }
         val logicFiles = logicFiles(worktree.root, build, newest?.included.orEmpty())
         val logic = logicFiles?.let { logic(worktree.root, it, newest?.follows.orEmpty()) }
         return Found(logic?.let { directory.resolve("$it.json") }?.takeIf { it in files }?.let { load(it, build) }, newest, logic, logicFiles)
+    }
+
+    /**
+     * Writes into [repository], the directory of a repository's stored models, that the checkout at [main] uses them, when
+     * this worker last did so a day ago or never. The sweep of stored models keeps what was written to lately.
+     */
+    private fun used(repository: Path, main: Path) {
+        val now = clock()
+        val last = marked[repository]
+        if (last != null && Duration.between(last, now) < MARK_EVERY) {
+            return
+        }
+        marked[repository] = now
+        try {
+            repository.resolve(CHECKOUT).writeText(main.toString())
+        } catch (_: IOException) {
+            marked.remove(repository)
+        }
     }
 
     /** [stored] when it is a model laid out as this worker stores one. One an earlier worker stored is not read. */
@@ -809,7 +834,7 @@ internal class Wirings(
         directory
             .listDirectoryEntries("*.json")
             .filter {
-                it != file && Duration.between(Files.getLastModifiedTime(it).toInstant(), now) > KEPT
+                it != file && Duration.between(Files.getLastModifiedTime(it).toInstant(), now) > MODELS_KEPT
             }
             .forEach { it.deleteIfExists() }
         return "${reported.size} projects"
@@ -936,7 +961,10 @@ private val PLUGIN_ENDINGS = listOf(".gradle", ".gradle.kts", ".toml")
 private val LOGIC_NAMES = BUILD_SCRIPTS + SETTINGS + "gradle.properties"
 private val REST = Duration.ofMinutes(30)
 private val FAILED_REST = Duration.ofHours(1)
-private val KEPT = Duration.ofDays(14)
+
+/** How long a stored model that nothing synced, and a repository's models that nothing synced or read, are kept. */
+internal val MODELS_KEPT: Duration = Duration.ofDays(14)
+private val MARK_EVERY = Duration.ofDays(1)
 private val SYNC_LIMIT = Duration.ofMinutes(20)
 private const val OFFLINE = "offline mode"
 private const val WENT_WRONG = "* What went wrong:"

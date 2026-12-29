@@ -22,8 +22,10 @@ import java.time.Instant
 import java.time.InstantSource
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
+import kotlin.io.path.exists
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
+import kotlin.io.path.readText
 
 /**
  * Deletes what nothing owns any more in the scratch directory [scratch]: each entry in which nothing was written for [age],
@@ -38,6 +40,30 @@ internal fun sweep(scratch: Path, owned: Set<String>, age: Duration, clock: Inst
             .getOrDefault(emptyList())
             .filter { it.name !in owned && newest(it)?.isBefore(before) == true }
     return stale.filter { entry -> runCatching { entry.deleteRecursively() }.isSuccess }
+}
+
+/** The file in a repository's directory of stored models that holds the path of the repository's main checkout. */
+internal const val CHECKOUT = ".checkout"
+
+/**
+ * Deletes the stored models of the repositories under [models] that nothing uses any more: each directory whose [CHECKOUT]
+ * names a checkout that is gone, and each in which nothing was written for [age]. A worker writes that file when it reads a
+ * repository's models, so the models of a repository in use are kept however long ago it was synced. Returns what was deleted.
+ */
+@OptIn(ExperimentalPathApi::class)
+internal fun sweepModels(models: Path, age: Duration, clock: InstantSource): List<Path> {
+    val before = clock.instant() - age
+    val unused =
+        runCatching { models.listDirectoryEntries() }
+            .getOrDefault(emptyList())
+            .filter { gone(it) || newest(it)?.isBefore(before) == true }
+    return unused.filter { entry -> runCatching { entry.deleteRecursively() }.isSuccess }
+}
+
+/** Whether the repository directory [entry] names a checkout and it is not there. */
+private fun gone(entry: Path): Boolean {
+    val named = runCatching { entry.resolve(CHECKOUT).readText().trim() }.getOrNull()
+    return !named.isNullOrEmpty() && !Path.of(named).exists()
 }
 
 /** When [entry] or anything under it was last written, or null when that cannot be read. */

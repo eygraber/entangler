@@ -35,6 +35,7 @@ import com.toasttab.entangler.session.Guidance
 import com.toasttab.entangler.session.Sessions
 import com.toasttab.entangler.transport.Fronts
 import com.toasttab.entangler.workspace.GradleProcess
+import com.toasttab.entangler.workspace.MODELS_KEPT
 import com.toasttab.entangler.workspace.ModuleModels
 import com.toasttab.entangler.workspace.Toolchain
 import com.toasttab.entangler.workspace.Wirings
@@ -199,7 +200,10 @@ internal class Worker(
         tidy()
     }
 
-    /** Deletes what has lain in the scratch directory for a day and is not the running worker's, when the last sweep is an hour old. */
+    /**
+     * Deletes what has lain in the scratch directory for a day and is not the running worker's, and the stored models of
+     * repositories that are gone or unused for 14 days, when the last sweep is an hour old.
+     */
     @Synchronized
     private fun tidy() {
         val time = monotonic()
@@ -208,6 +212,9 @@ internal class Worker(
         }
         swept = time
         sweep(home.scratch, SCRATCH_OWNED, SCRATCH_KEPT, InstantSource.system()).forEach { log.line("deleted $it, unused for a day") }
+        sweepModels(home.sync, MODELS_KEPT, InstantSource.system()).forEach {
+            log.line("deleted $it, whose checkout is gone or unused for 14 days")
+        }
     }
 
     /**
