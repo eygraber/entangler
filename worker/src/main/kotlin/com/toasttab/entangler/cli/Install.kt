@@ -48,13 +48,14 @@ import kotlin.io.path.isDirectory
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 import kotlin.io.path.readText
+import kotlin.io.path.useLines
 import kotlin.io.path.writeText
 
 /**
  * Writes and removes the hook configuration that points every session of a harness at the worker. A harness keeps its settings in
  * a directory under the person's home, or in one named after it with a suffix where the person runs more than one install. What
  * is written names the launcher through `~/.entangler`, a link to this installation, so it reads the same on every machine. Only
- * handlers this tool wrote are touched.
+ * handlers and files this tool wrote are touched.
  *
  * @param userHome the person's home directory
  * @param harnesses every harness this tool can be installed for
@@ -110,6 +111,8 @@ internal class Install(
                 val hooks =
                     when (setup.layout) {
                         Layout.BY_NAME -> name(directory.resolve(setup.file), harness)
+
+                        Layout.WHOLE -> place(directory.resolve(setup.file), setup.content.orEmpty())
 
                         Layout.BY_EVENT ->
                             rewrite(directory.resolve(setup.file), "wrote") { kept ->
@@ -170,6 +173,9 @@ internal class Install(
         file.takeIf { it.exists() }?.readText()
 
     private fun holdsOurs(file: Path, setup: Setup): Boolean {
+        if (setup.layout == Layout.WHOLE) {
+            return file.exists() && marked(file, setup.content.orEmpty())
+        }
         val settings = content(file)?.let(::parseObject)
         if (setup.layout == Layout.BY_NAME) {
             return settings?.containsKey(NAMED) == true
@@ -178,12 +184,21 @@ internal class Install(
         return groups.any { group -> (group as? JsonObject)?.list("hooks").orEmpty().any(::ours) }
     }
 
-    /** Takes this tool's handlers out of [file], and the file away when that leaves nothing in one this tool made. */
+    /**
+     * Takes this tool's handlers out of [file], and the file away when that leaves nothing in one this tool made or when the
+     * whole file is this tool's.
+     */
     private fun clean(file: Path, setup: Setup): String {
         val result =
             when (setup.layout) {
                 Layout.BY_NAME -> name(file, null)
+
                 Layout.BY_EVENT -> rewrite(file, "cleaned") { hooks -> hooks }
+
+                Layout.WHOLE -> {
+                    file.deleteIfExists()
+                    "cleaned $file"
+                }
             }
         if (setup.owned && content(file)?.let(::parseObject)?.isEmpty() == true) {
             file.deleteIfExists()
@@ -218,6 +233,20 @@ internal class Install(
         file.writeText(pretty.encodeToString(JsonObject.serializer(), JsonObject(result)) + "\n")
         return "${if (ours == null) "cleaned" else "wrote"} $file"
     }
+
+    /** Writes [content] as [file], in place of a file this tool wrote. A file there that another wrote is left as it is. */
+    private fun place(file: Path, content: String): String {
+        if (file.exists() && !marked(file, content)) {
+            return "left $file alone: this tool did not write it. Move it away to install"
+        }
+        file.parent.createDirectories()
+        file.writeText(content)
+        return "wrote $file"
+    }
+
+    /** Whether [file] begins with the line [content] begins with, which marks a file as this tool's. */
+    private fun marked(file: Path, content: String): Boolean =
+        file.useLines { it.firstOrNull() } == content.lineSequence().first()
 
     /** Puts [entry] into [file] between this tool's marks, in place of one that is there. */
     private fun register(file: Path, entry: String): String {

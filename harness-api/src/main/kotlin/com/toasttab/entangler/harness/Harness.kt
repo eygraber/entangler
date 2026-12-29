@@ -122,15 +122,19 @@ data class Answer(
 )
 
 /**
- * How a harness's installs are pointed at the worker: handlers added to the hooks in a JSON settings file.
+ * How a harness's installs are pointed at the worker: handlers added to the hooks in a JSON settings file, or a file of this
+ * tool's own that the harness loads.
  *
  * @param directory the name of its settings directory under the person's home. An install may use one named after it with a suffix
- * @param file the JSON file in that directory that holds its hooks
+ * @param file the file in that directory that holds its hooks, as a path from the directory
  * @param owned whether [file] is this tool's own, to be removed once nothing is left in it
- * @param hooks the handlers to add
+ * @param hooks the handlers to add. Where the [layout] is [Layout.WHOLE] they are what the code in [content] does, and are not
+ * written
  * @param server the entry that registers the worker as an MCP server, for a harness whose hooks call its tool
  * @param changed what to tell the person once the hooks are not as they were
  * @param layout how [file] holds hooks
+ * @param content what [file] holds where the [layout] is [Layout.WHOLE]. Its first line marks the file as this tool's, so it
+ * says so in a comment and stays as it is from one version to the next
  */
 class Setup(
     val directory: String,
@@ -140,6 +144,7 @@ class Setup(
     val server: Server?,
     val changed: String,
     val layout: Layout = Layout.BY_EVENT,
+    val content: String? = null,
 ) {
     /**
      * The environment variables the harness gives a hook it runs. A harness may run the command hooks in another's settings
@@ -162,6 +167,12 @@ enum class Layout {
      * and any other event holds handlers, as Antigravity's hooks file does.
      */
     BY_NAME,
+
+    /**
+     * The file is this tool's own and holds [Setup.content] alone, as an extension that pi loads does. It is written whole,
+     * and one whose first line is not that of the content is another's and is left alone.
+     */
+    WHOLE,
 }
 
 /**
