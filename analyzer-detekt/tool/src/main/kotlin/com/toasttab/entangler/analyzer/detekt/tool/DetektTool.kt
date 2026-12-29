@@ -77,10 +77,16 @@ import kotlin.concurrent.withLock
  * A request's environment names a setup: one configuration, plugin set and classpath. The first request for a setup loads the rules and builds
  * the compiler session; later ones add only their files on top. Rule execution, suppression, path filters and baseline matching are
  * detekt's own code.
+ *
+ * @param clock the time a setup is stamped with at each use
  */
-class DetektTool :
-    ToolHalf<DetektSettings>,
+class DetektTool internal constructor(
+    clock: InstantSource
+) : ToolHalf<DetektSettings>,
     AutoCloseable {
+    /** The tool half as its class loader makes it, which tells how long a setup has gone unused by the system clock. */
+    constructor() : this(InstantSource.system())
+
     private companion object {
         /** The rule jars every tool half of this class loader has loaded, by the name of their contents. */
         val pluginLoaders = ConcurrentHashMap<String, PluginLoader>()
@@ -90,8 +96,8 @@ class DetektTool :
         }
     }
 
-    private val lightSlots = Places(InstantSource.system(), ::dispose)
-    private val fullSlots = Places(InstantSource.system(), ::dispose)
+    private val lightSlots = Places(clock, ::dispose)
+    private val fullSlots = Places(clock, ::dispose)
 
     override fun trim(idle: Duration): Int =
         lightSlots.trim(idle) + fullSlots.trim(idle)

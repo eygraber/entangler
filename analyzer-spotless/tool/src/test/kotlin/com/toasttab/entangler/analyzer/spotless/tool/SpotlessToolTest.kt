@@ -29,11 +29,15 @@ import com.toasttab.entangler.analyzer.spotless.settings.FAILED
 import com.toasttab.entangler.analyzer.spotless.settings.SpotlessSettings
 import com.toasttab.entangler.analyzer.spotless.settings.UNCORRECTED
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.io.ObjectOutputStream
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.writeText
 
 private const val MARK = "/@entangler-checkout@"
@@ -130,6 +134,55 @@ private class Remembering(
 
     override fun format(rawUnix: String, file: File): String =
         (held ?: read.readText().also { held = it }) + rawUnix
+
+    override fun close() {
+    }
+}
+
+/** The names of the [Closing] steps that were closed. */
+private val closed = ConcurrentHashMap.newKeySet<String>()
+
+/** Rewrites nothing, and notes under [named] that it was closed, which it fails to be when it [fails]. */
+private class Closing(
+    private val named: String,
+    private val fails: Boolean
+) : FormatterStep {
+    override fun getName(): String =
+        named
+
+    override fun format(rawUnix: String, file: File): String? =
+        null
+
+    override fun close() {
+        closed += named
+        if (fails) {
+            throw IOException("cannot close")
+        }
+    }
+}
+
+/** A step of a Spotless made before steps could report: asking it what it reports fails to link. */
+private class Outdated : FormatterStep {
+    override fun getName(): String =
+        "outdated"
+
+    override fun format(rawUnix: String, file: File): String =
+        rawUnix.trimEnd() + "\n"
+
+    override fun lint(content: String, file: File): List<Lint> =
+        throw NoSuchMethodError("FormatterStep.lint")
+
+    override fun close() {
+    }
+}
+
+/** Fails as a virtual machine that has run out of memory does. */
+private class Exhausting : FormatterStep {
+    override fun getName(): String =
+        "exhausting"
+
+    override fun format(rawUnix: String, file: File): String =
+        throw OutOfMemoryError("no memory left")
 
     override fun close() {
     }
@@ -277,5 +330,61 @@ class SpotlessToolTest {
 
         assertThat(reply.rewrite!!.content).isEqualTo("/checkout/src/A.kt\nwhat the copy holds\n")
         assertThat(reply.rewrite!!.by).containsExactly("reading", "naming").inOrder()
+    }
+
+    @Test
+    fun `closing the tool half closes every step it kept, one that fails to close included`() {
+        val tool = SpotlessTool()
+        val steps = listOf(step(Closing("closing one", fails = true)), step(Closing("closing two", fails = false)))
+        tool.analyze(request("fine\n", steps, Path.of("/checkout"), "\n"))
+        val before = closed.filter { it.startsWith("closing ") }
+
+        tool.close()
+
+        assertThat(before).isEmpty()
+        assertThat(closed).containsAtLeast("closing one", "closing two")
+    }
+
+    @Test
+    fun `the steps kept for other formats are let go once there are as many as are kept`() {
+        val tool = SpotlessTool()
+
+        fun ask(index: Int) {
+            tool.analyze(request("fine\n", listOf(step(Closing("kept $index", fails = false))), Path.of("/checkout"), "\n"))
+        }
+        repeat(64, ::ask)
+        val within = closed.count { it.startsWith("kept ") }
+
+        ask(64)
+
+        assertThat(within).isEqualTo(0)
+        assertThat(closed.count { it.startsWith("kept ") }).isEqualTo(64)
+        assertThat(closed).doesNotContain("kept 64")
+    }
+
+    @Test
+    fun `a step of a Spotless too old to say what it reports rewrites the content and reports nothing`() {
+        val reply = ask("fine  \n", listOf(step(Outdated())))
+
+        assertThat(reply.outcome).isEqualTo(ToolOutcome.TOLD)
+        assertThat(reply.rewrite!!.content).isEqualTo("fine\n")
+        assertThat(reply.findings).isEmpty()
+    }
+
+    @Test
+    fun `a virtual machine out of memory in a step is the request's failure, and not told as the step's`() {
+        val failure = assertThrows<OutOfMemoryError> { ask("fine\n", listOf(step(Exhausting()))) }
+
+        assertThat(failure).hasMessageThat().isEqualTo("no memory left")
+    }
+
+    @Test
+    fun `no environment is kept by name, so there is none to count, trim or release`() {
+        val tool = SpotlessTool()
+        tool.analyze(request("fine\n", listOf(step(EndWithNewlineStep.create())), Path.of("/checkout"), "\n"))
+
+        assertThat(tool.count()).isEqualTo(0)
+        assertThat(tool.trim(Duration.ZERO)).isEqualTo(0)
+        assertThat(tool.release(listOf(""))).isEqualTo(0)
     }
 }
