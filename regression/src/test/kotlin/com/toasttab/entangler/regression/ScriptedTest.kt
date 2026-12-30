@@ -119,6 +119,12 @@ class ScriptedTest {
     }
 
     @Test
+    fun `a match on the tool alone and a call of a command alone are written with nothing else`() {
+        assertThat(Json.encodeToString(Match.serializer(), Match("bash"))).isEqualTo("""{"tool_schema":"bash"}""")
+        assertThat(Json.encodeToString(Arguments.serializer(), Arguments("ls"))).isEqualTo("""{"command":"ls"}""")
+    }
+
+    @Test
     fun `a model that has not answered by the time its clock says it had to is refused, and stopped`() {
         val directory = Files.createTempDirectory("scripted")
         val silent = directory.resolve("silent")

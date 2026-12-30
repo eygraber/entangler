@@ -29,8 +29,10 @@ import kotlin.io.path.relativeTo
 import kotlin.io.path.walk
 import kotlin.io.path.writeText
 
-/** Copies the sample extension into the installation's extensions directory and checks that the worker and syncs use it. */
-internal class Extension : CliktCommand(name = "extension") {
+/** Drops the sample extension into the extensions directory of the installation at [site] and checks that its worker and its syncs use it. */
+internal class Extension(
+    private val site: () -> Site
+) : CliktCommand(name = "extension") {
     override fun help(context: Context): String =
         """
         An analyzer the installation does not ship, loaded from its extensions directory with a reader of its own in the
@@ -59,11 +61,11 @@ internal class Extension : CliktCommand(name = "extension") {
 
     override fun run() {
         val status =
-            withTodo(telling = true, scratch = listOf(SCRATCH)) { prepared ->
+            withTodo(site(), telling = true, scratch = listOf(SCRATCH)) { prepared ->
                 val worker = prepared.worker
                 val extending =
                     Extending(
-                        home = prepared.installation.home,
+                        home = prepared.site.installation.home,
                         sample = sampleDirectory(),
                         worktree = prepared.worktree,
                         checks = prepared.checks,

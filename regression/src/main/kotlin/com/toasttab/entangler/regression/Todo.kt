@@ -30,12 +30,22 @@ import kotlin.io.path.deleteIfExists
 import kotlin.io.path.exists
 import kotlin.io.path.writeText
 
-/** The to-do app the commands run against: the repository made from it under the [installation] and that repository's second worktree. */
+/**
+ * Where the commands run: the [installation] they run against, and the [environment] and [home] directory of whoever runs them,
+ * which say where the Android SDK and the harnesses' settings are.
+ */
+internal class Site(
+    val installation: Installation,
+    val environment: Map<String, String>,
+    val home: String,
+)
+
+/** The to-do app the commands run against: the repository made from it under the [site]'s installation and that repository's second worktree. */
 internal class Todo(
-    private val installation: Installation
+    private val site: Site
 ) {
-    val fixture: Path = installation.home.resolve("regression/todo")
-    val checkouts: Path = installation.home.resolve("var/regression")
+    val fixture: Path = site.installation.home.resolve("regression/todo")
+    val checkouts: Path = site.installation.home.resolve("var/regression")
     val main: Path = checkouts.resolve("todo")
     val worktree: Path = checkouts.resolve("todo-work")
 
@@ -44,20 +54,25 @@ internal class Todo(
      * Returns the worktree's real path. Ends the program when there is no Android SDK or the app does not build.
      */
     fun prepare(): Path {
-        val sdk = todoSdk(System.getenv(), System.getProperty("user.home"))
+        val sdk = todoSdk(site.environment, site.home)
         remade(fixture, checkouts.resolve("fixture.sha256"), main.resolve(".git")) {
             deleteTree(checkouts)
-            todoRepository(fixture, main, sdk) { git(main, it) }
-            git(main, listOf("worktree", "add", "--quiet", "-b", "regression", worktree.toString()))
+            todoRepository(fixture, main, sdk, ::git)
+            git(listOf("worktree", "add", "--quiet", "-b", "regression", worktree.toString()))
         }
         listOf(main, worktree).forEach { it.resolve("local.properties").writeText("sdk.dir=$sdk\n") }
-        val built = run(GRADLE + BUILT, worktree)
+        val built = run(GRADLE + BUILT, worktree, environment = site.environment)
         if (built.status != 0) {
             throw refusal("the to-do app did not build:\n" + (built.output + built.errors).takeLast(BUILD_OUTPUT_KEPT))
         }
-        val sync = listOf(installation.launcher.toString(), "sync", worktree.toString())
-        run(sync).orFail(sync)
+        val sync = listOf(site.installation.launcher.toString(), "sync", worktree.toString())
+        run(sync, environment = site.environment).orFail(sync)
         return worktree.toRealPath()
+    }
+
+    private fun git(words: List<String>) {
+        val command = listOf("git", "-C", main.toString(), "-c", "user.name=entangler", "-c", "user.email=entangler@example.com") + words
+        run(command, environment = site.environment).orFail(command)
     }
 
     /** Ends the program unless [worktree] has no changes and no scratch file, so that the scratch file is all its branch changes. */
@@ -75,7 +90,7 @@ internal class Todo(
 
 /** What a command works with: the [worker], the to-do app's repository and its prepared [worktree], and where it says what held. */
 internal class Prepared(
-    val installation: Installation,
+    val site: Site,
     val worker: Worker,
     val todo: Todo,
     val worktree: Path,
@@ -83,15 +98,14 @@ internal class Prepared(
 )
 
 /**
- * Prepares the to-do app's worktree and does [work] in it, then deletes the [scratch] files, which are named from the worktree,
+ * Prepares the to-do app's worktree at [site] and does [work] in it, then deletes the [scratch] files, which are named from the worktree,
  * whether or not the work ended well. The worker is started first, and when [telling] the program ends unless it tells agents
  * what it finds. Ends the program, deleting nothing, when the worktree has changes or a scratch file of its own. Returns the
  * exit status for what held.
  */
-internal fun withTodo(telling: Boolean, scratch: List<String>, work: (Prepared) -> Unit): Int {
-    val installation = Installation.current()
-    val worker = Worker(installation)
-    val todo = Todo(installation)
+internal fun withTodo(site: Site, telling: Boolean, scratch: List<String>, work: (Prepared) -> Unit): Int {
+    val worker = Worker(site.installation)
+    val todo = Todo(site)
     val worktree = todo.prepare()
     if (telling) {
         worker.requireTelling()
@@ -101,16 +115,11 @@ internal fun withTodo(telling: Boolean, scratch: List<String>, work: (Prepared) 
     todo.refuseChanged(worktree)
     val checks = Checks(::println)
     try {
-        work(Prepared(installation, worker, todo, worktree, checks))
+        work(Prepared(site, worker, todo, worktree, checks))
     } finally {
         scratch.forEach { worktree.resolve(it).deleteIfExists() }
     }
     return checks.finish()
-}
-
-private fun git(directory: Path, words: List<String>) {
-    val command = listOf("git", "-C", directory.toString(), "-c", "user.name=entangler", "-c", "user.email=entangler@example.com") + words
-    run(command).orFail(command)
 }
 
 private val BUILT = listOf(":app:compileDebugKotlin", ":app:lintDebug", ":labels:compileKotlin", "--rerun")

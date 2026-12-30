@@ -31,9 +31,14 @@ import kotlin.io.path.name
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 
-/** Replays the hook events of a session that changes files only through the shell, in a checkout other than the one it started in. */
+/**
+ * Replays the hook events of a session that changes files only through the shell, in a checkout other than the one it started in,
+ * at [site]. Waits with [pause] between the shell commands that only look.
+ */
 internal class ShellSession(
-    private val clock: Clock
+    private val site: () -> Site,
+    private val clock: Clock,
+    private val pause: (Duration) -> Unit
 ) : CliktCommand(name = "shell-session") {
     override fun help(context: Context): String =
         """
@@ -66,19 +71,19 @@ internal class ShellSession(
 
     override fun run() {
         val status =
-            withTodo(telling = true, scratch = listOf(Scratch.RELATIVE, Scratch.LAYOUT_RELATIVE)) { prepared ->
+            withTodo(site(), telling = true, scratch = listOf(Scratch.RELATIVE, Scratch.LAYOUT_RELATIVE)) { prepared ->
                 val worker = prepared.worker
                 val id = "regression-${clock.millis()}"
                 val replay =
                     Replay(
                         checks = prepared.checks,
                         session = HookSession(worker::ask, id, prepared.todo.main.toRealPath()),
-                        launcher = prepared.installation.launcher.toString(),
+                        launcher = prepared.site.installation.launcher.toString(),
                         worktree = prepared.worktree,
                         launch = { worker.launcher(*it.toTypedArray()) },
                         events = { worker.eventsOf(id) },
                         clock = clock,
-                        pause = { Thread.sleep(it) },
+                        pause = pause,
                     )
                 replay.start()
                 replay.conflict()
