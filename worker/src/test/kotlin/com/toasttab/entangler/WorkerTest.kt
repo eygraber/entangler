@@ -40,6 +40,7 @@ import kotlin.io.path.writeText
 
 private const val STARTED = """{"hook_event_name":"SessionStart","session_id":"s"}"""
 private const val PING = """{"jsonrpc":"2.0","id":1,"method":"ping"}"""
+private const val STALLED = "buf on app/item.proto"
 private val IDLE = Duration.ofMinutes(120)
 private val SESSION_IDLE = Duration.ofMinutes(30)
 
@@ -131,6 +132,31 @@ class WorkerTest {
         assertThat(answered).isEqualTo("stopping\n")
         assertThat(before).isFalse()
         assertThat(status.join()).isEqualTo(0)
+    }
+
+    @Test
+    fun `a worker with a run that has taken more than five minutes ends with 1, and says which run it was`() {
+        val synced = SyncedRepository()
+        val buf = synced.base.resolve("buf")
+        buf.writeText("#!/bin/sh\ncat > /dev/null\ntouch \"$0.started\"\nwhile [ ! -e \"$0.released\" ]; do sleep 0.1; done\n")
+        buf.toFile().setExecutable(true)
+        val app = """{"path": ":app", "dir": "app", "sections": {"buf": {"dir": "app", "exe": "$buf"}}}"""
+        synced.report(synced.main, """{"path": ":", "dir": ""}""", app, emptyMap())
+        val file = synced.main.resolve("app/item.proto")
+        file.writeText(protobuf("app"))
+        serve(0)
+
+        val checked = CompletableFuture.supplyAsync { ask("CMD check $file\n") }
+        await { buf.resolveSibling("buf.started").exists() }
+        deadlines.pass(Duration.ofMinutes(5) - Duration.ofMillis(1))
+        val before = status.isDone
+        deadlines.pass(Duration.ofMillis(1))
+        buf.resolveSibling("buf.released").writeText("")
+
+        assertThat(before).isFalse()
+        assertThat(status.join()).isEqualTo(1)
+        assertThat(logged()).contains("$STALLED has run for more than 5 minutes, so this worker ends and the next event starts another")
+        assertThat(checked.join()).contains("entangler: check passed: 1 file, 0 findings, 0 files not analyzed")
     }
 
     @Test
