@@ -61,6 +61,39 @@ class NoCompanionInTestTest {
     }
 
     @Test
+    fun `a companion object whose declarations are annotated otherwise is reported`() {
+        val code =
+            """
+            import org.junit.jupiter.api.AfterAll
+
+            class FirstTest {
+                companion object {
+                    @AfterAll
+                    fun stop() = Unit
+                }
+            }
+            """.trimIndent()
+
+        assertThat(lines(code)).containsExactly(4)
+    }
+
+    @Test
+    fun `a companion object of a class declared in an object is reported`() {
+        val code =
+            """
+            object Fixtures {
+                class FirstTest {
+                    companion object {
+                        const val LIMIT = 3
+                    }
+                }
+            }
+            """.trimIndent()
+
+        assertThat(lines(code)).containsExactly(3)
+    }
+
+    @Test
     fun `top-level constants and objects are not reported`() {
         val code =
             """

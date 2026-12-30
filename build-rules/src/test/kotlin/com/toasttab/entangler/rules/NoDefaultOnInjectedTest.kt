@@ -52,6 +52,18 @@ class NoDefaultOnInjectedTest {
     }
 
     @Test
+    fun `a class declared in another class is reported`() {
+        val code =
+            """
+            class Timers {
+                class Timer(private val clock: () -> Long = System::nanoTime)
+            }
+            """.trimIndent()
+
+        assertThat(messages(code)).containsExactly("clock of Timer is a function with a default value.")
+    }
+
+    @Test
     fun `a function without a default is not reported`() {
         val code =
             """

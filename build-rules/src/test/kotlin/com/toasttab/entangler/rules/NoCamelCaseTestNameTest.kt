@@ -64,6 +64,23 @@ class NoCamelCaseTestNameTest {
     }
 
     @Test
+    fun `a test of a class declared in a function is reported`() {
+        val code =
+            """
+            import org.junit.jupiter.api.Test
+
+            fun suite() {
+                class TimerTest {
+                    @Test
+                    fun missingClasses() = Unit
+                }
+            }
+            """.trimIndent()
+
+        assertThat(messages(code)).containsExactly("Name the test missingClasses as a sentence in backticks.")
+    }
+
+    @Test
     fun `a test named with a sentence and a function that is not a test are not reported`() {
         val code =
             """
