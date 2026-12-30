@@ -219,8 +219,39 @@ class HookHarnessTest {
 
     @Test
     fun `a harness tells of every tool call when its hook after one names no tools`() {
-        assertThat(PLAIN.setup.tellsEveryCall).isTrue()
+        assertThat(Plain(null).setup.tellsEveryCall).isTrue()
         assertThat(Plain("Put").setup.tellsEveryCall).isFalse()
+        assertThat(Setup("", "", false, listOf(Hook(Moment.BEFORE_TOOL, null, Http(1))), null, "").tellsEveryCall).isFalse()
+        assertThat(Setup("", "", false, emptyList(), null, "").tellsEveryCall).isFalse()
+    }
+
+    @Test
+    fun `an agent reads what a hook prints before a tool call unless its harness says otherwise`() {
+        assertThat(Plain(null).hearsBeforeTools).isTrue()
+    }
+
+    @Test
+    fun `an event carries no mark unless its harness gives one`() {
+        assertThat(event(STOP).mark).isNull()
+    }
+
+    @Test
+    fun `a call that writes no file it can show proposes no content`() {
+        val shell = event("""{"event":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}""")
+        val changed = event("""{"event":"PreToolUse","tool_name":"Put","tool_input":{"to":"/r/B.kt"}}""")
+        val unknown = event("""{"event":"PreToolUse","tool_name":"Search","tool_input":{}}""")
+        val read = filing("Read", """{"file_path":"A.kt"}""")
+
+        assertThat(listOf(shell, changed, unknown, read).map { it.proposed("class A") }).containsExactly(null, null, null, null)
+    }
+
+    @Test
+    fun `a payload keeps the object it was read from and prints what it was given`() {
+        val text = """{"hook_event_name":"Stop","session_id":"s","stop_hook_active":true}"""
+        val payload = HookPayload.read("""{"hook_event_name":"Stop","session_id":"s","stop_hook_active":true,"turn":7}""")!!
+
+        assertThat(payload.raw!!.keys).containsExactly("hook_event_name", "session_id", "stop_hook_active", "turn")
+        assertThat(payload.print()).isEqualTo(text)
     }
 
     @Test

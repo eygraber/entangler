@@ -111,11 +111,21 @@ class ClaudeCodeTest {
     }
 
     @Test
+    fun `Bash is the shell tool, and its command writes no file the worker knows of ahead`() {
+        val shell = event("Bash", """{"command":"./gradlew detekt","file_path":"a/B.kt"}""")
+
+        assertThat(shell.command).isEqualTo("./gradlew detekt")
+        assertThat(shell.edited).isEmpty()
+        assertThat(shell.read).isNull()
+    }
+
+    @Test
     fun `another tool reads and writes no file the worker follows`() {
         val search = event("Grep", """{"pattern":"x","file_path":"a/B.kt"}""")
 
         assertThat(search.read).isNull()
         assertThat(search.edited).isEmpty()
+        assertThat(search.command).isNull()
         assertThat(search.proposed("x")).isNull()
     }
 }
