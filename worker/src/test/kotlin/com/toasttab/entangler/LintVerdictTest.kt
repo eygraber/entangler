@@ -214,7 +214,7 @@ class LintVerdictTest {
     }
 
     @Test
-    fun `a run during which a build rewrote or deleted what the module compiles against says to check again, whatever lint made of it`() {
+    fun `a run that fails after a build rewrote or deleted what the module compiles against says to check again`() {
         val failing = Linted()
         failing.tools.reply = {
             failing.build.usual = failing.compiled.copy(stamp = "second")
@@ -227,18 +227,32 @@ class LintVerdictTest {
             jar.deleteExisting()
             told(listOf(ToolFinding("LintError", "$jar does not exist", request.path, 0, 0, "Error")))
         }
-        val told = Linted()
-        told.tools.reply = { request ->
-            told.build.usual = null
-            told(listOf(finding("NewApi", 3, "Error", request.path)))
+        val unable = Linted()
+        unable.tools.reply = {
+            unable.build.usual = null
+            ToolReply(ToolOutcome.UNABLE, "lint could not read its project", emptyList(), emptyList(), null, false)
         }
 
-        val verdicts = listOf(failing.run(), missing.run(), told.run())
+        val verdicts = listOf(failing.run(), missing.run(), unable.run())
 
         assertThat(verdicts.map { it.note }.distinct())
             .containsExactly("a build was rewriting the classes this file compiles against: check again once the build has ended")
         assertThat(verdicts.map { it.unsettled }.distinct()).containsExactly(true)
         assertThat(verdicts.flatMap { it.findings }).isEmpty()
+    }
+
+    @Test
+    fun `a run that ends well tells what lint found, though a build rewrote what the module compiles against meanwhile`() {
+        val lint = Linted()
+        lint.tools.reply = { request ->
+            lint.build.usual = lint.compiled.copy(stamp = "second")
+            told(listOf(finding("NewApi", 3, "Error", request.path)))
+        }
+
+        val verdict = lint.run()
+
+        assertThat(verdict.outcome).isEqualTo(Outcome.OK)
+        assertThat(verdict.findings.map { it.rule }).containsExactly("NewApi")
     }
 
     @Test

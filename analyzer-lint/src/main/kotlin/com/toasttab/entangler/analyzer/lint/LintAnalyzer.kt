@@ -299,7 +299,8 @@ internal class LintAnalyzer(
             .toList()
 
     /**
-     * What lint finds. A run in which lint reports an error of its own is a failure, because its findings may be incomplete.
+     * What lint finds. A run in which lint reports an error of its own is a failure, because its findings may be incomplete,
+     * and one that fails after a build rewrote what the file compiles against says to check again.
      * A run in which a check read the merged manifest says nothing when the manifest it was given may not be the one a build
      * would merge. What a check gathers across files to judge an application by is left out: here it gathered from one file.
      */
@@ -313,15 +314,12 @@ internal class LintAnalyzer(
                 }
                 throw failure
             }
-        if (!steady(inputs)) {
-            return REBUILDING
-        }
         if (reply.outcome == ToolOutcome.UNABLE) {
-            return Verdict(Outcome.FAILED, emptyList(), reply.note)
+            return if (steady(inputs)) Verdict(Outcome.FAILED, emptyList(), reply.note) else REBUILDING
         }
         val cold = !reply.reused
         reply.findings.firstOrNull { it.rule == INTERNAL_ERROR }?.let {
-            return Verdict(Outcome.FAILED, emptyList(), it.message.take(NOTE_LENGTH), cold)
+            return if (steady(inputs)) Verdict(Outcome.FAILED, emptyList(), it.message.take(NOTE_LENGTH), cold) else REBUILDING
         }
         if (reply.outcome == ToolOutcome.UNSURE) {
             return Verdict(Outcome.DEGRADED, emptyList(), reply.note, cold)
