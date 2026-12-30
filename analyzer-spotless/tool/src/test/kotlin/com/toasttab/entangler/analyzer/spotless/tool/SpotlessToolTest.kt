@@ -184,6 +184,41 @@ private class Outdated : FormatterStep {
         Unit
 }
 
+/** What a step reports with in a Spotless whose way of carrying what is reported does not link here. */
+private class Unlinked :
+    RuntimeException("reports in a way that does not link"),
+    Lint.Has {
+    override fun getLints(): List<Lint> =
+        throw NoSuchMethodError("Lint.Has.getLints")
+}
+
+/** Reports by throwing what cannot say what it carries. */
+private class Misreporting : FormatterStep {
+    override fun getName(): String =
+        "misreporting"
+
+    override fun format(rawUnix: String, file: File): String =
+        throw Unlinked()
+
+    override fun close() =
+        Unit
+}
+
+/** Holds a primitive type, which no class loader finds by its name, and puts that name in front of the content. */
+private class Typed : FormatterStep {
+    private val type: Class<*> = Int::class.java
+
+    override fun getName(): String =
+        "typed"
+
+    override fun format(rawUnix: String, file: File): String =
+        "${type.name} $rawUnix"
+
+    override fun close() =
+        Unit
+}
+
+/** Fails as a virtual machine that has run out of memory does. */
 private class Exhausting : FormatterStep {
     override fun getName(): String =
         "exhausting"
@@ -383,6 +418,24 @@ class SpotlessToolTest {
         assertThat(reply.outcome).isEqualTo(ToolOutcome.TOLD)
         assertThat(reply.rewrite!!.content).isEqualTo("fine\n")
         assertThat(reply.findings).isEmpty()
+    }
+
+    @Test
+    fun `a step that reports by throwing what does not link here is told as unable to work on the content`() {
+        val reply = ask("fine\n", listOf(step(Misreporting())))
+
+        assertThat(reply.outcome).isEqualTo(ToolOutcome.UNSURE)
+        assertThat(reply.failed.map { it.rule to it.message.substringAfter(": ") })
+            .containsExactly("misreporting" to "reports in a way that does not link")
+        assertThat(reply.lints).isEmpty()
+    }
+
+    @Test
+    fun `a step that holds a primitive type is read with it`() {
+        val reply = ask("fine\n", listOf(step(Typed())))
+
+        assertThat(reply.outcome).isEqualTo(ToolOutcome.TOLD)
+        assertThat(reply.rewrite!!.content).isEqualTo("int fine\n")
     }
 
     @Test

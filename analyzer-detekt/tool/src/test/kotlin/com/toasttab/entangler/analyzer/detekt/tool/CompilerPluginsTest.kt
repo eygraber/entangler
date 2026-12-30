@@ -23,6 +23,7 @@ import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
 import javax.tools.ToolProvider
 import kotlin.io.path.createDirectories
+import kotlin.io.path.exists
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.outputStream
 import kotlin.io.path.readBytes
@@ -195,6 +196,41 @@ class CompilerPluginsTest {
             val reply = tool.analyze(request("bundling", UNRESOLVED, compiler(listOf(bundling))))
 
             assertThat(reply.errors.map { it.kind }).containsExactly("UNRESOLVED_REFERENCE")
+        }
+    }
+
+    @Test
+    fun `what a plugin asks to have disposed of is disposed of when the tool half is closed, though one of them fails`() {
+        val marker = directory.resolve("disposed")
+        val disposes =
+            """
+            storage.registerDisposable(() -> { throw new IllegalStateException("cannot be disposed of"); });
+            storage.registerDisposable(() -> new java.io.File("$marker").mkdir());
+            """
+        val disposing = plugin("disposing", "app.disposing", disposes)
+        val during =
+            DetektTool().use { tool ->
+                tool.analyze(request("disposing", UNRESOLVED, compiler(listOf(disposing)))) to marker.exists()
+            }
+
+        assertThat(during.first.errors.map { it.kind }).containsExactly("UNRESOLVED_REFERENCE")
+        assertThat(during.second).isFalse()
+        assertThat(marker.exists()).isTrue()
+    }
+
+    @Test
+    fun `a plugin jar that names a registrar it does not hold is not loaded, and accounts for any error`() {
+        val unheld = directory.resolve("unheld.jar")
+        JarOutputStream(unheld.outputStream()).use { out ->
+            out.putNextEntry(JarEntry("META-INF/services/$REGISTRAR"))
+            out.write("Absent\n".toByteArray())
+            out.closeEntry()
+        }
+        DetektTool().use { tool ->
+            val reply = tool.analyze(request("unheld", UNRESOLVED, compiler(listOf(unheld.toString()))))
+
+            assertThat(reply.errors).isEmpty()
+            assertThat(reply.findings.map { it.rule }).contains("EmptyFunctionBlock")
         }
     }
 
