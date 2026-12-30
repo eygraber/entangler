@@ -127,7 +127,7 @@ internal class Install(
         return (written + listOfNotNull(setup.changed.takeIf { files.map(::content) != before })).joinToString("\n")
     }
 
-    /** Takes this tool's handlers and server entries out of every harness's settings, and its link away. */
+    /** Removes this tool's handlers and server entries from every harness's settings and removes its link. */
     fun remove(): String {
         val hooks =
             harnesses.flatMap { harness ->
@@ -145,7 +145,7 @@ internal class Install(
         return (hooks + servers).joinToString("\n")
     }
 
-    /** Writes again the configuration of each harness that has this tool's handlers, so they are the ones this build installs. */
+    /** Updates each harness configured with this tool's handlers to use the handlers this build installs. */
     fun refresh(): String {
         val installed = harnesses.filter { harness -> homes(harness.setup).any { holdsOurs(it.resolve(harness.setup.file), harness.setup) } }
         if (installed.isEmpty()) {
@@ -234,7 +234,7 @@ internal class Install(
         return "${if (ours == null) "cleaned" else "wrote"} $file"
     }
 
-    /** Writes [content] as [file], in place of a file this tool wrote. A file there that another wrote is left as it is. */
+    /** Writes [content] to [file], replacing a file this tool wrote. Leaves files written by others unchanged. */
     private fun place(file: Path, content: String): String {
         if (file.exists() && !marked(file, content)) {
             return "left $file alone: this tool did not write it. Move it away to install"
@@ -294,7 +294,7 @@ internal class Install(
         return "$did $file"
     }
 
-    /** Why [file], which is no JSON object, is left as it is. */
+    /** The message explaining why [file] is unchanged when it is not a JSON object. */
     private fun unread(file: Path): String =
         if (parseCommented(file.readText()) == null) {
             "left $file alone: it is not a JSON object"
@@ -383,7 +383,7 @@ private val HANDLERS =
     }
 private const val LAUNCHER = "~/.entangler/bin/entangle"
 
-/** What this tool's set of hooks is called in a file that names its sets. */
+/** The name of this tool's hook set in configurations with named sets. */
 private const val NAMED = "entangler"
 private const val EVERY_TOOL = "*"
 private val TOOL_MOMENTS = setOf(Moment.BEFORE_TOOL, Moment.AFTER_TOOL)

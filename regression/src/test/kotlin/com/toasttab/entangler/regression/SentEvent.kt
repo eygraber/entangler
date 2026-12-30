@@ -27,7 +27,7 @@ internal class SentEvent(
     @SerialName("tool_input") val input: Map<String, String> = emptyMap(),
 )
 
-/** The hook event the second line of [request] holds. */
+/** The hook event in the second line of [request]. */
 internal fun sentEvent(request: String): SentEvent =
     EVENTS.decodeFromString(SentEvent.serializer(), request.substringAfter("\n"))
 

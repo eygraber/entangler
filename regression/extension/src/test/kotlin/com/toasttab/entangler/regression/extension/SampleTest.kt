@@ -46,7 +46,7 @@ private val ROOT = Path.of("/checkout")
 private val TOOLS = Path.of("/installation/tools")
 private val KOTLIN = TOOLS.resolve("kotlin-stdlib-2.jar")
 
-/** A stand-in for a [T] no member of which the sample analyzer has any business calling. */
+/** A stand-in for a [T] whose members the sample analyzer must not call. */
 private inline fun <reified T> unasked(): T =
     Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ -> error("${method.name} was asked") } as T
 

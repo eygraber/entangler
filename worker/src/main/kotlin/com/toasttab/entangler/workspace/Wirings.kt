@@ -70,7 +70,7 @@ import kotlin.io.path.writeText
  * While there is no such model or entry the newest one answers. A sync in the background, one at a time, follows only when
  * [need] says a file of the worktree matters to someone. Looking at a worktree's wiring never starts one.
  *
- * Of one build of one worktree at most one sync runs and at most one waits. A sync that waits reads the files as they are when
+ * For each build in a worktree, at most one sync runs and one waits. A sync that waits reads the files as they are when
  * it starts, so asking again while it waits adds nothing. Asking while one runs is remembered once, and is asked again when that
  * one ends. A sync that runs is stopped, with nothing stored, as soon as someone asks for one of files that are no longer what
  * it began with.
@@ -272,7 +272,7 @@ internal class Wirings(
         outdated(worktree, relPath).forEach { (build, reason) -> request(worktree, build, relPath, reason) }
     }
 
-    /** Has the next look at [worktree] read [entry] as it is now, or everything when what changed is not known. */
+    /** Invalidates [entry] in [worktree] for the next lookup, or everything when the changed entry is unknown. */
     private fun changed(worktree: Worktree, entry: Path?) {
         if (entry == null) {
             disk.changed()
@@ -407,7 +407,7 @@ internal class Wirings(
     private fun written(root: Path, files: List<String>, since: Instant): Boolean =
         files.any { root.resolve(it).toFile().lastModified() > since.toEpochMilli() }
 
-    /** Syncs every build of the worktree now and says what came of each. */
+    /** Syncs every build of the worktree now and returns each result. */
     fun sync(worktree: Worktree): String {
         val builds = builds(worktree.root)
         if (builds.isEmpty()) {
@@ -632,7 +632,7 @@ internal class Wirings(
     }
 
     /**
-     * Syncs the build now and says what came of it.
+     * Syncs the build now and returns the result.
      *
      * @param relPath the file the sync was asked for and waited to begin, or null for a sync nobody waited on
      */
@@ -759,7 +759,7 @@ internal class Wirings(
         val output: String
     )
 
-    /** What Gradle's report of a failed build says went wrong, or null when [output] holds no such report. */
+    /** The failure from Gradle's build report, or null when [output] contains no such report. */
     private fun wentWrong(output: String): String? =
         output.substringAfterLast(WENT_WRONG, "").substringBefore(TRY).trim().take(FAILURE_LENGTH).takeIf { it.isNotEmpty() }
 

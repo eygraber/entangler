@@ -24,12 +24,12 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
 /**
- * @property agp the Android Gradle plugin's version, which decides lint's unless [version] overrides it
+ * @property agp the Android Gradle plugin version, which determines the lint version unless [version] overrides it
  * @property checks the jars of the lint checks the build adds to lint's own
  * @property config the project's lint configuration file, or null when it has none
  * @property baseline the project's lint baseline, or null when it has none
- * @property variants the variants each of the project's tasks that run nothing but lint runs it for, by the task's name
- * @property groovy the jars of the Groovy the build's Gradle runs on, with which lint reads a Groovy build script
+ * @property variants the variants analyzed by each task that runs only lint, keyed by task name
+ * @property groovy the jars of Gradle's Groovy runtime, used by lint to read Groovy build scripts
  * @property classpath the jars the Android Gradle plugin runs lint from, as the build's Gradle resolved them
  * @property unable why Gradle could not resolve those jars, or null when it did
  * @property dependencies whether the project's lint also judges the projects it depends on, as part of itself
@@ -47,7 +47,7 @@ class LintWiring(
     val dependencies: Boolean,
 )
 
-/** The project's Android lint as it reported it, or null for a project without lint tasks. */
+/** The project's reported Android lint configuration, or null for a project without lint tasks. */
 internal val ProjectWiring.lint: LintWiring?
     get() = section(LintSections.id) as LintWiring?
 

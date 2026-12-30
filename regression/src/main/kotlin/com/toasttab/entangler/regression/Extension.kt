@@ -29,7 +29,7 @@ import kotlin.io.path.relativeTo
 import kotlin.io.path.walk
 import kotlin.io.path.writeText
 
-/** Drops the sample extension into the installation's extensions directory and checks that its worker and its syncs use it. */
+/** Copies the sample extension into the installation's extensions directory and checks that the worker and syncs use it. */
 internal class Extension : CliktCommand(name = "extension") {
     override fun help(context: Context): String =
         """
@@ -76,7 +76,7 @@ internal class Extension : CliktCommand(name = "extension") {
     }
 }
 
-/** The sample extension as it is laid out in an extensions directory, which the program's distribution holds in `extension` beside its `lib`. */
+/** The sample extension layout, distributed in `extension` beside the program's `lib` directory. */
 private fun sampleDirectory(): Path =
     Path.of(Extension::class.java.protectionDomain.codeSource.location.toURI()).parent.resolveSibling("extension")
 
@@ -132,7 +132,7 @@ internal class Extending(
         }
     }
 
-    /** The names of the jars directly in the extensions directory, which are the ones the worker loads. */
+    /** The names of the jars the worker loads directly from the extensions directory. */
     private fun jars(): List<String> =
         files.filter { it.nameCount == 1 }.map { it.name }
 

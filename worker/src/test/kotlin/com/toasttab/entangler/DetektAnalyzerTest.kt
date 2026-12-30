@@ -35,7 +35,7 @@ private val fetched: Path = Files.createTempDirectory("fetched").toRealPath()
 private val CLI = fetched.resolve("detekt-cli-2.0.0.jar").also { it.writeText("") }
 private const val RULE_JAR = "rules/build/libs/rules.jar"
 
-/** The `app` project as a sync reports it, with [resolved] as what it says of the jars detekt runs from. */
+/** A sync report for the `app` project, with [resolved] describing the jars detekt runs from. */
 private fun app(configs: String, resolved: String = """"classpath": ["$CLI"]"""): String =
     """{"path": ":app", "dir": "app", "script": "app/build.gradle", "sections": {"detekt": {"version": "2.0.0", "plugins": [], $resolved, "tasks": [
         {"name": "detekt", "typed": false, "checked": true, "configs": [$configs], "sources": [{"path": "app/src/main/kotlin"}]}

@@ -100,7 +100,7 @@ internal class FakeExchange : Exchange {
     }
 }
 
-/** What the tool of a hook event was called with. */
+/** The tool input from a hook event. */
 internal fun HookPayload.input(): JsonObject =
     toolInput as JsonObject
 

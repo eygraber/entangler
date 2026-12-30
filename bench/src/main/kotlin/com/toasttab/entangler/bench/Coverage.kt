@@ -27,7 +27,7 @@ import com.toasttab.entangler.client.orFail
 import com.toasttab.entangler.client.tableLines
 import kotlin.random.Random
 
-/** Counts how each analyzer fares on a sample of files from every source set. */
+/** Counts each analyzer's outcomes on a sample of files from every source set. */
 internal class Coverage(
     private val client: Client
 ) : CliktCommand(name = "coverage") {
@@ -66,7 +66,7 @@ internal class Coverage(
     }
 }
 
-/** How often each analyzer came to each outcome in each source set, and why when it was not OK. */
+/** Each analyzer's outcome counts by source set, with reasons for outcomes other than OK. */
 internal class Tally {
     private val outcomes = mutableMapOf<Triple<String, String, String>, Int>()
     private val reasons = mutableMapOf<Reason, Int>()

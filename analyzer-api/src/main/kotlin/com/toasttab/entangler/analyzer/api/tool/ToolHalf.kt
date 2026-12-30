@@ -50,7 +50,7 @@ interface ToolHalf<S> {
  * @property environment names everything the tool keeps alive between requests for this one, which requests with the same
  * name share once it is built. Empty for a tool that keeps nothing by name
  * @property limit how many environments to keep
- * @property settings what else the tool is told, in its own terms
+ * @property settings additional settings in the tool’s own format
  */
 class ToolRequest<S>(
     val path: String,
@@ -84,7 +84,7 @@ class ToolOutcome private constructor(
 }
 
 /**
- * What a tool made of a file.
+ * A tool’s analysis result for a file.
  *
  * @property outcome how far the tool vouches for the rest
  * @property note why the tool cannot tell or could not work, or what it left unchecked
@@ -106,7 +106,7 @@ class ToolReply(
  * One thing a tool reports.
  *
  * @property rule the tool's name for the rule it breaks
- * @property message what the tool says of it
+ * @property message the tool’s description of the finding
  * @property file the file it is in, as the tool names it
  * @property line 1-based, or 0 when unknown, as is [column]
  * @property severity as the tool names it
@@ -123,7 +123,7 @@ data class ToolFinding(
 /**
  * An error that keeps a file from compiling, at [line] and [column].
  *
- * @property message what the compiler says of it
+ * @property message the compiler’s description of the error
  * @property kind the compiler's name for the kind of error, or [SYNTAX] for a file that does not parse
  */
 data class CompileError(

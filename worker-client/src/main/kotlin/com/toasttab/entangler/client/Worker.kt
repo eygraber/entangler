@@ -31,8 +31,8 @@ class Worker(
     private val installation: Installation
 ) {
     /**
-     * Sends [request] over the worker's socket and returns its reply, read up to the line the worker ends a reply with and
-     * no further. Throws when the connection closes before that line.
+     * Sends [request] over the worker's socket and returns the reply, stopping at its end line. Throws if the connection closes
+     * before that line.
      */
     fun ask(request: String): String =
         SocketChannel.open(StandardProtocolFamily.UNIX).use { channel ->
@@ -79,7 +79,7 @@ class Worker(
 
     /**
      * The session of [harness] whose event the worker logged last, among those logged at [since] or later, in milliseconds
-     * since the epoch. Null when it logged none. It is how a session is found whose harness prints no id.
+     * since the epoch. Null when it logged none. Finds sessions whose harness prints no id.
      */
     fun latest(harness: String, since: Long): String? {
         if (!installation.events.exists()) {

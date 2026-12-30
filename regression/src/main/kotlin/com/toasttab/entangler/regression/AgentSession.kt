@@ -154,10 +154,10 @@ internal fun agent(harness: String, command: String?, model: String?): List<Stri
     Headless(harness, command, model, tools = "Bash", budget = "1.00").words(PROMPT)
 
 /**
- * Says through [checks] whether the session of [harness] that [ran] did what was asked of it, which was to leave the file at
- * [path] passing static analysis. A [scripted] session first wrote the file with problems, so it also has to have been told
- * of one. A harness that prints no session id has the session [latest] gives. [eventsOf] gives the events the worker logged for a session id and [check] what the worker's check command prints of
- * a file.
+ * Reports through [checks] whether the [harness] session that [ran] left the file at [path] passing static analysis.
+ * A [scripted] session must also have received a finding for the problems it first wrote. [latest] supplies the session id
+ * when the harness prints none. [eventsOf] returns the worker's logged events for a session id; [check] returns the worker's
+ * check output for a file.
  */
 internal fun judge(
     checks: Checks,

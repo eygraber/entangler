@@ -31,7 +31,7 @@ data class Ran(
     val errors: String,
 )
 
-/** A command that was ended for outlasting its limit, with the [output] it had written when that is known. */
+/** A command terminated after exceeding its time limit, with its [output] when available. */
 class TimedOut(
     message: String,
     val output: String,

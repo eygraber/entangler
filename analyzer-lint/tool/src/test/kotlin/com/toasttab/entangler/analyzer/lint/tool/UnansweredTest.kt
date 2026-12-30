@@ -48,7 +48,7 @@ private val ITEM = stand<ResourceItem> { null }
 /** Resources that hold nothing but the layout [OURS]. */
 private val MODULE = stand<ResourceRepository> { arguments -> if (arguments?.get(2) == OURS) listOf(ITEM) else emptyList<ResourceItem>() }
 
-/** A stand-in for a [T] whose every method returns what [answer] makes of its arguments. */
+/** A stand-in for a [T] that passes each method's arguments to [answer] and returns its result. */
 private inline fun <reified T> stand(crossinline answer: (Array<Any?>?) -> Any?): T =
     Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, _, arguments -> answer(arguments) } as T
 

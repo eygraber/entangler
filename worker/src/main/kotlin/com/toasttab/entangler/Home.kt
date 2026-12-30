@@ -21,8 +21,7 @@ import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 
 /**
- * Where a worker keeps what it writes, each kind in a directory of its own. The launcher decides them and names them to the
- * worker it starts.
+ * The worker's storage directories, one for each kind of data. The launcher selects them and passes them to the worker.
  *
  * @property logs the logs and the stats
  * @property cache what can be made again: synced models, the analyzers' caches, the last answer about a newer version and scratch files
@@ -42,7 +41,7 @@ internal class Directories(
  * An installation is a distribution, with the worker's jars in `lib` beside the launcher's directory, or a source checkout, which
  * builds that distribution into `build/install/worker`.
  *
- * @property port the port the worker listens on for HTTP, which tells the installations of one machine apart
+ * @property port the worker's HTTP port, which distinguishes installations on one machine
  */
 internal class Home(
     val root: Path,
@@ -67,7 +66,7 @@ internal class Home(
     val syncScript: Path = distribution.resolve("sync/model.init.gradle")
     val syncLogic: Path = distribution.resolve("sync")
 
-    /** Where the jars of analyzers and harnesses that are not part of the installation go. */
+    /** The directory for analyzer and harness jars outside the installation. */
     val extensions: Path = root.resolve("extensions")
     val tools: Path = distribution.resolve("tools")
     val launcher: Path = root.resolve("bin/entangle")
@@ -84,15 +83,15 @@ internal class Home(
         jarsIn(syncLogic) + extensionJars
 }
 
-/** The endings the JVM takes a file in a classpath wildcard by. */
+/** File extensions the JVM includes in a classpath wildcard. */
 private val JAR_ENDINGS = listOf(".jar", ".JAR")
 
 private fun jarsIn(directory: Path): List<Path> =
     runCatching { directory.listDirectoryEntries("*.jar").sorted() }.getOrDefault(emptyList())
 
 /**
- * The installation at [root] with the port and the directories the launcher named in [environment], or null when it names
- * them not, as when the worker is started by anything else.
+ * The installation at [root] with the port and directories supplied by the launcher in [environment]. Returns null when
+ * they are missing, as when something other than the launcher starts the worker.
  */
 internal fun homeOf(root: Path, environment: Map<String, String>): Home? {
     val named = DIRECTORIES.map { environment[it]?.takeIf(String::isNotEmpty)?.let(Path::of) ?: return null }

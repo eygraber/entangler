@@ -25,7 +25,7 @@ import kotlin.io.path.createDirectories
 import kotlin.io.path.isExecutable
 import kotlin.io.path.writeText
 
-/** What OpenCode calls its shell tool. */
+/** The name of OpenCode's shell tool. */
 internal const val OPENCODE_SHELL = "shell"
 
 /** The model a scripted OpenCode session asks for, which [scriptedOpenCodeSettings] gives the provider the script answers as. */
@@ -76,7 +76,7 @@ internal fun scriptedOpenCodeSettings(origin: String): String {
     return Json.encodeToString(OpenCodeSettings.serializer(), settings)
 }
 
-/** OpenCode's settings: the [providers] it has models of, by name, and the [model] a session runs on. */
+/** OpenCode's settings: [providers] keyed by name and the session's [model]. */
 @Serializable
 private class OpenCodeSettings(
     val providers: Map<String, OpenCodeProvider>,
@@ -92,7 +92,7 @@ private class OpenCodeProvider(
     val models: Map<String, Map<String, String>>,
 )
 
-/** Where a provider is asked, [baseURL], and the [apiKey] it is asked with. */
+/** A provider's [baseURL] and authentication [apiKey]. */
 @Serializable
 private class OpenCodeProviderSettings(
     val baseURL: String,

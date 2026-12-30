@@ -32,7 +32,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.useLines
 
 /**
- * What the worker did, so real use can be compared with the benchmarks. A series is a name and its dimensions, such as
+ * Worker measurements for comparison with benchmarks. A series is a name and its dimensions, such as
  * `analysis µs|lint|OK`. Values are whole numbers in the unit the name states.
  *
  * [record] never waits: the value lands in memory. [flush] appends a line to [log] for each series that has new values: when,
@@ -51,7 +51,7 @@ internal class Stats(
         series.computeIfAbsent(name) { Recorder(SIGNIFICANT_DIGITS) }.recordValue(value.coerceAtLeast(0))
     }
 
-    /** Records how long something took, in a series whose name says microseconds. */
+    /** Records elapsed time in a series whose name specifies microseconds. */
     fun record(name: String, took: Duration) {
         record(name, took.toMicros())
     }

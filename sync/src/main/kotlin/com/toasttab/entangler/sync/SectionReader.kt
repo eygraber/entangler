@@ -20,19 +20,19 @@ package com.toasttab.entangler.sync
  * classpath and runs inside the build being synced, so it can use the Gradle API, this package and nothing else.
  */
 interface SectionReader {
-    /** The key the project's part of the model holds the section under. */
+    /** The section's key in the project model. */
     val id: String
 
     /**
-     * What the names of the types of the tasks its plugin registers start with. The sync creates none of those tasks to see
-     * what they depend on: they do the build's work.
+     * The prefixes of task type names registered by the plugin. The sync does not create these tasks to inspect their
+     * dependencies because they perform build work.
      */
     val owns: List<String>
         get() = emptyList()
 
     /**
-     * What the project of [reader] wires for the analyzer, or null when it wires nothing. Notes in [ProjectReader.analysis]
-     * each task that runs the analyzer and nothing else.
+     * The analyzer wiring for [reader]'s project, or null when none exists. Records each task that only runs the analyzer
+     * in [ProjectReader.analysis].
      */
     fun read(reader: ProjectReader): Section?
 }
@@ -43,11 +43,11 @@ interface Section {
     val shared: Map<String, String>
         get() = emptyMap()
 
-    /** What the model holds for the project, once [graph] says which tasks lead to the analyzers. */
+    /** The project's model entry after [graph] identifies which tasks lead to analyzers. */
     fun entry(graph: TaskGraph): Entry
 }
 
-/** A section that is [entry] whatever the tasks lead to. */
+/** A section with a fixed [entry], independent of task dependencies. */
 fun section(entry: Entry): Section =
     object : Section {
         override fun entry(graph: TaskGraph): Entry =

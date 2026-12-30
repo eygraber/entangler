@@ -19,7 +19,7 @@ import dev.detekt.api.RuleSet
 import dev.detekt.api.RuleSetId
 import dev.detekt.api.RuleSetProvider
 
-/** The rule set `entangler`, of the practices of this build that detekt's own rules do not cover. */
+/** The `entangler` rule set for build practices that detekt's own rules do not cover. */
 class EntanglerRules : RuleSetProvider {
     override val ruleSetId = RuleSetId("entangler")
 

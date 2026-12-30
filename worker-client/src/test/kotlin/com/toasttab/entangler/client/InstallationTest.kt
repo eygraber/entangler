@@ -24,7 +24,7 @@ import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
 
-/** What a launcher says of where its worker's files are, for one whose worker keeps them beside it. */
+/** A launcher response locating its worker's files beside the launcher. */
 private const val WHERE = "#!/bin/sh\nprintf 'port 47999\\nlogs %s/logs\\nsocket %s/run/worker.sock\\n' \"$0\" \"$0\"\n"
 
 private fun checkout(directory: Path, launcher: String = WHERE): Path {

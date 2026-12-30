@@ -32,13 +32,13 @@ import kotlin.io.path.readText
 fun lacking(environment: Map<String, String>, home: String, llmposter: Path?): List<String> =
     listOfNotNull(lackingSdk(environment, home)) + lackingScripted(environment, home, llmposter)
 
-/** What every regression command needs that is not there, or null: an Android SDK. */
+/** The missing Android SDK requirement, or null if an SDK is available. */
 fun lackingSdk(environment: Map<String, String>, home: String): String? {
     val sdk = androidSdk(environment, home)
     return if (Path.of(sdk).isDirectory()) null else "no Android SDK at $sdk: set ANDROID_HOME to one"
 }
 
-/** What the scripted agent session needs beside an Android SDK that is not there. */
+/** Missing requirements for a scripted agent session, excluding the Android SDK. */
 @Suppress("NoRawJson")
 fun lackingScripted(environment: Map<String, String>, home: String, llmposter: Path?): List<String> {
     val found = environment["PATH"].orEmpty().split(':').filter { it.isNotEmpty() }.any { Path.of(it).resolve(CLAUDE).isExecutable() }

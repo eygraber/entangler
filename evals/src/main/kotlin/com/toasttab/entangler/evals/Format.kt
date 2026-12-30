@@ -26,6 +26,6 @@ internal fun rounded(value: Double, places: Int): Double =
 internal fun dollars(value: Double?): String =
     if (value == null) "no rate" else "$" + value.fixed(2)
 
-/** The middle of [values], which must not be empty: the mean of the two middle ones when their number is even. */
+/** The median of nonempty [values], averaging the two middle values when the count is even. */
 internal fun median(values: List<Double>): Double =
     values.medianOrNull() ?: error("no median of no values")

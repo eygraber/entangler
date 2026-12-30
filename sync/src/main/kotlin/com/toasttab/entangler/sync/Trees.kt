@@ -26,9 +26,9 @@ import java.io.File
 import java.nio.file.Path
 
 /**
- * The directories and files behind whatever a task or an extension holds as its files, each with the patterns that narrow it.
- * Nothing is walked: a tree is reported as its directory and patterns. One that is narrowed by more than patterns can tell, by
- * a test or by two lists of patterns to include at once, is reported as `inexact` with the patterns that can be told.
+ * The directories and files in a task or extension's file collection, with their filter patterns. Reports trees as directories
+ * and patterns without walking them. A tree filtered by a predicate or two simultaneous include lists is reported as
+ * `inexact`, with the patterns that can be read.
  */
 fun ProjectReader.trees(held: Any?): List<Entry> {
     val found = mutableListOf<Entry>()
@@ -73,7 +73,7 @@ fun ProjectReader.trees(held: Any?): List<Entry> {
     return found.distinct()
 }
 
-/** Whether [patterns] narrows by a test of its own as well. */
+/** Whether [patterns] also filters files with a predicate. */
 private fun tests(patterns: Any?): Boolean =
     (patterns as? PatternSet)?.let { it.includeSpecs.isNotEmpty() || it.excludeSpecs.isNotEmpty() } == true
 

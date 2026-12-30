@@ -33,7 +33,7 @@ import kotlin.io.path.readText
 import kotlin.io.path.writeText
 
 /**
- * Tells people when the repository this installation was built from has a different commit on `main`.
+ * Reports when `main` in the repository this installation was built from has a different commit.
  *
  * `main` is looked up at most once an hour, and at once after the installed build changes. A lookup that fails keeps what the
  * last one found, so an unreachable repository is silent. A different commit counts even when this installation is ahead of
@@ -132,7 +132,7 @@ internal fun mainCommit(checkout: Path): String? {
 private val COMMIT = Regex("[a-f0-9]{40}")
 private val REFRESH = Duration.ofHours(1)
 
-/** How much of a commit's name is shown. */
+/** The displayed length of a commit ID. */
 internal const val SHORT_COMMIT = 7
 
 /** What the last look for an update found, kept from one worker to the next: for which commit, which is the latest, and when. */

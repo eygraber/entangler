@@ -18,23 +18,23 @@ package com.toasttab.entangler.harness
 import java.nio.file.Path
 
 /**
- * An agent harness as the worker knows one: how its hook events read, what its hooks print in reply, and how its installs are
- * pointed at the worker. The worker deals in [Event] and [Answer] and finds its harnesses with a `ServiceLoader`, so a module
- * that implements this and names its class in `META-INF/services` is all a harness takes.
+ * An agent harness that parses hook events, renders replies and configures access to the worker. The worker uses [Event] and
+ * [Answer] and discovers implementations through `ServiceLoader`. A harness module must implement this interface and register
+ * its class in `META-INF/services`.
  */
 interface Harness {
-    /** What the launcher's `hook` command, the HTTP path and the event log call it. */
+    /** The harness name used by the launcher's `hook` command, HTTP path and event log. */
     val name: String
 
-    /** What a person calls it. */
+    /** The harness name shown to the person. */
     val title: String
 
-    /** How its installs are pointed at the worker. */
+    /** Installation settings that connect the harness to the worker. */
     val setup: Setup
 
     /**
-     * Whether the agent reads what a hook prints before a tool call. Where it does not, the worker says nothing then and keeps
-     * what it has to say for the next reply the agent reads.
+     * Whether the agent reads hook output before a tool call. If not, the worker defers its response until the next reply the
+     * agent reads.
      */
     val hearsBeforeTools: Boolean
         get() = true
@@ -42,7 +42,7 @@ interface Harness {
     /** The event a hook's payload describes, or null when it is not one the worker acts on. */
     fun event(payload: HookPayload): Event?
 
-    /** What its hook prints for [answer] to [event]. */
+    /** Renders [answer] as hook output for [event]. */
     fun reply(event: Event, answer: Answer): String
 }
 
@@ -70,23 +70,23 @@ enum class Moment(
 }
 
 /**
- * What a harness told the worker, in the worker's terms.
+ * A harness event in the worker's format.
  *
- * @property harness the harness that told it
+ * @property harness the harness that reported the event
  * @property moment when in the session its hook fired
  * @property session the harness's id for the session
  * @param agent the subagent whose tool call or end this is, or null when it is the session's own
- * @property cwd the directory the session or its tool call works in, or null when the harness does not say
+ * @property cwd the working directory of the session or tool call, or null if not provided
  * @param tool the harness's name for the tool the call uses, for the event log
  * @param command the shell command the tool call runs, or null when it runs none
  * @param edited the files the tool call writes, as absolute paths
  * @param read the file the tool call reads, as an absolute path
  * @param held whether the turn or subagent that wants to end was already kept from ending once
- * @param running the subagents the harness says are still at work in the background, or null when it does not say
+ * @param running the subagents reported as running in the background, or null if not provided
  * @param listed every background task the harness lists, each as its type, status and id, for the event log
- * @param output what the tool call printed, for a harness whose reply to a tool call replaces that
- * @param mark what tells this event from any other of its moment in the session, for a harness that may run a hook twice for
- * one event, or null when its events carry nothing of the kind
+ * @param output the tool output, for a harness whose reply replaces it
+ * @param mark an identifier that distinguishes events at the same moment in the session, used to detect duplicate hook calls,
+ * or null if not provided
  * @param proposed the content an edited file will have once the tool call succeeds, given what it holds now, or null when that
  * cannot be known before the call runs
  */
@@ -109,7 +109,7 @@ class Event(
 )
 
 /**
- * What the worker says to an event. One with nothing set says nothing.
+ * The worker's response to an event. An instance with no fields set produces no message.
  *
  * @param advice what the agent is to read
  * @param hold why the turn, or the subagent, may not end yet
@@ -122,19 +122,18 @@ data class Answer(
 )
 
 /**
- * How a harness's installs are pointed at the worker: handlers added to the hooks in a JSON settings file, or a file of this
- * tool's own that the harness loads.
+ * Installation settings: hook handlers in a JSON settings file, or an entangler-owned file loaded by the harness.
  *
- * @param directory the name of its settings directory under the person's home. An install may use one named after it with a suffix
+ * @param directory the settings directory name under the person's home. An install may use the name with a suffix
  * @param file the file in that directory that holds its hooks, as a path from the directory
  * @param owned whether [file] is this tool's own, to be removed once nothing is left in it
  * @param hooks the handlers to add. Where the [layout] is [Layout.WHOLE] they are what the code in [content] does, and are not
  * written
  * @param server the entry that registers the worker as an MCP server, for a harness whose hooks call its tool
- * @param changed what to tell the person once the hooks are not as they were
+ * @param changed the message to display after changing the hooks
  * @param layout how [file] holds hooks
- * @param content what [file] holds where the [layout] is [Layout.WHOLE]. Its first line marks the file as this tool's, so it
- * says so in a comment and stays as it is from one version to the next
+ * @param content the contents of [file] when [layout] is [Layout.WHOLE]. Its first line must be a comment identifying entangler
+ * and must stay unchanged between versions
  */
 class Setup(
     val directory: String,
@@ -147,13 +146,13 @@ class Setup(
     val content: String? = null,
 ) {
     /**
-     * The environment variables the harness gives a hook it runs. A harness may run the command hooks in another's settings
-     * beside its own, and its own hooks tell the worker of that session, so the launcher says nothing for a hook of any other
-     * harness where one of these is set.
+     * The environment variables the harness passes to its hooks. A harness may also run command hooks from another harness's
+     * settings. When one of these variables is set, the launcher skips hooks for other harnesses so only this harness reports
+     * the session.
      */
     val given: Set<String> = hooks.mapNotNullTo(sortedSetOf()) { (it.handler as? Command)?.directory }
 
-    /** Whether the harness tells of every tool call, and not only of the tools a matcher names. */
+    /** Whether the harness reports every tool call, regardless of matchers. */
     val tellsEveryCall = hooks.any { it.moment == Moment.AFTER_TOOL && it.matcher == null }
 }
 
@@ -169,8 +168,8 @@ enum class Layout {
     BY_NAME,
 
     /**
-     * The file is this tool's own and holds [Setup.content] alone, as an extension that pi loads does. It is written whole,
-     * and one whose first line is not that of the content is another's and is left alone.
+     * An entangler-owned file containing only [Setup.content], such as a pi extension. Writes the whole file, leaving any file
+     * whose first line differs from the content's first line untouched.
      */
     WHOLE,
 }
@@ -215,7 +214,7 @@ class McpTool(
     vararg val fields: String
 ) : Handler
 
-/** The lines, [entry], that register the worker as an MCP server in [file], a TOML file beside the hooks. */
+/** Registers the worker as an MCP server using [entry] in the TOML [file] beside the hooks. */
 class Server(
     val file: String,
     val entry: String

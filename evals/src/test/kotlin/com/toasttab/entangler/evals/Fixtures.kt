@@ -108,7 +108,7 @@ internal data class Fed(
     val limit: Duration,
 )
 
-/** A machine that runs nothing: it records what it was asked for and answers as it was told to. */
+/** A machine that records requests and returns configured responses without running commands. */
 internal class FakeMachine(
     override val home: String
 ) : Machine {

@@ -110,7 +110,7 @@ internal class Consistency(
     }
 }
 
-/** What the files' checks alone came to: the [reference] verdicts of each stable file, and how many files were [unstable]. */
+/** The [reference] verdicts from checking each stable file alone, and the number of [unstable] files. */
 internal fun referenceLine(reference: Collection<Map<String, Verdict>>, unstable: Int): String {
     val verdicts = reference.flatMap { it.values }
     val withFindings = reference.count { file -> file.values.any { it.found.isNotEmpty() } }

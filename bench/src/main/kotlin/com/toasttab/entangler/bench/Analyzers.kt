@@ -113,7 +113,7 @@ internal data class Series(
     val analyzer: String,
 )
 
-/** The name of the directory that holds the repository [path] is in, or nothing when it is in none. */
+/** The name of the repository directory containing [path], or nothing when it is outside a repository. */
 internal fun repository(path: Path): String =
     generateSequence(path.parent) { it.parent }.firstOrNull { it.resolve(".git").exists() }?.name.orEmpty()
 

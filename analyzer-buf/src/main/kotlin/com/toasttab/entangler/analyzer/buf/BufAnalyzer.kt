@@ -50,8 +50,8 @@ import kotlin.io.path.readBytes
 import kotlin.io.path.relativeTo
 
 /**
- * buf as the build's buf plugin runs it: the build's own executable lints the workspace the plugin gives it, and checks how the
- * file is formatted when the build has it do that. buf reads the workspace as an archive on its input, so the content under
+ * Runs the build's buf executable on the plugin's workspace and checks formatting when the build requires it. buf reads the
+ * workspace as an archive on standard input, so the content under
  * analysis is never written to disk.
  */
 internal class BufAnalyzer(
@@ -64,7 +64,7 @@ internal class BufAnalyzer(
     )
 
     /**
-     * What a run needs besides the content.
+     * Inputs a run needs besides the content.
      *
      * @property workspace the workspace file the build makes, or null when the workspace has its own or needs none
      * @property entries every file of the workspace but that one and the one under analysis
@@ -150,7 +150,7 @@ internal class BufAnalyzer(
         return run(setup.exe, listOf("format", ARCHIVE), zip(listOf(alone to content.toByteArray())))
     }
 
-    /** What a run on [target] needs. Calls [otherwise] with the plan that says why when buf cannot run on it. */
+    /** Prepares a run on [target]. Calls [otherwise] with a plan explaining why buf cannot run on it. */
     private inline fun prepare(target: Target, otherwise: (Plan) -> Nothing): Setup {
         val checkout = target.checkout
         val root = checkout.root
@@ -276,7 +276,7 @@ internal class BufAnalyzer(
         return host.processes.run(listOf(exe.toString()) + arguments, host.scratch.temporary, input, LIMIT)
     }
 
-    /** What the plugin hands buf as its configuration: the file without its comment lines. */
+    /** The configuration passed to buf by the plugin: the file without its comment lines. */
     private fun withoutComments(config: String): String =
         config.lineSequence().filterNot(COMMENT::matches).joinToString("\n")
 
@@ -288,7 +288,7 @@ internal class BufAnalyzer(
         }
 }
 
-/** The id of the analyzer, which its findings are told under. */
+/** The analyzer id used for its findings. */
 internal const val BUF = "buf"
 private const val COST = 20
 private const val RANK = 60

@@ -60,7 +60,7 @@ class InTestFolder :
     }
 }
 
-/** The checks lint loads from the jar the test makes of this package. */
+/** The checks lint loads from the jar the test builds from this package. */
 class FolderChecks : IssueRegistry() {
     override val api = CURRENT_API
     override val vendor = Vendor("entangler")

@@ -15,7 +15,7 @@
 
 package com.toasttab.entangler.regression
 
-/** A rule broken at a place in a file. */
+/** A rule violation at a location in a file. */
 internal data class Finding(
     val rule: String,
     val line: Int,
@@ -28,7 +28,7 @@ internal data class Finding(
         "('$rule', $line, $column)"
 }
 
-/** What `check` printed of one analyzer on one file: its [line], the [outcome] the line names and the [findings] listed under it. */
+/** One analyzer's `check` output for one file: its [line], [outcome] and listed [findings]. */
 internal data class Analysis(
     val line: String,
     val outcome: String,
@@ -39,7 +39,7 @@ internal data class Analysis(
         findings.any { it.rule == rule }
 }
 
-/** What `check` printed in [output]: each analyzer's [Analysis] by analyzer, by file as `check` names it. */
+/** The [Analysis] results in `check`'s [output], grouped by analyzer and then by file as `check` names it. */
 internal fun checked(output: String): Map<String, Map<String, Analysis>> {
     val files = mutableMapOf<String, MutableMap<String, Analysis>>()
     var file = ""

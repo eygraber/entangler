@@ -119,7 +119,7 @@ internal class Replay(
     private val layout = worktree.resolve(Scratch.LAYOUT_RELATIVE)
     private val lint = "cd $worktree && ./gradlew ${Scratch.MODULE}:${Scratch.LINT_TASK} 2>&1 | tail -5"
 
-    /** The session starts and is told which Gradle tasks the analyzers repeat and which commands stand in for them. */
+    /** Checks that session startup lists the Gradle tasks the analyzers repeat and their replacement commands. */
     fun start() {
         val standing = session.hook("SessionStart")
         val tasks = Scratch.CHECK_TASKS + Scratch.FORMAT_TASK
@@ -130,7 +130,7 @@ internal class Replay(
         session.hook("UserPromptSubmit")
     }
 
-    /** A shell command leaves conflict markers in the scratch file, of which nothing is told. */
+    /** Checks that conflict markers left in the scratch file produce no findings. */
     fun conflict() {
         shell(Scratch.CONFLICTED)
         var told = ""
@@ -149,7 +149,7 @@ internal class Replay(
         )
     }
 
-    /** A shell command writes the scratch file with problems, which a later command is told and the check command prints. */
+    /** Checks that a later shell command receives findings for the scratch file and that the check command prints them. */
     fun problems() {
         shell(Scratch.PROBLEMS)
         val told = lookUntil(Duration.ofSeconds(PROBLEMS_SECONDS)) { Scratch.DETEKT_RULE in it && Scratch.LINT_RULE in it }
@@ -168,7 +168,7 @@ internal class Replay(
         )
     }
 
-    /** A command asks Gradle for the tasks the analyzers repeat and is told what they find, once. */
+    /** Checks that requesting the Gradle tasks the analyzers repeat delivers their findings once. */
     fun gradleTasks() {
         val answer = session.hook("PreToolUse", gradle)
         val tasks = Scratch.CHECK_TASKS
@@ -180,7 +180,7 @@ internal class Replay(
         checks.expect(again.effect == Effect.NOTHING, "the same command again is told nothing, the findings having been told")
     }
 
-    /** A shell command fixes the scratch file, after which the tasks are not needed. */
+    /** Checks that fixing the scratch file removes the need to run the tasks. */
     fun clean() {
         shell(Scratch.CLEAN)
         val answer = session.hook("PreToolUse", gradle)
@@ -218,7 +218,7 @@ internal class Replay(
         )
     }
 
-    /** A shell command leaves the scratch file unformatted, which the format command puts right. */
+    /** Checks that the format command formats a scratch file written through the shell. */
     fun unformatted() {
         shell(Scratch.UNFORMATTED)
         val told = lookUntil(Duration.ofSeconds(UNFORMATTED_SECONDS)) { SPOTLESS_FORMAT in it }
@@ -279,7 +279,7 @@ internal class Replay(
     private fun analyses(): Map<String, Analysis> =
         checked(launch(listOf("check", path.toString()))).values.firstOrNull().orEmpty()
 
-    /** The last line of what `check` printed in [output], which says how the check ended. */
+    /** The last line of `check`'s [output], describing its outcome. */
     private fun ending(output: String): String =
         output.trimEnd().substringAfterLast('\n')
 

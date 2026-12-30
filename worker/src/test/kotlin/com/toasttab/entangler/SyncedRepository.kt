@@ -85,7 +85,7 @@ internal fun git(root: Path, args: List<String>) {
     check(process.waitFor() == 0) { "git ${args.joinToString(" ")}: $output" }
 }
 
-/** Makes what git keeps of a file that held [content] unreadable in the repository at [root]. */
+/** Makes Git's stored version of a file containing [content] unreadable in the repository at [root]. */
 internal fun corrupt(root: Path, content: String) {
     val blob = "blob ${content.length}\u0000$content".toByteArray()
     val id = MessageDigest.getInstance("SHA-1").digest(blob).joinToString("") { "%02x".format(it) }
@@ -138,7 +138,7 @@ internal class SyncedRepository {
         report(main, "9.5.1")
     }
 
-    /** What the stand-in for Gradle reports in the checkout at [root], with [agp] as the one thing that tells reports apart. */
+    /** Writes the Gradle stand-in's report at [root], using [agp] as the only difference between reports. */
     fun report(root: Path, agp: String) {
         report(
             root,
@@ -166,10 +166,10 @@ internal class SyncedRepository {
         git(main, args.toList())
     }
 
-    /** What the views made from here on are told of changes by. */
+    /** The watcher used by views created after this is set. */
     var watching: Watching = Unwatched
 
-    /** A worker's view, which believes nothing an earlier one read. */
+    /** Creates a worker view without reusing data read by earlier views. */
     fun wirings(): Wirings =
         wirings(GradleProcess, Instant::now) {}
 

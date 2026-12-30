@@ -49,11 +49,11 @@ private val fetched: Path = Files.createTempDirectory("fetched").toRealPath()
 private val LINT_JAR = fetched.resolve("lint-gradle-32.5.1.jar").also { it.writeText("") }
 private val GROOVY_JAR = fetched.resolve("groovy-4.0.jar").also { it.writeText("") }
 
-/** A project at [dir] as a sync reports it, with [lint] as what else it says of its lint besides the jars lint runs from. */
+/** A sync report for the project at [dir], with [lint] providing lint data other than its runtime jars. */
 private fun project(path: String, dir: String, lint: String = "", compile: String = """"models": []"""): String =
     """{"path": "$path", "dir": "$dir", "compile": {$compile}, "sections": {"lint": {"agp": "9.5.1", "classpath": ["$LINT_JAR"]$lint}}}"""
 
-/** Lint over a synced `app` module, and a root project that runs lint too, with a tool half that replies what a test says. */
+/** Lint over a synced `app` module and a root project that also runs lint, with test-controlled tool responses. */
 private class Linted(
     lint: String = "",
     compile: String = """"models": []"""
@@ -72,7 +72,7 @@ private class Linted(
     fun skipped(relPath: String): String =
         (plan(relPath) as Plan.Skip).reason
 
-    /** What lint says of the Kotlin file once the module's sources have a classpath. */
+    /** Lint's result for the Kotlin file once the module's sources have a classpath. */
     fun run(): Verdict {
         build.usual = compiled
         return (plan(SOURCE) as Plan.Run).body()

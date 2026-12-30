@@ -18,7 +18,7 @@ package com.toasttab.entangler.analyzer.api
 import java.nio.file.Path
 import kotlin.io.path.listDirectoryEntries
 
-/** How the name of a Kotlin source file ends. */
+/** The file extension of a Kotlin source file. */
 const val KOTLIN = ".kt"
 
 /** A project's main source set, relative to the project. */

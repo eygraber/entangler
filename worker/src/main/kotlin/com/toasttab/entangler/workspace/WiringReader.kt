@@ -102,7 +102,7 @@ internal class WiringReader(
             }
             .toMap()
 
-    /** What [parse] makes of a section, or null for a section of another shape than its parser reads. */
+    /** Returns [parse] applied to a section, or null when its shape does not match the parser. */
     private fun <T : Any> read(parse: () -> T): T? =
         try {
             parse()
@@ -279,7 +279,7 @@ private fun JsonElement.eachString(each: (String) -> Unit) {
     }
 }
 
-/** This element with each string value [other] gives another for in its place. */
+/** This element with each string value replaced when [other] returns a replacement. */
 @Suppress("NoRawJson")
 private fun JsonElement.replaced(other: (String) -> JsonPrimitive?): JsonElement =
     when (this) {
@@ -291,10 +291,10 @@ private fun JsonElement.replaced(other: (String) -> JsonPrimitive?): JsonElement
 /** The key of a stored model's text that holds the strings the model repeats. */
 private const val STRINGS = "strings"
 
-/** What begins a string that stands for one of the repeated strings, before its place among them. */
+/** The prefix before the index of a repeated string reference. */
 private const val REFERENCE = "~"
 
-/** A string no longer than this is written where it stands: naming its place would take as much. */
+/** Strings no longer than this are stored inline because a reference would take as much space. */
 private const val REFERENCE_LENGTH = 6
 
 private val STORED =

@@ -31,7 +31,7 @@ private val OPENCODE = OpenCode()
 private const val SESSION = "ses_d3c8aa1f2ffe5pDHQUNdvzezZj"
 private const val CHILD = "ses_d3c8a9fe1ffeS3BUlpuqg3c0O0"
 
-/** What the plugin sends for an event of a session recorded with OpenCode 2.6.6, whose tool calls the model's stand-in numbered. */
+/** A plugin event from a session recorded with OpenCode 2.6.6. The model's stand-in numbered the tool calls. */
 private fun sent(event: String, more: String = ""): Event? =
     OPENCODE.event(HookPayload.read("""{"hook_event_name":"$event"$more,"session_id":"$SESSION","cwd":"/repo"}""")!!)
 

@@ -102,7 +102,7 @@ internal class Shadow(
         }
     }
 
-    /** Deletes the tree, once whoever is using it is done. */
+    /** Deletes the tree once its caller finishes. */
     @OptIn(ExperimentalPathApi::class)
     fun discard() {
         turn.withLock {
@@ -134,7 +134,7 @@ internal class Shadows(
             .removalListener<String, Shadow> { _, shadow, _ -> shadow?.discard() }
             .build<String, Shadow>()
 
-    /** What [block] makes of a file that holds [content] at [relPath] in a tree of its own, which is deleted afterwards. */
+    /** Applies [block] to a file containing [content] at [relPath] in its own tree, then deletes the tree. */
     @OptIn(ExperimentalPathApi::class)
     fun <T> copy(relPath: String, content: String, block: (Path) -> T): T {
         val root = base.resolve("shadow/${ProcessHandle.current().pid()}-${counter.incrementAndGet()}")
@@ -149,7 +149,7 @@ internal class Shadows(
     }
 
     /**
-     * What [block] makes of the tree kept for [key], with [content] in it at [relPath]. Callers take turns at a tree. It outlives
+     * Applies [block] to the tree kept for [key], with [content] at [relPath]. Callers take turns at a tree. It outlives
      * the use: only the file under analysis is removed afterwards, and files that are already right are left alone.
      */
     fun <T> kept(key: String, relPath: String, content: String, block: (Shadow) -> T): T {

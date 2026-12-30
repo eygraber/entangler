@@ -25,9 +25,9 @@ import com.toasttab.entangler.harness.ToolCall
 import kotlinx.serialization.json.JsonObject
 
 /**
- * Claude Code. Session starts and prompts go through the launcher, which starts a worker that is not running. Other events go
- * straight to HTTP, after every tool call. Claude Code takes new hooks up on its own. A tool call made in a subagent names the
- * session and the subagent, and what holds a turn or a subagent is context it continues on, which the person is not shown.
+ * Claude Code harness. Session starts and prompts use the launcher, which starts the worker if needed. Other events use HTTP,
+ * including an event after every tool call. Claude Code loads new hooks automatically. Subagent tool calls identify both the
+ * session and subagent. Holds provide context for the turn or subagent to continue, without displaying it to the person.
  */
 class ClaudeCode : HookHarness() {
     override val name = "claude"

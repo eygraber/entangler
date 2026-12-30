@@ -59,7 +59,7 @@ private const val LINT =
 </issues>
 """
 
-/** As the Android Gradle plugin writes a module's baseline: attributes on lines of their own, files relative to the module. */
+/** A module baseline in Android Gradle plugin format: one attribute per line, with file paths relative to the module. */
 private const val MODULE_LINT =
     """<?xml version="1.0" encoding="UTF-8"?>
 <issues format="6" by="lint 9.5.1" type="baseline" client="gradle" variant="all" version="9.5.1">

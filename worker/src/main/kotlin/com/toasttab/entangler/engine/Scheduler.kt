@@ -41,11 +41,11 @@ import java.util.concurrent.atomic.AtomicReference
  * worker's first runs are on code the JVM has yet to compile, and the repeats get it compiled before the session's next changes
  * arrive.
  * @param holders which agent sessions use the compiler sessions the analyzers keep alive
- * @param now the clock runs are timed by, a reading like [monotonic]'s
+ * @param now the clock used to time runs, with readings like [monotonic]'s
  * @param deadlines where each run's limit waits while the run is under way
  * @param runLimit how long a run may take
- * @param stalled told what a run was when it has taken longer than the limit. Each repeat of a first run counts from its own start.
- * @param ended told when a run has ended, with the repeats of a first run
+ * @param stalled receives details of a run that exceeds the limit. Each repeat of a first run counts from its own start.
+ * @param ended called when a run ends, including repeats of a first run
  */
 internal class Scheduler(
     private val analyzers: List<Analyzer>,
@@ -92,7 +92,7 @@ internal class Scheduler(
     val ids: List<String> = analyzers.map { it.id }
 
     /**
-     * Starts every analyzer in [only] that applies to [target], which is every analyzer unless said otherwise. The agent
+     * Starts every analyzer in [only] that applies to [target]. By default, [only] includes every analyzer. The agent
      * session [holder], when one asks, holds the compiler sessions the runs keep alive until it is [released].
      */
     fun submit(target: Target, only: Collection<String> = ids, holder: String? = null): Map<String, CompletableFuture<Analysis>> {
@@ -129,11 +129,11 @@ internal class Scheduler(
             }
         }
 
-    /** How many runs have not finished, an analyzer's repeats of its first run among them. */
+    /** The number of unfinished runs, including repeats of an analyzer's first run. */
     fun underWay(): Int =
         unfinished.size
 
-    /** Waits for every run that is under way to end, an analyzer's repeats of its first run among them. */
+    /** Waits for every active run to end, including repeats of an analyzer's first run. */
     fun settle() {
         unfinished.forEach { it.ended.join() }
     }
@@ -229,7 +229,7 @@ internal class Scheduler(
         return flight
     }
 
-    /** Runs [plan] and times it. A run that throws is a failure, and is noted where failures are. */
+    /** Runs and times [plan], recording any thrown exception as a failure. */
     private fun analyze(analyzer: Analyzer, target: Target, plan: Plan.Run): Analysis {
         val started = now()
         val verdict =

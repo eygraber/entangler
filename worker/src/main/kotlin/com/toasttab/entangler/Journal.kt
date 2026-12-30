@@ -36,7 +36,7 @@ internal class Journal(
     private val earlier = directory.resolve("$name.1.jsonl")
     private val appending = ReentrantLock()
 
-    /** Adds [line], which holds no line end, as the file's last line. */
+    /** Appends [line], which must contain no line ending. */
     fun append(line: String) {
         appending.withLock {
             directory.createDirectories()

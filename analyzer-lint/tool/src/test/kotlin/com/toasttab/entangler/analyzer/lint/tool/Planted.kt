@@ -62,7 +62,7 @@ internal fun checksJar(jar: Path, registry: Class<*>): Path {
     return jar
 }
 
-/** What [block] makes of lint's tool half, loaded in a class loader of its own as the worker loads it and closed afterwards. */
+/** Runs [block] with lint's tool half in its own class loader, as the worker loads it, and closes the loader afterwards. */
 internal fun <T> withLint(block: (ToolHalf<LintSettings>) -> T): T {
     val classpath = System.getProperty("java.class.path").split(File.pathSeparator).map { File(it).toURI().toURL() }
     val thread = Thread.currentThread()
@@ -84,10 +84,9 @@ internal fun <T> withLint(block: (ToolHalf<LintSettings>) -> T): T {
 }
 
 /**
- * What lint makes of [content] at [file], a main Kotlin source of a module under [root] whose build desugars the core library
- * and that loads the checks of [checks]:
- * with [arguments] after its own on lint's command line, with [backported] as the files that list what the build desugars, and
- * with [others] listed as sources beside it.
+ * Runs lint on [content] at [file], a main Kotlin source of a module under [root] whose build desugars the core library.
+ * Loads the checks from [checks], appends [arguments] to lint's command line, uses [backported] as the files listing what
+ * the build desugars, and lists [others] as sources alongside the file.
  */
 internal fun ToolHalf<LintSettings>.lintMain(
     root: Path,
@@ -134,6 +133,6 @@ internal fun ToolHalf<LintSettings>.lintMain(
     return analyze(ToolRequest(file.toString(), content, root.toString(), "app", 2, settings))
 }
 
-/** The findings of [rule] in [reply], each as its line and what it says. */
+/** The findings of [rule] in [reply], each as its line and message. */
 internal fun told(reply: ToolReply, rule: String): List<String> =
     reply.findings.filter { it.rule == rule }.map { "${it.line} ${it.message}" }

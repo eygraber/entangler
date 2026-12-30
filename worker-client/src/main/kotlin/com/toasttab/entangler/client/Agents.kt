@@ -25,9 +25,9 @@ import kotlinx.serialization.json.Json
  * executable [command], by default its name, and the [model] it runs on, by default haiku for Claude Code and the harness's own
  * choice for the others.
  *
- * Devin approves every tool call itself and runs in a directory it was not told to trust, as a session nobody watches has to.
- * Antigravity runs in its `auto` mode, which lets it run shell commands, and prints its events. pi asks nobody before it runs
- * a tool, prints its events and saves no session. OpenCode runs with a server of its own, approves what its settings do not
+ * Devin approves every tool call itself and runs in an untrusted directory to support unattended sessions.
+ * Antigravity runs in its `auto` mode, which lets it run shell commands, and prints its events. pi runs tools without approval,
+ * prints its events and saves no session. OpenCode runs with a server of its own, approves what its settings do not
  * deny, and prints its events.
  *
  * Claude Code is allowed its [tools] and to spend [budget] dollars. Codex runs in its [sandbox], in [directory] whether or not

@@ -15,7 +15,7 @@
 
 package com.toasttab.entangler.harness
 
-/** What a tool call does that the worker follows. */
+/** The tool behavior tracked by the worker. */
 sealed interface ToolCall {
     /** Runs [command] in a shell, in [directory] when the call names one other than the session's. */
     data class Shell(
@@ -49,7 +49,7 @@ sealed interface ToolCall {
     data object Other : ToolCall
 }
 
-/** Text to replace in a file: the first [old] with [new], or every one when [all] is set. */
+/** Replaces the first occurrence of [old] with [new], or every occurrence when [all] is set. */
 data class Replacement(
     val old: String,
     val new: String,

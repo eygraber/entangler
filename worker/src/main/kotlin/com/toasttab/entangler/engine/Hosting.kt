@@ -37,11 +37,11 @@ internal class Hosted<S : Any>(
 
     private val halves = ConcurrentHashMap<String, ToolHalf<S>>()
 
-    /** What [call] makes of the tool half of [user], which the first call for it makes. */
+    /** Returns [call] applied to the tool half of [user], creating that tool half on first use. */
     fun <T> ask(user: String, call: (ToolHalf<S>) -> T): T =
         within { call(halves.computeIfAbsent(user) { create() }) }
 
-    /** What [call] makes of the tool half of [user], or null when no request has created it. */
+    /** Returns [call] applied to the tool half of [user], or null when no request has created it. */
     fun <T : Any> askCreated(user: String, call: (ToolHalf<S>) -> T): T? =
         halves[user]?.let { half -> within { call(half) } }
 

@@ -18,7 +18,7 @@ package com.toasttab.entangler
 import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** A watcher that tells of the changes a test names, to the watches that cover where they are. */
+/** A watcher that sends test-specified changes to watches covering their locations. */
 internal class FakeWatching : Watching {
     class Covered(
         val skip: (Path) -> Boolean,
@@ -51,14 +51,14 @@ internal class FakeWatching : Watching {
     override fun watch(skip: (Path) -> Boolean, changed: (Path?) -> Unit): Watch =
         Covered(skip, changed).also { watches += it }
 
-    /** Tells the watches that cover the directory of [entry] that it was created, changed or deleted. Returns how many were told. */
+    /** Notifies watches covering [entry]'s directory of its creation, change or deletion. Returns the number notified. */
     fun change(entry: Path): Int {
         val told = watches.filter { it.covers(entry.parent) }
         told.forEach { it.changed(entry) }
         return told.size
     }
 
-    /** Tells every watch that covers anything that changes were lost. */
+    /** Notifies every watch with coverage that changes were lost. */
     fun overflow() {
         watches.filter { it.directories.isNotEmpty() || it.trees.isNotEmpty() }.forEach { it.changed(null) }
     }

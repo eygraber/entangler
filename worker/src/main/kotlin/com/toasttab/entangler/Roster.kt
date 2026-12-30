@@ -20,9 +20,9 @@ import com.toasttab.entangler.analyzer.api.Ground
 import com.toasttab.entangler.analyzer.api.SectionParser
 
 /**
- * The analyzers the worker hosts, and what they say of themselves.
+ * The worker's analyzers and their declared capabilities.
  *
- * @param load makes the analyzers, when one is first asked for
+ * @param load creates the analyzers on first access
  */
 internal class Roster(
     val parsers: List<SectionParser>,
@@ -44,11 +44,11 @@ internal class Roster(
     fun compiles(id: String): Boolean =
         byId[id]?.let { Ground.COMPILES in it.establishes || Ground.COMPILES in it.restsOn } == true
 
-    /** Each ground the word of the analyzer [id] rests on with an analyzer other than itself that establishes it. */
+    /** Pairs each ground the analyzer [id] relies on with another analyzer that establishes it. */
     fun under(id: String): List<Pair<Ground, String>> =
         under[id] ?: sources
 
-    /** [asked] with the analyzers that establish what their words rest on. */
+    /** [asked] plus the analyzers that establish their required grounds. */
     fun grounded(asked: Collection<String>): Set<String> {
         val all = asked.toMutableSet()
         val unseen = ArrayDeque(asked)

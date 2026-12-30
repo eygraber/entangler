@@ -28,7 +28,7 @@ internal data class Listed(
 internal fun processes(machine: Machine): List<Listed> =
     listed(machine.run(listOf("ps", "-eo", "pid,ppid,etime,pcpu,command"), null).output)
 
-/** The processes in [listing], what `ps -eo pid,ppid,etime,pcpu,command` printed. */
+/** The processes parsed from [listing], the output of `ps -eo pid,ppid,etime,pcpu,command`. */
 internal fun listed(listing: String): List<Listed> =
     listing
         .lines()

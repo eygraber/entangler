@@ -74,7 +74,7 @@ internal data class Stream(
     @SerialName("gradle_home") val gradleHome: String? = null,
 )
 
-/** A [pattern] in a session's shell commands and the [note] it is worth. */
+/** A [pattern] to detect in a session's shell commands and its associated [note]. */
 @Serializable
 internal data class Flag(
     val pattern: String,
@@ -138,7 +138,7 @@ internal class ProjectFile(
     fun gradleHomes(): List<Path> =
         streams.values.mapNotNull { it.gradleHome }.map { path(it) }
 
-    /** The environment that points Gradle at the own user home of [stream], when it has one. */
+    /** The environment that points Gradle at [stream]'s own user home, when it has one. */
     fun gradle(stream: Stream): Map<String, String> =
         stream.gradleHome
             ?.let {

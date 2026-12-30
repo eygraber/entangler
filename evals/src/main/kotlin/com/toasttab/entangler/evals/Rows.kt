@@ -18,11 +18,11 @@ package com.toasttab.entangler.evals
 import java.nio.file.Path
 import kotlin.io.path.exists
 
-/** Those of [rows] whose session ran and took a turn. */
+/** The entries in [rows] whose sessions ran and took a turn. */
 internal fun ran(rows: List<ResultRow>): List<ResultRow> =
     rows.filter { it.ran && it.turns > 0 }
 
-/** The dollars the sessions in [rows] cost, counting those with no known cost as nothing. */
+/** The total cost in dollars of the sessions in [rows], counting unknown costs as zero. */
 internal fun spent(rows: List<ResultRow>): Double =
     rows.sumOf { it.cost ?: 0.0 }
 

@@ -16,10 +16,9 @@
 package com.toasttab.entangler.serialization
 
 /**
- * Marks a constructor that the serializer generated for its class does not call: the serializer makes an instance with a
- * constructor of its own. Coverage reports leave a marked constructor out, as JaCoCo does for any annotation whose name holds
- * `Generated`. It belongs on the argument-free constructor of a serializable class that declares its properties in its body,
- * and nowhere else.
+ * Marks a constructor bypassed by its class’s generated serializer, which uses its own constructor. JaCoCo excludes marked
+ * constructors from coverage, as it does for any annotation whose name contains `Generated`. Apply only to the no-argument
+ * constructor of a serializable class that declares its properties in its body.
  */
 @Retention(AnnotationRetention.BINARY)
 @Target(AnnotationTarget.CONSTRUCTOR)

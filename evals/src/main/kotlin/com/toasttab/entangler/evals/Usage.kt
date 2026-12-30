@@ -145,7 +145,7 @@ private class Codex : Reading() {
     }
 }
 
-/** What Claude Code prints of a session, of which this is what is read. */
+/** The fields read from Claude Code session output. */
 @Serializable
 private class ClaudeEvent @SkippedByGeneratedSerializer constructor() {
     val type: String? = null
@@ -202,7 +202,7 @@ private class ModelUsage @SkippedByGeneratedSerializer constructor() {
     val output: Double = 0.0
 }
 
-/** What Codex prints of a session, of which this is what is read. */
+/** The fields read from Codex session output. */
 @Serializable
 private class CodexEvent @SkippedByGeneratedSerializer constructor() {
     val type: String? = null

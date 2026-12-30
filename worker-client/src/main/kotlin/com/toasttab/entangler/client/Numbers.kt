@@ -19,8 +19,8 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 
 /**
- * The number with so many [digits] after the point: the nearest such number, and the even one of two equally near. A negative
- * number that rounds to zero keeps its sign, and one that is not finite prints as it is.
+ * Formats the number with [digits] decimal places, rounding ties to even. Negative numbers that round to zero keep their
+ * sign. Non-finite numbers print unchanged.
  */
 fun Double.fixed(digits: Int): String {
     if (!isFinite()) {

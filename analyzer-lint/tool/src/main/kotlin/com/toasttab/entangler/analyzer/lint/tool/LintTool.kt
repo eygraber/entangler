@@ -170,7 +170,7 @@ enum class Pass(
     REPORT(listOf("--report-only")),
 }
 
-/** The place of one compiler environment, held by one run at a time. */
+/** Stores one compiler environment, held by one run at a time. */
 class Seat internal constructor(
     key: String
 ) : Place(key) {
@@ -188,7 +188,7 @@ class Seat internal constructor(
     @Volatile
     internal var backported: Pair<List<File>, DesugaredMethodLookup>? = null
 
-    /** Lets go of the environment, when a run left one. */
+    /** Releases the environment if a run left one. */
     fun dispose() {
         environment?.dispose()
         environment = null
@@ -200,9 +200,9 @@ class Seat internal constructor(
 /**
  * What the build's lint task gives lint for a Kotlin file besides its classpath.
  *
- * @property sourceSet what kind of sources lint takes the file for, by the name lint has for the kind, or empty for no Kotlin file
+ * @property sourceSet the file's source type, using lint's name for it, or empty when there is no Kotlin file
  * @property resources the directories lint looks the module's resources up in
- * @property resourcesStamp names what [resources] hold
+ * @property resourcesStamp identifies the contents of [resources]
  * @property backported the files that list what the build desugars, when it desugars the core library
  * @property unitTests the unit-test source directories lint's project answers with
  * @property instrumentedTests the instrumented-test source directories lint's project answers with

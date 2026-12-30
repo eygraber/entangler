@@ -152,7 +152,7 @@ internal class Check(
 
 private val LIMIT = Duration.ofMinutes(5)
 
-/** What a run of the `check` command has come to so far. */
+/** Accumulated results of the `check` command. */
 private class Tally {
     val seen = mutableSetOf<Path>()
     var files = 0
@@ -162,7 +162,7 @@ private class Tally {
     /** How many compiler errors kept an analyzer from running its rules. */
     var errors = 0
 
-    /** The Gradle tasks the analyzers named as what builds what they lacked. */
+    /** The Gradle tasks the analyzers named to build their missing inputs. */
     val tasks = linkedSetOf<String>()
 
     /** Whether an analyzer lacked a sync of the build, or a build was left not synced as the checkout is. */
@@ -175,13 +175,13 @@ private class Tally {
     /** Whether git could not list every file the branch changes under a directory. */
     private var unlisted = false
 
-    /** Counts a path that could not be checked, of which [said] is what is printed. */
+    /** Counts a path that could not be checked and prints [said]. */
     fun unchecked(said: String): String {
         unchecked++
         return said
     }
 
-    /** Counts a directory whose changes git could not list in full, of which [said] is what is printed. */
+    /** Counts a directory whose changes git could not list in full and prints [said]. */
     fun unlisted(said: String): String {
         unlisted = true
         return unchecked(said)
@@ -206,7 +206,7 @@ private class Tally {
         return ending("check", ending, counts, next().takeIf { ending == Ending.INCOMPLETE || ending == Ending.FAILED }.orEmpty())
     }
 
-    /** What to do before the check is run again, as far as what was printed says: nothing when it names no step. */
+    /** Next steps from the printed results, or nothing when no steps were reported. */
     private fun next(): List<String> {
         val shown = tasks.take(MAX_TASKS).joinToString(", ") + if (tasks.size > MAX_TASKS) " and ${tasks.size - MAX_TASKS} more" else ""
         return listOfNotNull(

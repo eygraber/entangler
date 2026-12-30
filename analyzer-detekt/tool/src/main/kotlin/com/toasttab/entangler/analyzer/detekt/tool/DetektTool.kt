@@ -84,7 +84,7 @@ class DetektTool internal constructor(
     clock: InstantSource
 ) : ToolHalf<DetektSettings>,
     AutoCloseable {
-    /** The tool half as its class loader makes it, which tells how long a setup has gone unused by the system clock. */
+    /** Creates the tool half for its class loader, using the system clock to measure setup idle time. */
     constructor() : this(InstantSource.system())
 
     private companion object {
@@ -157,7 +157,7 @@ class DetektTool internal constructor(
         }
     }
 
-    /** What the slot's setup makes of the request. A request that builds the setup has it whole before a rebuilt jar is read again. */
+    /** Runs the request in the slot's setup. Setup creation finishes before a rebuilt jar is read again. */
     private fun answer(slot: Slot, request: ToolRequest<DetektSettings>): ToolReply =
         if (slot.holds()) reply(slot, request) else RebuiltJars.fresh(request.settings.classpath) { reply(slot, request) }
 
@@ -388,7 +388,7 @@ private class Setup(
     fun file(relPath: String, content: String, beside: List<DetektSource>): KtFile =
         kotlinFile(module, base.resolve(relPath), content, beside.associate { base.resolve(it.relPath) to it.content })
 
-    /** Lets go of the files of a finished request. Only for a setup that serves one request at a time. */
+    /** Releases a finished request’s files. Only for a setup that serves one request at a time. */
     fun forget() {
         Leftovers.clear(module.project)
     }
@@ -396,7 +396,7 @@ private class Setup(
     fun run(file: KtFile): List<Issue> =
         Analyzer(settings, rules, emptyList(), mode).run(listOf(file))
 
-    /** Whether a compiler error of this [kind] may be there only because a compiler plugin of the request is not loaded. */
+    /** Whether a compiler error of this [kind] may result from an unloaded compiler plugin in the request. */
     fun excuses(kind: String): Boolean =
         compilerPlugins?.excuses(kind) == true
 

@@ -29,13 +29,13 @@ private const val LINT_TASKS = "com.android.build.gradle.internal.lint."
 private const val ANALYSIS = "lintAnalyze"
 
 /**
- * What says what a project's sources compile against: the lint models the Android Gradle plugin writes for the project, and
- * its compile classpaths where a model may not say.
+ * The lint models and compile classpaths that describe a project's compile dependencies. The Android Gradle plugin writes
+ * the models; compile classpaths supply information the models may omit.
  *
  * @property tasks the type of each lint task the Android Gradle plugin registered in the project, by the task's name
- * @property usual the variants the project's `lint` task runs, which a build's own tasks and classpaths are preferred from
+ * @property usual the variants the project's `lint` task runs, whose tasks and classpaths take precedence
  * @property analyzed the variants the project analyzes with lint, as the names of the tasks that do have them
- * @property entry what the model holds of it, or null when the plugin registered no lint task
+ * @property entry the model entry, or null when the plugin registered no lint task
  */
 class Compilation(
     val tasks: Map<String, String>,
@@ -93,11 +93,14 @@ private class LintModel(
     val task: String,
     val directory: String
 ) {
-    /** 1 unless the task is of a variant the project's `lint` task runs. */
+    /** 1 unless the task belongs to a variant the project's `lint` task runs. */
     val unusual = if (usual.any { task.lowercase().contains(it.lowercase()) }) 0 else 1
 }
 
-/** The variants whose configurations say what the project's sources compile against, the usual ones first. A JVM project has the one, unnamed. */
+/**
+ * The variants whose configurations declare compile dependencies, with the usual variants first. A JVM project has one
+ * unnamed variant.
+ */
 private fun ProjectReader.variants(usual: List<String>): List<String> =
     if (android() != null) usual.map { it.replaceFirstChar(Char::lowercase) } + "debug" else listOf("")
 
@@ -188,8 +191,8 @@ private fun ProjectReader.libraries(variants: List<String>, kinds: List<String>,
  * lists what `from` compiles against and it does not as `lacks`, and the reverse as `has`. A library from a repository is
  * `library:<group>:<name>` and then its jars, and another project of the build is `project:<path>`.
  *
- * Only a variant whose classpath is declared otherwise than the first one's is resolved, and one that Gradle cannot resolve
- * whole is left out, as is one that compiles against the same. Null when nothing is left.
+ * Only variants whose classpath declarations differ from the first variant's are resolved. Variants that Gradle cannot fully
+ * resolve or that compile against the same dependencies are omitted. Null when none remain.
  */
 private fun ProjectReader.apart(variants: List<String>, lintTypes: Map<String, String>): Entry? {
     if (android() == null) {
@@ -245,7 +248,7 @@ private fun ProjectReader.difference(usual: Configuration, other: Configuration)
     return if (lacks.isEmpty() && has.isEmpty()) null else entry("lacks" to lacks, "has" to has)
 }
 
-/** The projects of the build and the libraries [configuration] resolves to, or null when it does not resolve all it declares. */
+/** The projects and libraries [configuration] resolves to, or null when it cannot resolve all declared dependencies. */
 private fun ProjectReader.components(configuration: Configuration): Set<String>? {
     val resolved = configuration.incoming.resolutionResult
     if (resolved.allDependencies.any { it is UnresolvedDependencyResult }) {

@@ -27,16 +27,16 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
 /**
- * One detekt task of a project. Paths are relative to the checkout.
+ * A project’s detekt task. Paths are relative to the checkout.
  *
  * @property name the task's name
  * @property typed whether it runs with type resolution
  * @property checked whether the project's `check` task runs it
  * @property configs the configuration files the task reads
- * @property baseline the baseline the task leaves out the findings of, or null when it has none
+ * @property baseline the baseline whose findings the task excludes, or null when it has none
  * @property buildUponDefaultConfig whether the task's configuration adds to detekt's own
  * @property jvmTarget the JVM the task resolves types for, or null for detekt's own
- * @property compiler what the Kotlin compile task of the same sources compiles with, or null when the sync did not report it
+ * @property compiler the compiler settings for the same sources, or null when the sync did not report them
  */
 class DetektTask(
     val name: String,
@@ -54,13 +54,13 @@ class DetektTask(
     fun covers(relPath: String): Boolean =
         sources.any { tree -> tree.inside(relPath)?.let(patterns::allow) == true }
 
-    /** Whether this task is set up as [other] is, whatever each reads. */
+    /** Whether this task has the same settings as [other], regardless of their inputs. */
     fun configuredLike(other: DetektTask): Boolean =
         configs == other.configs && baseline == other.baseline && buildUponDefaultConfig == other.buildUponDefaultConfig
 }
 
 /**
- * What a Kotlin compile task gives the compiler beside its classpath and JVM target.
+ * Compiler settings from a Kotlin compile task, excluding its classpath and JVM target.
  *
  * @property languageVersion the Kotlin language version, or null for the compiler's own, as is [apiVersion]
  * @property arguments the compiler arguments, with the opt-ins and the explicit API mode as arguments
@@ -77,7 +77,7 @@ data class CompilerSettings(
     val unable: String?,
 ) {
     companion object {
-        /** What stands for the checkout's directory, with the separator after it, in a plugin option. */
+        /** Placeholder for the checkout's directory, including its trailing separator, in a plugin option. */
         const val CHECKOUT = "<checkout>/"
     }
 }
@@ -124,7 +124,7 @@ class DetektWiring(
         if (typed) this.typed else plain
 }
 
-/** The project's detekt as it reported it, or null for a project without detekt tasks. */
+/** The project's reported detekt configuration, or null for a project without detekt tasks. */
 internal val ProjectWiring.detekt: DetektWiring?
     get() = section(DetektSections.id) as DetektWiring?
 
@@ -158,7 +158,7 @@ internal object DetektSections : SectionParser {
         )
     }
 
-    /** One object for the tasks that report the same settings, which the tasks of a build mostly do. */
+    /** Shares one object among tasks that report the same settings, as most tasks in a build do. */
     private fun compiler(report: CompilerReport, sharing: Sharing): CompilerSettings {
         val optIn = report.optIn.takeIf { it.isNotEmpty() }?.let { listOf("-opt-in", it.joinToString(",")) }.orEmpty()
         val explicitApi = listOfNotNull(report.explicitApi?.let { "-Xexplicit-api=$it" })

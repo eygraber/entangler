@@ -239,7 +239,7 @@ private class Followed(
         return Loop(name, values.filterNotNull(), end).takeIf { values.size == it.values.size && values.size <= MAX_VALUES }
     }
 
-    /** Where the `done` is that ends the loop whose body starts at [from], or null when there is none. */
+    /** The position of the `done` ending the loop whose body starts at [from], or null when absent. */
     private fun done(steps: List<Step>, from: Int): Int? {
         var loops = 0
         for (index in from until steps.size) {
@@ -309,7 +309,7 @@ private class Followed(
         scope.variables[assignment.name] = if (said == null || had == null) null else had + said
     }
 
-    /** What [piece] says, or null when that is not certain. */
+    /** The resolved value of [piece], or null when uncertain. */
     private fun piece(piece: Piece, scope: Scope): String? =
         when (piece) {
             is Text -> piece.text
@@ -439,7 +439,7 @@ private val DECLARING: Set<String?> = setOf("export", "local", "readonly", "decl
 private val WRAPPERS: Set<String?> = setOf("time", "nohup", "exec", "command")
 private val SHELLS = setOf("sh", "bash", "zsh", "dash", "ksh")
 
-/** The long options of a shell that take a value. Of the short ones `o` and `O` do. */
+/** Shell options that take a value: the listed long options and the short options `o` and `O`. */
 private val VALUED = setOf("--rcfile", "--init-file")
 private val NAME = Regex("""[A-Za-z_]\w*""")
 private val ASSIGNED = Regex("""([A-Za-z_]\w*)(\+?)=(.*)""", RegexOption.DOT_MATCHES_ALL)

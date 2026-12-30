@@ -41,7 +41,7 @@ private const val KOTLIN_COMPILE = "org.jetbrains.kotlin.gradle.tasks.KotlinJvmC
 private val COMPILE_NAME = Regex("compile(.*)Kotlin(.*)")
 private const val SCRIPTING = "org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:"
 
-/** The compiler plugin jars resolved so far, or why they could not be, by what the configurations they came from declare. */
+/** Compiler plugin jars resolved so far, or resolution failures, keyed by their configurations’ declarations. */
 private typealias PluginJars = MutableMap<List<List<String>>, Result<List<String>>>
 
 /** Reads a project's detekt: its version, plugins, jars and tasks. */
@@ -66,7 +66,7 @@ class DetektReader : SectionReader {
     }
 }
 
-/** Each detekt task that has sources, with what it is configured to run on and with. */
+/** Each detekt task with sources, including its inputs and settings. */
 private fun ProjectReader.detektTasks(jars: PluginJars): List<Entry> =
     types
         .filterValues { it == DETEKT_TASK }

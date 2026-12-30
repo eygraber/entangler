@@ -31,12 +31,12 @@ import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.isDirectory
 
-/** Tells of changes to the entries of directories, so that what was read from them need not be read again to find out. */
+/** Reports directory entry changes without rereading cached directory contents. */
 internal interface Watching {
     /**
      * A watch that covers nothing yet.
      *
-     * @param skip a directory under a tree that is left out with all it holds
+     * @param skip a directory under a tree to exclude along with its contents
      * @param changed called with an entry of a covered directory that was created, changed or deleted, or with null when
      * changes were lost and any entry may have changed. It is called on the watching thread and must not wait.
      */
@@ -79,7 +79,7 @@ internal object Unwatched : Watching {
  *
  * @param deep whether a tree is watched with every directory under it. A service that polls reads each registered directory
  * again and again, so it is given no trees, and [Watch.cover] then answers that not everything is watched.
- * @param onError told what could not be watched, and why
+ * @param onError called with what could not be watched and why
  */
 internal class DirectoryWatcher(
     private val service: WatchService,

@@ -25,7 +25,7 @@ import java.io.InputStream
 internal fun parseObject(text: String): JsonObject? =
     runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull()
 
-/** The object [text] holds when it is JSON but for comments and trailing commas, as some tools let their settings be. */
+/** Parses the object in [text], allowing comments and trailing commas used in some tools' settings. */
 @Suppress("NoRawJson")
 internal fun parseCommented(text: String): JsonObject? =
     runCatching { COMMENTED.parseToJsonElement(text) as? JsonObject }.getOrNull()

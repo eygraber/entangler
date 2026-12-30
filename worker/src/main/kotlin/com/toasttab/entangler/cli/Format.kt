@@ -28,7 +28,7 @@ import kotlin.io.path.writeText
 /**
  * The `format` command.
  *
- * @param formatters what each formatter makes of a file, in the order they are tried
+ * @param formatters formatting operations, in the order they are tried
  */
 internal class Format(
     private val worktrees: Worktrees,
@@ -106,7 +106,7 @@ internal class Format(
     }
 }
 
-/** What a run of the `format` command has come to so far. */
+/** Accumulated results of the `format` command. */
 private class Formatted {
     val seen = mutableSetOf<Path>()
     var files = 0
@@ -123,13 +123,13 @@ private class Formatted {
         return said.takeIf { named }
     }
 
-    /** Counts a file a formatter could not work on, of which [said] is what is printed. */
+    /** Counts a file the formatter could not process and prints [said]. */
     fun unable(said: String): String {
         unable++
         return said
     }
 
-    /** Counts a path that could not be formatted, of which [said] is what is printed. */
+    /** Counts a path that could not be formatted and prints [said]. */
     fun unreached(said: String): String {
         unreached++
         return said

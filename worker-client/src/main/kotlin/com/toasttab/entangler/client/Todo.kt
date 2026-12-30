@@ -27,7 +27,7 @@ import kotlin.io.path.readBytes
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 
-/** The Android SDK the to-do app builds with, as [androidSdk] finds it. Ends the program when it is no directory. */
+/** The to-do app's Android SDK, found by [androidSdk]. Ends the program if it is not a directory. */
 fun todoSdk(environment: Map<String, String>, home: String): String {
     val sdk = androidSdk(environment, home)
     if (!Path.of(sdk).isDirectory()) {
@@ -53,9 +53,8 @@ fun todoRepository(fixture: Path, repository: Path, sdk: String, git: (List<Stri
 }
 
 /**
- * Runs [make], which makes [made] from the to-do app at [fixture], and once that has succeeded records in [stamp] what it was
- * made from. Does neither when [made] is there and the stamp records the to-do app as it is now, whatever a build has left in
- * it. Returns whether it ran.
+ * Runs [make] to create [made] from the to-do app at [fixture], then records the source state in [stamp] on success. Skips both
+ * steps when [made] exists and the stamp matches the current sources, ignoring build artifacts. Returns whether [make] ran.
  */
 fun remade(fixture: Path, stamp: Path, made: Path, make: () -> Unit): Boolean {
     val wanted = hash(fixture, UNCOPIED)
@@ -68,8 +67,8 @@ fun remade(fixture: Path, stamp: Path, made: Path, make: () -> Unit): Boolean {
 }
 
 /**
- * The SHA-256 of every file under [directory], by its path from there and its content, in hexadecimal. Whatever has one of the
- * names in [skipping] is left out, with all that is under it.
+ * The hexadecimal SHA-256 of the relative paths and contents of every file under [directory]. Excludes names in [skipping]
+ * and their contents.
  */
 fun hash(directory: Path, skipping: Set<String> = emptySet()): String {
     val digest = MessageDigest.getInstance("SHA-256")

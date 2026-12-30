@@ -15,7 +15,7 @@
 
 package com.toasttab.entangler.regression
 
-/** Counts what held and what did not, and says so line by line through [print]. */
+/** Counts passing and failing checks and reports each through [print]. */
 internal class Checks(
     val print: (String) -> Unit
 ) {
@@ -38,14 +38,14 @@ internal class Checks(
     }
 }
 
-/** One thing a command checked, as it printed it: [what] it was, whether it [held], and the [detail] it printed when it did not. */
+/** A printed check result: [what] was checked, whether it [held], and the [detail] printed on failure. */
 data class Outcome(
     val what: String,
     val held: Boolean,
     val detail: String,
 )
 
-/** What the lines a command [printed] say it checked, in the order it checked them. */
+/** The check results a command [printed], in execution order. */
 fun outcomes(printed: String): List<Outcome> {
     val found = mutableListOf<Outcome>()
     printed.lineSequence().forEach { line ->

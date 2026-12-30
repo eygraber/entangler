@@ -87,7 +87,7 @@ class WorkerProcessTest {
         return Ended(process.pid(), process.waitFor(), errors)
     }
 
-    /** What the worker has logged, without the time each line begins with. */
+    /** The worker's log with each line's leading timestamp removed. */
     private fun logged(): List<String> =
         installation.resolve("logs/worker.log").takeIf { it.exists() }?.readLines().orEmpty().map { it.substringAfter(' ') }
 
@@ -102,7 +102,7 @@ class WorkerProcessTest {
         }
     }
 
-    /** What the worker answers the command [words] with over its socket. */
+    /** Sends command [words] over the worker's socket and returns its response. */
     private fun ask(words: String): String =
         SocketChannel.open(UnixDomainSocketAddress.of(installation.resolve("run/worker.sock"))).use { channel ->
             channel.write(ByteBuffer.wrap("CMD $words\n".toByteArray()))

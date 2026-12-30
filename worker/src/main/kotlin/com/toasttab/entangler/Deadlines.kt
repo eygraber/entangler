@@ -20,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
-/** Runs a task once, at a time that is set when something happens. Nothing here repeats. */
+/** Schedules tasks to run once after a delay. */
 internal fun interface Deadlines {
     /** Runs [task] once [delay] has passed, unless the deadline returned is cancelled first. */
     fun after(delay: Duration, task: () -> Unit): Deadline
@@ -33,10 +33,10 @@ internal fun interface Deadline {
 }
 
 /**
- * The worker's deadlines, all kept by one thread that sleeps until the nearest. A task runs on a virtual thread of its own, so
- * one that takes long holds no other up.
+ * Tracks the worker's deadlines on one thread that sleeps until the nearest deadline. Each task runs on its own virtual
+ * thread, so a slow task does not delay others.
  *
- * @param onError told of a task that throws
+ * @param onError called when a task throws
  */
 internal class Timers(
     private val onError: (String, Throwable) -> Unit
@@ -68,7 +68,7 @@ internal class Timers(
  * Runs [task] once nothing has [touch]ed this for [limit]. A touch moves the time without a call to [deadlines]: the deadline
  * that is waiting looks, when it comes, at how long ago the last touch was and waits for the rest.
  *
- * @param now the clock the quiet is measured by, a reading like [monotonic]'s
+ * @param now the clock used to measure inactivity, with readings like [monotonic]'s
  */
 internal class Quiet(
     private val deadlines: Deadlines,
@@ -79,7 +79,7 @@ internal class Quiet(
     private var last = now()
     private var waiting: Deadline? = null
 
-    /** Starts the quiet over. */
+    /** Restarts the inactivity period. */
     @Synchronized
     fun touch() {
         last = now()
@@ -94,7 +94,7 @@ internal class Quiet(
         }
     }
 
-    /** Stops waiting. A later touch waits again. */
+    /** Cancels the pending deadline. A later touch schedules another. */
     @Synchronized
     fun cancel() {
         waiting?.cancel()

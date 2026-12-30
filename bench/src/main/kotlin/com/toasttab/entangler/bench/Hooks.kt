@@ -98,14 +98,14 @@ internal class Hooks(
     }
 }
 
-/** A harness as the sender of its hook events. Each sending returns the milliseconds the reply took. */
+/** A harness that sends hook events. Each send returns the response time in milliseconds. */
 internal interface Harness : AutoCloseable {
     val name: String
 
-    /** Whether the harness tells the worker of files read. */
+    /** Whether the harness reports file reads to the worker. */
     val reads: Boolean
 
-    /** Whether the harness tells the worker of every tool call, and not only of shell commands and edits. */
+    /** Whether the harness reports every tool call to the worker, rather than only shell commands and edits. */
     val everyCall: Boolean
 
     /** Sends the session start. */
@@ -117,7 +117,7 @@ internal interface Harness : AutoCloseable {
     /** Sends an event before or after a tool call, or the stop. */
     fun tool(event: HookPayload): Double
 
-    /** The tool call by which the harness leaves [content] in the file at [path]. */
+    /** The harness tool call that writes [content] to the file at [path]. */
     fun edit(path: String, content: String?): ToolUse
 }
 
@@ -199,7 +199,7 @@ internal class Step(
     val paused: Boolean = true,
 )
 
-/** A session that was played: its [id] and what each of its events cost in ms, in order. */
+/** A replayed session: its [id] and the elapsed milliseconds for each event, in order. */
 internal data class Played(
     val id: String,
     val measured: List<Pair<String, Double>>,
@@ -322,7 +322,7 @@ private class Request<T>(
     val params: T
 )
 
-/** What an MCP server answers a request with: a JSON object, of which nothing is read. */
+/** An MCP response as a JSON object whose contents are ignored. */
 @Serializable
 private class Reply @SkippedByGeneratedSerializer constructor()
 

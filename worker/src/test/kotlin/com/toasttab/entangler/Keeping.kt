@@ -25,7 +25,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
  * Stands in for an analyzer that keeps a compiler session alive for the top directory of each file it runs on, under that
- * directory's name. Notes the ones it is told to close.
+ * directory's name. Records requests to close sessions.
  */
 internal class Keeping : Analyzer {
     private val open = ConcurrentHashMap.newKeySet<String>()

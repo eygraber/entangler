@@ -58,9 +58,9 @@ import kotlin.io.path.name
 /**
  * Android lint on one Kotlin file, one of a module's own Gradle scripts or one of its XML resource files, described as a
  * one-module project. A resource file is given with the other XML resource files of its source set and of the main one, so
- * that lint's checks across a module's resources run on all of them. Lint is told what it was given and leaves out the
- * checks that say they need more, such as the module's sources beside its resources. Its version, configuration, baseline and custom checks are the ones the module's build names. The module's lint options,
- * classpath and SDK come from the lint model the build wrote.
+ * that lint's checks across a module's resources run on all of them. Lint receives the scope of the supplied files and omits
+ * checks that require more, such as the module's sources alongside its resources. The module's build specifies the version,
+ * configuration, baseline and custom checks. Its lint model supplies the module's lint options, classpath and SDK.
  *
  * A Kotlin file of the module's tests or test fixtures is analyzed with none of the module's resources and without the resource
  * classes the lint task leaves out for it, and then reported on against the resources of the main sources, as that task does.
@@ -78,14 +78,14 @@ internal class LintAnalyzer(
     override val tooling = LintTooling
 
     /**
-     * What a run needs besides the content.
+     * Inputs a run needs besides the content.
      *
      * @property config the build's lint configuration, relative to the checkout
-     * @property around the other files of the checkout the run reads where they are, relative to it
+     * @property around the other files the run reads in place, relative to the checkout
      * @property beside the other resource files lint is given with a resource file, relative to the checkout
      * @property manifest the manifest lint is given as the module's merged one, or null for a module that has none
      * @property named the module's Kotlin files that a Kotlin file names, which lint reads as source with it
-     * @property resources names what the module's resource directories hold, which lint looks resources up in for a Kotlin file
+     * @property resources the contents of the module's resource directories, used for resource lookups in a Kotlin file
      * @property folders the module's test and test-fixture source directories that exist, for a Kotlin file
      */
     private class Inputs(
@@ -217,7 +217,7 @@ internal class LintAnalyzer(
             .take(MAX_NAMED_SOURCES)
             .mapNotNull { file -> host.files.source(file)?.let { LintSource(file.toString(), it) } }
 
-    /** Whether the build's lint task looks at the sources [classpath] is of, which its lint options can have it leave out. */
+    /** Whether the build's lint options include the sources associated with [classpath]. */
     private fun checked(classpath: ModuleClasspath): Boolean =
         when {
             classpath.facts.kind == SourceKind.TEST_FIXTURES -> !classpath.lint.ignoreTestFixtures
@@ -273,7 +273,7 @@ internal class LintAnalyzer(
         return host.build.classpath(target.checkout, module, MAIN_SOURCES) ?: otherwise(unmodeled(target, module))
     }
 
-    /** Names what a run's compiler environment is built from. A Gradle script's has no classpath. */
+    /** Identifies the inputs to a run's compiler environment. A Gradle script has no classpath. */
     private fun environment(inputs: Inputs): String =
         if (inputs.kind == Kind.SCRIPT) "${inputs.classpath.identity}:${inputs.kind}" else inputs.classpath.identity
 
@@ -368,7 +368,7 @@ internal class LintAnalyzer(
 
     /**
      * Runs lint in the tree kept for the classpath, which one run holds at a time, as it does the classpath's compiler
-     * environment. Returns what lint made of it and what the files of the tree are named under.
+     * environment. Returns lint's result and the directory containing the tree's files.
      */
     private fun run(inputs: Inputs): Pair<ToolReply, String> =
         host.scratch.kept(environment(inputs), inputs.target.relPath, inputs.target.content) { shadow ->
@@ -491,7 +491,7 @@ internal class LintAnalyzer(
         text.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;")
 }
 
-/** Those of [folders] that [exists] says are there, which are the ones a build's lint task names to lint. */
+/** The existing directories in [folders], as determined by [exists], which a build's lint task supplies to lint. */
 internal fun existing(folders: TestFolders, exists: (Path) -> Boolean): TestFolders =
     TestFolders(folders.unit.filter(exists), folders.instrumented.filter(exists), folders.fixtures.filter(exists))
 
@@ -567,7 +567,7 @@ private val CLASS_NAME = Regex("`([\\w.$]+)`")
 private val SOURCE_DIRECTORIES = listOf("java", "kotlin")
 private val SOURCE_KINDS = listOf(KOTLIN, ".java")
 
-/** The id of the analyzer, which its findings are told under. */
+/** The analyzer id used for its findings. */
 internal const val LINT = "lint"
 
 /** Lint is the costliest analyzer to run. */

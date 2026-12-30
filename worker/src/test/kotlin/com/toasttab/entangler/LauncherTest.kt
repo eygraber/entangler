@@ -49,10 +49,10 @@ private const val STOP = """{"hook_event_name":"Stop","session_id":"s"}"""
 private const val BLOCK = """{"decision":"block","reason":"r"}"""
 private const val SAID = "said\n"
 
-/** The exit value of a process that SIGTERM ended. */
+/** The exit status of a process terminated by SIGTERM. */
 private const val TERMINATED = 143
 
-/** The exit value of a process that SIGSEGV ended, and what a shell says of a child that it ended. */
+/** The exit status of a process terminated by SIGSEGV, and the shell's message about that child. */
 private const val CRASHED = 139
 private const val CRASH = "Segmentation fault"
 
@@ -63,7 +63,7 @@ private class Ran(
     val exit: Int
 )
 
-/** The port of an installation that names none. */
+/** The port used when an installation specifies none. */
 private const val PORT = 47912
 
 /**
@@ -82,11 +82,11 @@ class LauncherTest {
     private val events = CopyOnWriteArrayList<Event>()
     private val commands = CopyOnWriteArrayList<List<String>>()
 
-    /** What the worker answers a ping with, which a worker answers with its process id. */
+    /** The worker's ping response, normally its process id. */
     @Volatile
     private var pinged = SAID
 
-    /** What the worker answers any other command with. */
+    /** The worker's response to any command other than ping. */
     @Volatile
     private var said = SAID
     private val worker =
@@ -105,7 +105,7 @@ class LauncherTest {
             onError = { _, failure -> throw failure },
         )
 
-    /** Counted down when the worker that replaces the first is first asked anything, which a bridge does once its connection has ended. */
+    /** Counts down on the replacement worker's first request, sent by a bridge after its connection ends. */
     private val asked = CountDownLatch(1)
 
     private val replaced =
@@ -179,7 +179,7 @@ class LauncherTest {
         }
     }
 
-    /** Puts a stand-in for `uname` first on the path of the runs that are given [named], which says the system is [system]. */
+    /** Prepends a `uname` stand-in reporting [system] to the path for runs given [named]. */
     private fun named(system: String): Map<String, String> {
         val uname = standIns.resolve("uname")
         Files.writeString(uname, "#!/bin/sh\necho $system\n")
@@ -187,7 +187,7 @@ class LauncherTest {
         return mapOf("PATH" to "$standIns:/usr/bin:/bin")
     }
 
-    /** What the launcher says of where the worker's files are, by what it calls each. */
+    /** The worker's file locations reported by the launcher, keyed by their reported names. */
     private fun where(environment: Map<String, String>): Map<String, String> =
         run("", "where", environment = environment)
             .output

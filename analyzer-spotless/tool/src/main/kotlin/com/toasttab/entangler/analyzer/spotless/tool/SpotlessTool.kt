@@ -44,9 +44,8 @@ import kotlin.concurrent.write
  * Runs the steps of one Spotless format as the build configured them, on the build's own Spotless: each step is the object the
  * build made, written out by the sync and read back here. Calls may overlap.
  *
- * A step keeps what it has read of a settings file, as does the code Spotless loads for it. When a request says such a file
- * holds something else than at the request before, the kept steps and Spotless's class loaders are let go once no request is
- * using them, and the steps are read again.
+ * Steps and the code Spotless loads for them cache settings files. When a request reports a settings file change, cached
+ * steps and Spotless's class loaders are released after active requests finish. The steps are then read again.
  *
  * A step that cannot be read leaves the tool unable to work. One that cannot work on the content is a finding of the severity
  * [FAILED] that names it, and the reply is then unsure.
@@ -103,7 +102,7 @@ class SpotlessTool :
         }
     }
 
-    /** What Spotless's own check of a file does: every step in turn, a step that throws leaving the content as it found it. */
+    /** Runs each step in order, as Spotless checks a file. A step that throws leaves its input unchanged. */
     private fun run(asked: List<Asked>, original: String, file: File, ending: String): ToolReply {
         var content = LineEnding.toUnix(original)
         val saw = mutableListOf<String>()
@@ -153,7 +152,7 @@ class SpotlessTool :
         return ToolReply(if (failed.isEmpty()) ToolOutcome.TOLD else ToolOutcome.UNSURE, null, lints + failed, emptyList(), rewrite, false)
     }
 
-    /** What [step] throws for [content], the text as the later steps left it, or null when it throws nothing. */
+    /** The exception [step] throws for [content] after later steps have run, or null if it does not throw. */
     private fun again(step: FormatterStep, content: String, file: File): Throwable? =
         try {
             step.format(content, file)
@@ -162,7 +161,7 @@ class SpotlessTool :
             unlessFatal(failure)
         }
 
-    /** What a step that formatted without throwing still reports. Empty for a Spotless too old to have steps that report. */
+    /** Lints reported by a step that formatted without throwing. Empty for Spotless versions without the lint API. */
     private fun reported(step: FormatterStep, content: String, file: File): List<Lint> =
         try {
             step.lint(content, file).orEmpty()
@@ -206,7 +205,7 @@ class SpotlessTool :
         }
     }
 
-    /** Lets go of every kept step and of the class loaders Spotless keeps for the code its steps load. */
+    /** Releases every cached step and the class loaders Spotless keeps for the code its steps load. */
     private fun forget() {
         release()
         try {

@@ -20,9 +20,8 @@ import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
 /**
- * The value of this object's property [name], through its getter. A build's plugins are loaded by class loaders this code cannot
- * see, so what their tasks and extensions hold is read by name. The getter of a Kotlin `internal` property carries the name of
- * its module after a dollar sign.
+ * Reads property [name] through its getter. Build plugins use class loaders this code cannot access, so task and extension
+ * properties are read by name. A Kotlin `internal` property's getter name includes the module name after a dollar sign.
  */
 @Suppress("UNCHECKED_CAST")
 fun <T> Any.read(name: String): T {
@@ -42,7 +41,7 @@ fun <T> Any.readOrNull(name: String): T? =
         null
     }
 
-/** The value of the field [name] that this object's class or one above it declares, or null without one. */
+/** The value of field [name] declared by this object's class or a superclass, or null when no such field exists. */
 fun Any.field(name: String): Any? {
     var type: Class<*>? = javaClass
     while (type != null) {
@@ -56,11 +55,11 @@ fun Any.field(name: String): Any? {
     return null
 }
 
-/** Whether [type] or one above it is, or implements, the class or interface named [name]. */
+/** Whether [type] or a superclass is, or implements, the class or interface named [name]. */
 fun implements(type: Class<*>?, name: String): Boolean =
     type != null && (type.name == name || implements(type.superclass, name) || type.interfaces.any { implements(it, name) })
 
-/** What [method] returns on [owner], or for a static method on null. A failure inside it is thrown as itself. */
+/** Invokes [method] on [owner], or null for a static method. Rethrows exceptions from the method without wrapping them. */
 fun call(method: Method, owner: Any?, vararg arguments: Any?): Any? {
     method.isAccessible = true
     try {

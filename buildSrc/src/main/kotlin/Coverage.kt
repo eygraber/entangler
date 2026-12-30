@@ -113,7 +113,7 @@ fun Project.buildCoverage(tests: String, all: String) {
 /** The name of the test suite that runs the regression commands, in the project that has one. */
 const val REGRESSION_SUITE = "regressionTest"
 
-/** The name of the file the worker the regression suite starts leaves its coverage in, under its project's `build/jacoco`. */
+/** The coverage file name used by the regression suite's worker, under its project's `build/jacoco`. */
 const val WORKER_COVERAGE = "regressionWorker.exec"
 
 /** The classes each tool half compiles for itself from the sources they share, which JaCoCo cannot tell apart by name. */

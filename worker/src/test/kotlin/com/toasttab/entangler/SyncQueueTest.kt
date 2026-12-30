@@ -47,8 +47,8 @@ private const val OUT = "-Dentangler.out="
 private val START = Instant.parse("2100-01-01T00:00:00Z")
 
 /**
- * Stands in for Gradle. Each run says it has [begun] and then waits to be let [finish], which has it report what is in
- * `reported` of the checkout, or to be stopped, which it reports the same after, as a Gradle that ended at that moment would.
+ * Stands in for Gradle. Each run signals [begun] and waits for [finish] or cancellation, then returns the checkout's
+ * `reported` contents, as Gradle would if it ended at that moment.
  */
 private class Held : SyncRunner {
     private val begun = Semaphore(0)
@@ -98,7 +98,7 @@ private class Queued {
         wirings.need(synced.worktree, relPath)
     }
 
-    /** Lets the sync that runs finish, and waits until none runs or waits. */
+    /** Releases the running sync and waits until no sync is running or queued. */
     fun finishAll() {
         gradle.finish()
         await { wirings.underWay() == 0 }

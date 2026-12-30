@@ -55,7 +55,7 @@ internal class CompilerPlugins(
     private val extensions = mutableListOf<FirExtensionRegistrarAdapter>()
     private val disposables = mutableListOf<CompilerPluginRegistrar.PluginDisposable>()
 
-    /** The id of each plugin that is not loaded, or null for one that could not say. */
+    /** The id of each plugin that is not loaded, or null when its id could not be read. */
     private val absent = mutableListOf<String?>()
 
     init {
@@ -68,7 +68,7 @@ internal class CompilerPlugins(
         }
     }
 
-    /** Whether a compiler error of this [kind] may be there only because a plugin of the compile task is not loaded. */
+    /** Whether a compiler error of this [kind] may result from an unloaded compile-task plugin. */
     fun excuses(kind: String): Boolean =
         absent.any { plugin -> NEEDED_AGAINST[plugin]?.let { kind in it } ?: true }
 
@@ -103,7 +103,7 @@ internal class CompilerPlugins(
         }
     }
 
-    /** Gives each plugin its [options] in [settings]. False when a plugin could not take one. */
+    /** Applies each plugin’s [options] to [settings]. Returns false when a plugin rejects an option. */
     private fun configure(settings: CompilerConfiguration, options: List<String>): Boolean {
         val processors = services(CommandLineProcessor::class.java) ?: return false
         return options.all { stated ->
@@ -114,7 +114,7 @@ internal class CompilerPlugins(
         }
     }
 
-    /** The services of [type] that the plugins' jars name, or null when one of them could not be made. */
+    /** The services of [type] listed in the plugins' jars, or null when one could not be instantiated. */
     private fun <T : Any> services(type: Class<T>): List<T>? =
         try {
             ServiceLoader.load(type, loader).filter { it.javaClass.classLoader === loader }

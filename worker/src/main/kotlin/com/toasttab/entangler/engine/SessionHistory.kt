@@ -21,7 +21,7 @@ import java.time.Instant
 import java.time.InstantSource
 
 /**
- * Says why a kept compiler session had to be built, from the sessions this worker has used before.
+ * Tracks session use to explain why a kept compiler session had to be built.
  *
  * @param idle how long a session goes unused before it is closed
  */

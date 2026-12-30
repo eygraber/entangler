@@ -60,7 +60,7 @@ internal fun sweepModels(models: Path, age: Duration, clock: InstantSource): Lis
     return unused.filter { entry -> runCatching { entry.deleteRecursively() }.isSuccess }
 }
 
-/** Whether the repository directory [entry] names a checkout and it is not there. */
+/** Whether the repository directory [entry] names a checkout that no longer exists. */
 private fun gone(entry: Path): Boolean {
     val named = runCatching { entry.resolve(CHECKOUT).readText().trim() }.getOrNull()
     return !named.isNullOrEmpty() && !Path.of(named).exists()

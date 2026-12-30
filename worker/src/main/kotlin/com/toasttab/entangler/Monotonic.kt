@@ -18,8 +18,7 @@ package com.toasttab.entangler
 import java.time.Duration
 
 /**
- * A reading of the clock that runs at a steady rate and never jumps, as the time of day can. Only the difference between two
- * readings means anything: how long passed between them.
+ * A clock reading that advances at a steady rate without jumps. Only differences between readings represent elapsed time.
  */
 @Suppress("ForbiddenMethodCall/clock")
 internal fun monotonic(): Duration =
@@ -31,5 +30,5 @@ internal fun Duration.toMicros(): Long =
 
 private const val NANOS_PER_MICRO = 1_000
 
-/** How many microseconds a millisecond has, for showing as milliseconds what is kept in microseconds. */
+/** Microseconds per millisecond, for displaying stored microseconds as milliseconds. */
 internal const val MICROS_PER_MILLI = 1_000.0

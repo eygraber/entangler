@@ -54,11 +54,11 @@ distributions.main {
     }
 }
 
-// The suite's worker listens on a port of its own, one for each checkout by its path, unless -PregressionPort names another.
+// The suite's worker uses a port determined by the checkout path unless -PregressionPort specifies another.
 val suitePorts = 48000
 val suitePortCount = 1000
 
-// The worker's coverage is measured of entangler's classes, among them the one in lint's package.
+// Worker coverage includes entangler's classes, including the one in lint's package.
 val measured = "com.toasttab.entangler.*:com.android.tools.lint.PooledMain*"
 
 val installationArchive = installationArchive("installationArchive")

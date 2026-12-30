@@ -30,7 +30,7 @@ internal class McpRequest(
     val params: McpParams? = null
 ) {
     companion object {
-        /** The request [text] holds. One whose parameters are of no shape this knows keeps its id and names no method. */
+        /** Parses the request in [text]. Unsupported parameter shapes preserve the id but leave the method unset. */
         fun read(text: String): McpRequest? =
             try {
                 MCP.decodeFromString<McpRequest>(text)
@@ -56,7 +56,7 @@ private class Identified @SkippedByGeneratedSerializer constructor() {
     val id: JsonElement? = null
 }
 
-/** The answer to the request [id] names: a [result], or else an [error]. */
+/** The response to request [id]: a [result] or an [error]. */
 @Serializable
 internal class McpResponse(
     val jsonrpc: String,
@@ -64,12 +64,12 @@ internal class McpResponse(
     val result: JsonElement? = null,
     val error: McpError? = null,
 ) {
-    /** The response as its line on the connection, without the line's end. */
+    /** Serializes the response as a line without a line ending. */
     fun line(): String =
         MCP.encodeToString(this)
 
     companion object {
-        /** The answer to [id]: [result], or that the method is not one this server has when there is none. */
+        /** Responds to [id] with [result], or a method-not-found error when [result] is null. */
         fun to(id: JsonElement, result: JsonElement?): McpResponse =
             McpResponse("2.0", id, result, McpError(METHOD_NOT_FOUND, "method not found").takeIf { result == null })
     }

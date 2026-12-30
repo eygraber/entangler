@@ -24,15 +24,15 @@ import com.toasttab.entangler.analyzer.api.Unread
 import com.toasttab.entangler.analyzer.api.Versioned
 import com.toasttab.entangler.analyzer.api.builtFrom
 
-/** How detekt here stands in for a build's detekt tasks: those that resolve types when [typed], else the others. */
+/** Represents a build's detekt tasks: those with type resolution when [typed], otherwise those without it. */
 internal class DetektStandIn(
     private val typed: Boolean
 ) : StandIn {
     override val also = COMPILED.takeIf { typed }
 
     /**
-     * Not where the project's tasks of the kind are configured differently from one another. With types, not without the lint
-     * model the module's classpath is read from either.
+     * Requires matching configurations for the project's tasks of this kind. Type resolution also requires the lint model
+     * that supplies the module's classpath.
      */
     override fun able(project: ProjectWiring): Boolean =
         project.detekt?.alike(typed) != false && (!typed || project.compile != null)
@@ -56,7 +56,7 @@ internal class DetektStandIn(
         BASELINED.findAll(line).map { it.groupValues[1] }.toList()
 }
 
-/** What a build resolves for detekt. */
+/** The tools a build resolves for detekt. */
 internal object DetektTooling : Tooling {
     override fun tools(project: ProjectWiring): List<ResolvedTool> =
         project.detekt
@@ -78,11 +78,11 @@ internal object DetektTooling : Tooling {
         }
 }
 
-/** The version of the compose rules that [coordinate] has a build run as a detekt plugin, or null when it names something else. */
+/** The Compose rules version in [coordinate], or null when it names another detekt plugin. */
 internal fun composeDetektVersion(coordinate: String): String? =
     coordinate.removePrefix(COMPOSE_MODULE).takeIf { it != coordinate }
 
-/** What the jars of the rules a build adds to detekt are listed as. */
+/** Coordinates for the rule jars a build adds to detekt. */
 private const val RULES = "detekt rules"
 private val GROUPS = listOf("dev.detekt")
 private const val COMPOSE = "compose-detekt"

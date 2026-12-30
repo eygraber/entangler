@@ -20,7 +20,7 @@ import org.gradle.kotlin.dsl.configure
 
 /**
  * Formats the project's Kotlin with ktlint, through Spotless: the sources and scripts under `src` and the scripts beside it, in
- * the project's directory and in each of the directories [also] names under it. Lines run up to 145 characters,
+ * the project's directory and in each subdirectory named by [also]. Lines run up to 145 characters,
  * and no rule set beyond ktlint's own is used. Each file starts with the license header.
  */
 fun Project.lintKotlin(vararg also: String) {

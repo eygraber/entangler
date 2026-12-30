@@ -17,7 +17,7 @@ package com.toasttab.entangler
 
 import java.time.Duration
 
-/** Deadlines that come when a test lets time [pass], each run on the thread that does. */
+/** Deadlines triggered by [pass], running on the thread that calls it. */
 internal class FakeDeadlines : Deadlines {
     private class Waiting(
         val at: Duration,
@@ -26,12 +26,12 @@ internal class FakeDeadlines : Deadlines {
 
     private val waiting = mutableListOf<Waiting>()
 
-    /** The time, which only [pass] moves. */
+    /** The current time, advanced only by [pass]. */
     @Volatile
     var now: Duration = Duration.ZERO
         private set
 
-    /** How many deadlines wait. */
+    /** The number of pending deadlines. */
     val size: Int
         get() = synchronized(waiting) { waiting.size }
 
@@ -41,7 +41,7 @@ internal class FakeDeadlines : Deadlines {
         return Deadline { synchronized(waiting) { waiting -= added } }
     }
 
-    /** Moves the time on by [time] and runs each deadline that comes, in order of time. */
+    /** Advances the clock by [time] and runs due deadlines in chronological order. */
     fun pass(time: Duration) {
         val until = now + time
         while (true) {
@@ -53,7 +53,7 @@ internal class FakeDeadlines : Deadlines {
     }
 }
 
-/** Deadlines that never come, for a test of something else. */
+/** Deadlines that never fire, for tests that do not exercise timing. */
 internal object Never : Deadlines {
     override fun after(delay: Duration, task: () -> Unit): Deadline =
         Deadline {}

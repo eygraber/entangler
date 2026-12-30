@@ -23,8 +23,8 @@ import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtIfExpression
 
 /**
- * Reports an `if` without an `else` whose body is not in braces. An `if` with an `else` is detekt's `BracesOnIfStatements` to
- * judge, which takes one on a single line without braces and one on several lines with them.
+ * Reports an `if` without an `else` whose body is not in braces. detekt's `BracesOnIfStatements` checks an `if` with an `else`,
+ * allowing single-line expressions without braces and requiring braces for multiline expressions.
  */
 class NoBracelessIf(
     config: Config

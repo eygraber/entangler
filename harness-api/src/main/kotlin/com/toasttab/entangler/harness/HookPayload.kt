@@ -25,7 +25,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 
 /**
- * What a hook sends, in the format Claude Code defined. Every field may be absent, and fields this does not name are ignored.
+ * A hook payload in the format defined by Claude Code. All fields are optional; unknown fields are ignored.
  *
  * @property hookEventName the event, which [event] names instead in a payload that comes through an MCP tool call
  * @property sessionId the harness's id for the session
@@ -50,13 +50,13 @@ data class HookPayload(
     @SerialName("background_tasks") val backgroundTasks: List<BackgroundTask>? = null,
     @Transient val raw: JsonObject? = null,
 ) {
-    /** The payload as a harness sends it, with nothing for what it does not say. */
+    /** Serializes the payload in the harness format, omitting absent fields. */
     fun print(): String =
         FORMAT.encodeToString(serializer(), this)
 
     @Suppress("NoRawJson")
     companion object {
-        /** The payload [text] holds, or null when it is not JSON of this shape. */
+        /** Parses [text] as a payload, or returns null if it does not match this JSON format. */
         fun read(text: String): HookPayload? =
             try {
                 read(FORMAT.parseToJsonElement(text))
@@ -64,7 +64,7 @@ data class HookPayload(
                 null
             }
 
-        /** The payload [element] is, or null when it is not of this shape. */
+        /** Decodes [element] as a payload, or returns null if it does not match this format. */
         fun read(element: JsonElement): HookPayload? =
             try {
                 FORMAT.decodeFromJsonElement<HookPayload>(element).copy(raw = element as? JsonObject)
@@ -75,8 +75,7 @@ data class HookPayload(
 }
 
 /**
- * Something a harness says runs in the background of a session, by its [id] and the [type] the harness gives it. A task
- * with no [status] is taken to be running.
+ * A background task identified by its [id] and harness-defined [type]. A task with no [status] is treated as running.
  */
 @Serializable
 data class BackgroundTask(
@@ -86,7 +85,7 @@ data class BackgroundTask(
 )
 
 /**
- * What a hook prints, in the format Claude Code defined. One with nothing set prints as an empty object.
+ * A hook reply in the format defined by Claude Code. An instance with no fields set prints as an empty object.
  *
  * @property decision `block` to keep a turn from ending, for the [reason] given
  * @property hookSpecificOutput context for the agent to read, or null when there is none
@@ -104,7 +103,7 @@ data class HookReply(
         FORMAT.encodeToString(this)
 
     companion object {
-        /** The reply [text] holds, or null when it is not JSON of this shape. */
+        /** Parses [text] as a reply, or returns null if it does not match this JSON format. */
         fun read(text: String): HookReply? =
             try {
                 FORMAT.decodeFromString<HookReply>(text)

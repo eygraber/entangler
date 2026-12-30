@@ -29,7 +29,7 @@ import java.nio.file.Path
 import kotlin.concurrent.thread
 import kotlin.io.path.readText
 
-/** Checks every file of a list in turn, back to back, which is a steady workload to profile. */
+/** Checks every file in a list back to back to provide a steady workload for profiling. */
 internal class Cycle(
     private val client: Client
 ) : CliktCommand(name = "cycle") {

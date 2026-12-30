@@ -20,7 +20,7 @@ import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 import java.time.InstantSource
 
-/** The worker's log: a line with the time for whatever is worth knowing afterwards. */
+/** The worker's log, with a timestamp on each line. */
 internal class WorkerLog(
     private val file: Path,
     private val clock: InstantSource

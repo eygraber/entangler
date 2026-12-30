@@ -15,7 +15,7 @@
 
 package com.toasttab.entangler.session
 
-/** A part of a word of a shell command. */
+/** Part of a shell-command word. */
 internal sealed interface Piece
 
 /** Characters that stand for themselves, [quoted] or not. */
@@ -33,7 +33,7 @@ internal class Variable(
 /** An expansion only the shell can make: the output of a command, a positional parameter, a default for a variable. */
 internal data object Unknown : Piece
 
-/** What a shell command is made of. */
+/** A shell-command token. */
 internal sealed interface Token
 
 /**
@@ -45,7 +45,7 @@ internal class Word(
     val pieces: List<Piece>,
     val inner: List<List<Token>>
 ) : Token {
-    /** What the word says when it is written out plainly and unquoted, as a keyword and a variable's name are, or null. */
+    /** The literal unquoted word, such as a keyword or variable name, or null. */
     val plain = (pieces.singleOrNull() as? Text)?.takeIf { !it.quoted }?.text
 }
 
@@ -206,7 +206,7 @@ internal class Lexer(
         return redirect
     }
 
-    /** Reads the lines of the here-documents the line that just ended began, which follow it. */
+    /** Reads the here-document bodies following the line that introduced them. */
     private fun bodies() {
         for (document in pending) {
             val lines = mutableListOf<String>()
@@ -278,7 +278,7 @@ internal class Lexer(
         return Word(pieces, inner)
     }
 
-    /** Reads what is inside double quotes, from after the quote that opens them to after the one that closes them. */
+    /** Reads double-quoted content, starting after the opening quote and ending after the closing quote. */
     private fun quoted(pieces: MutableList<Piece>, inner: MutableList<List<Token>>) {
         val literal = StringBuilder()
         while (at < text.length && text[at] != '"') {

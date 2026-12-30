@@ -87,7 +87,7 @@ internal class ModuleModels(
     )
 
     /**
-     * What stands on a classpath for a project's library whose jar is gone.
+     * Classpath entries that replace a project library's missing jar.
      *
      * @property written changes when the [entries] are built again
      * @property stale the source files to compile beside, which the [entries] are older than
@@ -211,7 +211,7 @@ internal class ModuleModels(
         val variant: String?
     )
 
-    /** What a look found, and the [wiring] the worktree had then. */
+    /** The lookup result and the worktree's [wiring] at that time. */
     private class Resolved(
         val model: Model?,
         val classpath: ModuleClasspath?,
@@ -293,11 +293,11 @@ internal class ModuleModels(
         return usual.of(variant, (gained + usual.entries.filter { it !in removed }).distinct())
     }
 
-    /** The jar a line of a sync's report is, or null when the line is none. */
+    /** The jar named by a line of a sync's report, or null when it names none. */
     private fun jar(reported: String): Path? =
         reported.takeIf { it.startsWith('/') }?.let(Path::of)
 
-    /** The directory of the project of the build a line of a sync's report names, or null when it names none. */
+    /** The directory of the build project named by a line of a sync's report, or null when it names none. */
     private fun directory(reported: String): String? =
         reported.takeIf { it.startsWith(PROJECT) }?.removePrefix(PROJECT)?.trim(':')?.replace(':', '/')
 
@@ -381,7 +381,7 @@ internal class ModuleModels(
         }
             .getOrDefault(false)
 
-    /** The names of the libraries the model of [variant] in [directory] says its sources compile against. */
+    /** The names of the libraries that sources compile against, from the model of [variant] in [directory]. */
     private fun compileNames(directory: Path, variant: String): Set<String> {
         val names = mutableSetOf<String>()
         parseXml(directory.resolve("$variant-artifact-dependencies.xml")).children("compile").forEach { compile ->

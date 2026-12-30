@@ -33,11 +33,11 @@ import java.util.concurrent.TimeoutException
 import kotlin.io.path.readText
 
 /**
- * What git reports about a worktree: its commit and the files that differ from it.
+ * A worktree's commit and the files that differ from it, as reported by git.
  *
  * @property commit the commit the worktree is at, or null when git names none
  * @property present the differing files that exist, relative to the worktree
- * @property whole whether [present] holds every such file: of the files in new directories it holds so many at most
+ * @property whole whether [present] holds every such file; files in new directories are subject to a limit
  */
 internal class TreeState(
     val commit: String?,
@@ -78,7 +78,7 @@ internal class Survey(
     val modified: Map<String, FileTime>,
     val differing: Set<String>
 ) {
-    /** Whether the look left nothing for the next one: it takes in so many files at most. */
+    /** Whether the lookup processed every file within its limit. */
     val whole = changed.size < MAX_DISCOVERED
 }
 
@@ -86,7 +86,7 @@ internal class Survey(
 internal fun isSource(relPath: String): Boolean =
     SOURCE_SUFFIXES.any(relPath::endsWith) || isResource(relPath)
 
-/** What [file] holds, or null when it is no regular file or holds more than an analyzer is given. */
+/** The content of [file], or null if it is not a regular file or exceeds the analyzer's size limit. */
 internal fun readSource(file: Path): String? =
     runCatching { file.takeIf { Files.isRegularFile(it) && Files.size(it) <= MAX_FILE_BYTES }?.readText() }.getOrNull()
 

@@ -65,12 +65,12 @@ internal class SpotlessAnalyzer(
     )
 
     /**
-     * What a run needs besides the content.
+     * Inputs a run needs besides the content.
      *
      * @property loaded the jars of Spotless and of the tool half
      * @property loader names those jars as they are now and the content of the jars a worktree built that the steps load
      * @property settings names the steps and the content of the other files that they read
-     * @property configs every `.editorconfig` that could apply to the file, with a name for what it holds now
+     * @property configs every `.editorconfig` that could apply to the file, with an identifier for its current content
      */
     private class Setup(
         val loaded: List<Path>,
@@ -80,7 +80,7 @@ internal class SpotlessAnalyzer(
         val configs: Map<String, String>,
     )
 
-    /** What one format makes of a file. */
+    /** The result of applying one format to a file. */
     private class Result(
         val content: String,
         val findings: List<Finding>,
@@ -118,7 +118,7 @@ internal class SpotlessAnalyzer(
         return Formatting.Done(content, uncorrected)
     }
 
-    /** What a run on [target] needs. Calls [otherwise] with the plan that says why when Spotless cannot run on it. */
+    /** Prepares a run on [target]. Calls [otherwise] with a plan explaining why Spotless cannot run on it. */
     private inline fun prepare(target: Target, otherwise: (Plan) -> Nothing): Setup {
         val checkout = target.checkout
         val disk = host.files
@@ -255,7 +255,7 @@ internal class SpotlessAnalyzer(
 internal fun editorConfigs(file: Path): List<Path> =
     generateSequence(file.parent) { it.parent }.map { it.resolve(EDITORCONFIG) }.toList()
 
-/** The id of the analyzer, which its findings are told under. */
+/** The analyzer id used for its findings. */
 internal const val SPOTLESS = "spotless"
 
 /** Spotless is the cheapest analyzer to run. */

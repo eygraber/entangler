@@ -21,9 +21,8 @@ import com.toasttab.entangler.analyzer.api.SHOWN_LENGTH
 import com.toasttab.entangler.analyzer.api.tool.CompileError
 
 /**
- * Compiler errors as findings, for a file whose errors a build would report too. While a build may have code yet to generate,
- * which [generating] says, a file with a reference that does not resolve has none: that is how such code shows, and what the
- * compiler cannot type for want of it gives errors of other kinds on other lines.
+ * Returns compiler errors as findings when a build would also report them. When [generating] is true, returns no findings
+ * for a file with an unresolved reference: missing generated code can also cause other errors on other lines.
  */
 internal fun compilerFindings(errors: List<CompileError>, generating: Boolean): List<Finding> {
     if (generating && errors.any { error -> UNGENERATED.any(error.kind::startsWith) }) {

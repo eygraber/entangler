@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
 /**
- * One directory of the workspace the buf plugin makes of a project: [dir] relative to the checkout, under the [name] it gets there.
+ * A directory in the project's buf workspace: [dir] relative to the checkout, with workspace name [name].
  *
  * @property linted whether the project's lint task reads the directory, and not only what it imports
  */
@@ -41,8 +41,8 @@ class BufModule(
  * @property exe the buf executable, as Gradle fetched it
  * @property config the file that holds buf's configuration, relative to the checkout, or absolute when Gradle fetched it, or null
  * when the build leaves buf to its defaults
- * @property configHash names the content [config] had at the sync
- * @property formats whether the build has buf check how the files are formatted as well
+ * @property configHash identifies the content of [config] at sync time
+ * @property formats whether the build also checks formatting with buf
  * @property workspaceFile whether the project's directory has a workspace file, which the plugin leaves buf to find
  * @property modules the directories of the workspace that the plugin makes when the project has the protobuf plugin. Empty without it.
  * @property workspace the `buf.yaml` the plugin writes for that workspace, or null without the protobuf plugin
@@ -71,11 +71,11 @@ class BufWiring(
 
 private const val PROTO = ".proto"
 
-/** The project's buf plugin as it reported it, or null for a project without the plugin. */
+/** The project's reported buf configuration, or null for a project without the plugin. */
 internal val ProjectWiring.buf: BufWiring?
     get() = section(BufSections.id) as BufWiring?
 
-/** Reads the buf plugin a project reported. */
+/** Reads a project's reported buf configuration. */
 internal object BufSections : SectionParser {
     override val id: String = "buf"
 

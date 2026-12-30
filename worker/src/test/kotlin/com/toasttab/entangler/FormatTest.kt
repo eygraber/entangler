@@ -59,7 +59,7 @@ class FormatTest {
             Formatting.NotCovered
         }
 
-    /** Makes the commit the checkout is at the one its branch left the default branch at. */
+    /** Sets the checkout's current commit as the point where its branch diverged from the default branch. */
     private fun branchFromHere() {
         synced.git("update-ref", "refs/remotes/origin/main", "HEAD")
         synced.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")

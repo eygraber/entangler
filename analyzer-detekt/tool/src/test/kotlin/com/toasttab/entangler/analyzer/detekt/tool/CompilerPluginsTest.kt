@@ -42,8 +42,8 @@ private const val UNIMPLEMENTED = "package app\n\ninterface Stored {\n    fun st
 private const val REGISTRAR = "org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar"
 
 /**
- * A plugin with the id [id] whose registrar does what [registers] says when the compiler asks it for its extensions. It is
- * compiled against a `PsiElement` under the name a compiler made for build tools has it by, which its jar leaves out.
+ * A plugin with id [id] whose registrar runs [registers] when the compiler requests its extensions. It compiles against
+ * `PsiElement` under the package used by the build-tool compiler, but excludes that class from its jar.
  */
 private fun plugin(name: String, id: String, registers: String, extra: String = ""): String {
     val work = directory.resolve(name).createDirectories()

@@ -158,7 +158,7 @@ private class Checkout(
         )
     }
 
-    /** Another worktree of the repository, which is told of it. */
+    /** Creates another worktree and registers it with the repository. */
     fun other(name: String = "other"): Path {
         val other = Files.createTempDirectory("module-models-$name").toRealPath()
         other.resolve(".git").createDirectories()

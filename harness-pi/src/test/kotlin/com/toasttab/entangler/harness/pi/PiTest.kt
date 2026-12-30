@@ -30,7 +30,7 @@ import java.util.ServiceLoader
 private val PI = Pi()
 private const val SESSION = "01a2c325-c195-70ed-bc56-2011dab3e79c"
 
-/** What the extension sends for an event of a session recorded with pi 1.12.0, whose tool calls the model's stand-in numbered. */
+/** An extension event from a session recorded with pi 1.12.0. The model's stand-in numbered the tool calls. */
 private fun sent(event: String, more: String = ""): Event? =
     PI.event(HookPayload.read("""{"hook_event_name":"$event","session_id":"$SESSION","cwd":"/repo"$more}""")!!)
 

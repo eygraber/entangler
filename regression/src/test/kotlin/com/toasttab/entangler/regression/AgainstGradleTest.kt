@@ -122,14 +122,14 @@ private const val EDITED_HELD =
         "for release, as Gradle's compileReleaseKotlin does"
 private val EDITED_FAILED = EDITED_HELD.replace("ok  ", "FAIL")
 
-/** What the worker's `check` prints of the file that does not compile for release. */
+/** The worker's `check` output for the file that does not compile for release. */
 private const val TOLD =
     "$VARIANT\n  detekt-tr  OK        31.0 ms   \n" +
         "    3:25 UNRESOLVED_REFERENCE: does not compile for release: Unresolved reference 'debugtools'.\n" +
         "    8:26 UNRESOLVED_REFERENCE: does not compile for release: Unresolved reference 'Probe'.\n" +
         "  detekt     OK        2.0 ms    \n"
 
-/** What Gradle writes to its error stream when the release compilation fails on the file, which FILE stands for. */
+/** Gradle's error output when release compilation fails on the file represented by FILE. */
 private const val FAILED =
     "e: file://FILE:3:25 Unresolved reference 'debugtools'.\ne: file://FILE:8:26 Unresolved reference 'Probe'.\n" +
         "e: file:///elsewhere/Other.kt:1:1 Unresolved reference 'other'.\n\nFAILURE: Build failed with an exception.\n"
@@ -168,7 +168,7 @@ private class Module(
     val tasks = mutableListOf<List<String>>()
     val formatting = mutableListOf<String>()
 
-    /** What the module's build script held each time the worker was asked about a file that does not compile for release. */
+    /** The module's build script at each worker request for a file that does not compile for release. */
     val scripts = mutableListOf<String>()
     private var asked = worktree.resolve(VARIANT)
     var gradleFound = FOUND

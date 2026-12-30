@@ -113,7 +113,7 @@ private const val MARKED_LAYOUT = "<merge>\n    <!-- name!! -->\n</merge>\n"
 private const val CLEAN_LAYOUT = "<merge/>\n"
 private const val WIDE_LAYOUT = "app/src/main/res/layout-land/old.xml"
 
-/** The lines of the findings [said] lists, in its order. */
+/** The line numbers of the findings in [said], in their listed order. */
 private fun lines(said: String): List<Int> =
     said.lines().filter { "detekt Marked" in it }.map { it.trim().substringBefore(':').toInt() }
 private const val BY_A = ""","agent_id":"a""""
@@ -124,7 +124,7 @@ private const val SPACED_EDIT = ""","tool_name":"Edit","tool_input":{"file_path"
 /**
  * Stands in for detekt once the checkout's builds are synced: reports every line that asserts a value is not null, and as
  * unformatted every line that ends in a space. Content with `broken` in it does not compile. While it is not [able], it covers
- * a file and cannot run. While it is not [strict], its rules let an assertion be.
+ * a file and cannot run. While it is not [strict], its rules allow assertions.
  */
 private class Marked(
     private val wirings: Wirings
@@ -141,13 +141,13 @@ private class Marked(
     @Volatile
     var rebuilding = false
 
-    /** The compiler sessions it was told to close, of which it keeps one, named for itself. */
+    /** The compiler sessions requested for closure; it keeps one session named after itself. */
     val released = CopyOnWriteArrayList<String>()
 
-    /** Each file it planned an analysis of, with the thread that asked. */
+    /** Each file scheduled for analysis, paired with the requesting thread. */
     val plans = CopyOnWriteArrayList<Pair<Path, Thread>>()
 
-    /** What a run it starts waits for before it says anything, when there is one. */
+    /** An optional gate each run waits at before responding. */
     @Volatile
     var gate: CountDownLatch? = null
 
@@ -207,7 +207,8 @@ private class Defaults : Analyzer {
 
 /**
  * Stands in for detekt with type resolution: reports every line that calls `ignored()`, which it could only tell by resolving
- * the call. Content that calls `mistyped()` does not compile, and it vouches for the error on each such line. It covers no file until it is [on]. While the file named [beside] holds `lenient`, it lets every call be.
+ * the call. Content that calls `mistyped()` does not compile, and it confirms the error on each such line. It covers no file
+ * until it is [on]. While the file named [beside] holds `lenient`, it allows every call.
  */
 private class Typed(
     private val wirings: Wirings
@@ -279,7 +280,7 @@ class GuidanceTest {
     /** How far ahead of the clock the sessions' idle time is measured by. */
     private var ahead = Duration.ZERO
 
-    /** The time of day the guidance and the sessions are told, or null for the system's. */
+    /** The clock used by guidance and sessions, or null to use the system clock. */
     private var time: Instant? = null
     private val clock = InstantSource { time ?: Instant.now() }
     private val sessions = Sessions(Duration.ofHours(1), IDLE, { monotonic() + ahead }, clock, Never, scheduler::released)
@@ -312,13 +313,13 @@ class GuidanceTest {
         go.writeText("")
     }
 
-    /** Makes the commit the checkout is at the one its branch left the default branch at. */
+    /** Sets the checkout's current commit as the point where its branch diverged from the default branch. */
     private fun branchFromHere() {
         synced.git("update-ref", "refs/remotes/origin/main", "HEAD")
         synced.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
     }
 
-    /** What [harness]'s hook prints for the event [name] of the one session, with [more] in its payload. */
+    /** The output of [harness]'s hook for event [name] in the session, with [more] added to its payload. */
     private fun hook(
         name: String,
         more: String = "",
@@ -340,7 +341,7 @@ class GuidanceTest {
         synced.main.resolve(SOURCE).writeText(IGNORING)
     }
 
-    /** Lets the sync that is waiting finish, and waits for it to. */
+    /** Releases the waiting sync and waits for it to finish. */
     private fun letSync() {
         go.writeText("")
         wirings.settle(synced.worktree, SOURCE, SYNC_LIMIT)
@@ -352,13 +353,13 @@ class GuidanceTest {
         wirings.sync(synced.worktree)
     }
 
-    /** Waits for every analysis that was planned or is yet to be to finish. */
+    /** Waits for all analyses to finish, including those not yet planned. */
     private fun settle() {
         guidance.settle()
         scheduler.settle()
     }
 
-    /** Waits for the look a shell command of the session set off, and for the analyses of what it found. */
+    /** Waits for the scan triggered by the session's shell command and for analysis of the files it found. */
     private fun looked() {
         guidance.settle("s")
         settle()
@@ -376,7 +377,7 @@ class GuidanceTest {
         }
     }
 
-    /** What a hold names one file with. */
+    /** The name used for a file in a hold. */
     private fun naming(file: String): String =
         "entangler: 1 file has static-analysis findings from this session. Run ${home.launcher} check $file and fix what it prints."
 

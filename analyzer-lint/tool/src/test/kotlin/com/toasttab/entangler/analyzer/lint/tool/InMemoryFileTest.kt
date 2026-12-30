@@ -59,7 +59,7 @@ private val CLASSES =
     fun probedTop(): Int = 1
     """.trimIndent() + "\n"
 
-/** The findings of [rule] in the lint report at [report], each as its line and what it says. */
+/** The findings of [rule] in the lint report at [report], each as its line and message. */
 private fun reported(report: Path, rule: String): List<String> {
     val issues = DocumentBuilderFactory.newDefaultInstance().newDocumentBuilder().parse(report.toFile()).getElementsByTagName("issue")
     return (0 until issues.length)

@@ -132,7 +132,7 @@ class NamesDesugared :
         }
 }
 
-/** The checks lint loads from the jar the test makes of this package. */
+/** The checks lint loads from the jar the test builds from this package. */
 class ResolvingChecks : IssueRegistry() {
     override val api = CURRENT_API
     override val vendor = Vendor("entangler")

@@ -40,7 +40,7 @@ private fun resources(root: Path, vararg files: String) {
 
 private const val ROOT_PROJECT = """{"path": ":", "dir": ""}"""
 
-/** What lint's plan for a Kotlin file says of why it is skipped, in a build whose sync reported [resolved] of the jars lint runs from. */
+/** The reason lint skips a Kotlin file when the build's sync reports [resolved] for lint's jars. */
 private fun skipped(resolved: String): String {
     val lint = """{"agp": "9.5.1", $resolved}"""
     val app = """{"path": ":app", "dir": "app", "script": "app/build.gradle", "compile": {"models": []}, "sections": {"lint": $lint}}"""

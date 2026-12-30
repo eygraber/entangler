@@ -89,7 +89,7 @@ internal class Load(
     }
 }
 
-/** What a stage of sessions came to. */
+/** Measurements from a stage of sessions. */
 internal data class Stage(
     /** The wall ms of each session's checks, by the session's index. */
     val wall: Map<Int, List<Double>>,
@@ -103,7 +103,7 @@ internal data class Stage(
     val inside: Map<String, List<Double>>,
     /** Each analyzer's ms from request to result. */
     val total: Map<String, List<Double>>,
-    /** How often an analyzer came to an outcome other than OK, by analyzer, outcome and note. */
+    /** Counts of outcomes other than OK, by analyzer, outcome and note. */
     val problems: Map<String, Int>,
 )
 

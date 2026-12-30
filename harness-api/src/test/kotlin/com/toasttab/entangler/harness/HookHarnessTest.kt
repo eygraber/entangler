@@ -48,7 +48,7 @@ private class Put(
 
 private val PLAIN = Plain(null)
 
-/** A harness whose `Read`, `Write`, `Edit` and `MultiEdit` tools take what Claude Code's tools of those names do. */
+/** A harness whose `Read`, `Write`, `Edit` and `MultiEdit` tools accept the same inputs as Claude Code's. */
 private object Filing : HookHarness() {
     override val name = "filing"
     override val title = "Filing"
@@ -64,7 +64,7 @@ private object Filing : HookHarness() {
         }
 }
 
-/** The event before the call of [tool] with [input] in a session of the [Filing] harness in `/repo`. */
+/** An event before a call to [tool] with [input] in a [Filing] session in `/repo`. */
 private fun filing(tool: String, input: String): Event =
     Filing.event(HookPayload.read("""{"event":"PreToolUse","cwd":"/repo","tool_name":"$tool","tool_input":$input}""")!!)!!
 

@@ -25,8 +25,8 @@ import org.jetbrains.kotlin.psi.KtNullableType
 import org.jetbrains.kotlin.psi.KtTypeElement
 
 /**
- * Reports a default value on a parameter of a class's constructor whose type is a function type: a probe, a clock or a reader
- * the class is given, which whoever constructs the class has to choose. Parameters of other types are not read.
+ * Reports a default value on a function-typed constructor parameter: callers must choose the probe, clock or reader they
+ * supply. Parameters of other types are not checked.
  */
 class NoDefaultOnInjected(
     config: Config

@@ -16,10 +16,10 @@
 package com.toasttab.entangler.engine
 
 /**
- * Which agent sessions use which of the compiler sessions the analyzers keep alive. A compiler session belongs to a classpath,
+ * Tracks which agent sessions use the compiler sessions the analyzers keep alive. A compiler session belongs to a classpath,
  * so agent sessions in one checkout share it, and it can be closed once none of them holds it.
  *
- * So many agent sessions hold compiler sessions at once. One more takes the place of the one that has gone longest without
+ * At most [limit] agent sessions hold compiler sessions at once. A new session replaces the one that has gone longest without
  * asking for an analysis.
  *
  * @param limit how many agent sessions hold compiler sessions at once
@@ -59,7 +59,7 @@ internal class Holders(
         return unheld(freed)
     }
 
-    /** Takes from the agent session [holder] what it holds, and returns the compiler sessions nothing holds any more. */
+    /** Releases the compiler sessions held by agent session [holder] and returns those no other session holds. */
     @Synchronized
     fun release(holder: String): Set<Held> =
         unheld(held.remove(holder).orEmpty())

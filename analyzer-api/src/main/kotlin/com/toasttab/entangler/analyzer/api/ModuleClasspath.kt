@@ -55,7 +55,7 @@ class LintOptions(
     val ignoreTestFixtures: Boolean,
 )
 
-/** What kind of sources a source set holds, by the names lint has for them. */
+/** The source set’s kind of sources, using lint’s names. */
 enum class SourceKind {
     /** The module's main sources. */
     MAIN,
@@ -114,7 +114,7 @@ class TestFolders(
     val fixtures: List<Path>,
 ) {
     companion object {
-        /** No directory of any kind. */
+        /** No unit-test, instrumented-test or test-fixture directories. */
         val NONE = TestFolders(emptyList(), emptyList(), emptyList())
     }
 }

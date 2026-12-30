@@ -27,7 +27,7 @@ import kotlin.io.path.createDirectories
 import kotlin.io.path.isExecutable
 import kotlin.io.path.writeText
 
-/** What pi calls its shell tool. */
+/** The name of pi's shell tool. */
 internal const val PI_SHELL = "bash"
 
 /** The model a scripted pi session asks for, which [scriptedPiModels] gives the provider the script answers as. */
@@ -64,13 +64,13 @@ internal fun scriptedPiModels(origin: String): String {
     return Json.encodeToString(PiModels.serializer(), models)
 }
 
-/** pi's `models.json`: the [providers] it has models of, by name. */
+/** pi's `models.json`: the model [providers], keyed by name. */
 @Serializable
 private class PiModels(
     val providers: Map<String, PiProvider>
 )
 
-/** A provider pi asks at [baseUrl] with [apiKey] for its [models]. */
+/** A pi provider serving [models] at [baseUrl], authenticated with [apiKey]. */
 @Serializable
 private class PiProvider(
     val baseUrl: String,
@@ -78,7 +78,7 @@ private class PiProvider(
     val models: List<PiModel>,
 )
 
-/** A model pi knows by [id], with what each kind of token of it is charged in [cost]. */
+/** A pi model identified by [id], with per-token-type pricing in [cost]. */
 @Serializable
 private class PiModel(
     val id: String,

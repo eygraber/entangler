@@ -50,8 +50,8 @@ import javax.inject.Inject
  * Adds the task `mutate`, which changes compiled main code a little at a time with PIT and runs the tests that reach each
  * change against it. Nothing depends on it. The code is the project's own, and the report of the changes no test caught is
  * under `build/reports/pitest`. With the Gradle property `mutate.of` it is the main code of the project at that path, which
- * this project's tests run from its jar, and the report is under `build/reports/pitest-<that project>`. The survivors of a run
- * are set against the list of accepted ones in the directory of the project whose code it is, or written to it.
+ * this project's tests run from its jar, and the report is under `build/reports/pitest-<that project>`. The run's survivors
+ * are compared with or written to the accepted survivor list in the directory of the project whose code is changed.
  */
 internal fun Project.mutation() {
     val pitest = toolClasspath("pitest")
@@ -136,11 +136,11 @@ constructor(
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val sources: ConfigurableFileCollection
 
-    /** What each JVM that runs tests is started with. */
+    /** Arguments passed to each test JVM. */
     @get:Input
     abstract val jvmArgs: ListProperty<String>
 
-    /** More of what each JVM that runs tests is started with. Whoever adds one declares what it reads as this task's inputs. */
+    /** Additional test JVM arguments. Callers must declare the inputs each provider reads as this task's inputs. */
     @get:Internal
     val jvmArgumentProviders = mutableListOf<CommandLineArgumentProvider>()
 
@@ -152,7 +152,7 @@ constructor(
     @get:Input
     abstract val targetClasses: ListProperty<String>
 
-    /** Whether [targetClasses] are every class of the code, so that a recorded run decides the whole of [list]. */
+    /** Whether [targetClasses] covers every class, allowing a recorded run to update all of [list]. */
     @get:Input
     abstract val every: Property<Boolean>
 
@@ -160,7 +160,7 @@ constructor(
     @get:Input
     abstract val strict: Property<Boolean>
 
-    /** Whether the run's survivors are written to [list] and not set against it: the Gradle property `mutate.record`. */
+    /** Whether to write the run's survivors to [list] rather than compare them: the Gradle property `mutate.record`. */
     @get:Input
     abstract val record: Property<Boolean>
 

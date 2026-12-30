@@ -35,8 +35,7 @@ import java.nio.file.Path
 import java.time.Duration
 
 /**
- * Stands in for the tool halves of one tool: every request gets what [reply] makes of it, which a test sets, and what the
- * analyzer asked of its tool half is kept to be read.
+ * Stands in for the tool halves of one tool, handling requests with a test-controlled [reply] and recording each request.
  *
  * @param kept how many environments the tool half says it has alive, each of which a release or a trim closes
  */
@@ -44,16 +43,16 @@ internal class ScriptedTools<S : Any>(
     private val kept: Int
 ) : ToolPool<S>,
     ToolHalf<S> {
-    /** What the tool makes of a request. It may throw, as a tool that did not analyze the content does. */
+    /** Handles a tool request. May throw to model a tool that failed to analyze the content. */
     var reply: (ToolRequest<S>) -> ToolReply = { told() }
 
     /** The requests the tool was given, in order. */
     val requests = mutableListOf<ToolRequest<S>>()
 
-    /** The idle times the tool half was told to trim what it keeps by. */
+    /** The idle thresholds passed to the tool half's trim requests. */
     val trimmed = mutableListOf<Duration>()
 
-    /** The environments the tool half was told to release, one list for each time it was told. */
+    /** The environments requested for release, grouped by request. */
     val released = mutableListOf<List<String>>()
 
     private val users = mutableSetOf<String>()
@@ -85,30 +84,30 @@ internal class ScriptedTools<S : Any>(
         kept
 }
 
-/** What a tool replies that ran and has [findings] to tell, having built its environment for the request unless [reused]. */
+/** A completed tool response with [findings], using a new environment unless [reused]. */
 internal fun told(findings: List<ToolFinding> = emptyList(), note: String? = null, reused: Boolean = false): ToolReply =
     ToolReply(ToolOutcome.TOLD, note, findings, emptyList(), null, reused)
 
 /**
- * A build as [real] says it is, except for what a test says of it: the classpath a module's sources compile against, which a
- * test can change while a run is under way as a build does, and what the worktrees have built.
+ * Delegates to [real] with test-controlled source classpaths and worktree build outputs. A test can change the classpath
+ * during a run, as a build can.
  */
 internal class SteeredBuild(
     private val real: Build
 ) : Build by real {
-    /** What the sources of every module compile against, or null to leave it to the real build. */
+    /** The classpath for every module's sources, or null to use the real build. */
     var usual: ModuleClasspath? = null
 
-    /** What the sources compile against for each other variant, by the variant's name. */
+    /** The source classpath for each other variant, keyed by variant name. */
     var variants: Map<String, ModuleClasspath> = emptyMap()
 
-    /** What the sources compile against for the variants the checkout's commands have asked for. */
+    /** The source classpaths for variants requested by the checkout's commands. */
     var asked: List<ModuleClasspath> = emptyList()
 
     /** The files git says differ, relative to the checkout. */
     var differing: List<String> = emptyList()
 
-    /** Where the artifacts a worktree has built are, by their paths relative to the checkout. */
+    /** The locations of built artifacts, keyed by their paths relative to the checkout. */
     var built: Map<String, Path> = emptyMap()
 
     override fun classpath(checkout: Checkout, module: String, sources: String): ModuleClasspath? =

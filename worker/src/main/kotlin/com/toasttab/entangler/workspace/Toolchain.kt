@@ -28,7 +28,7 @@ import kotlin.io.path.exists
 /**
  * Reads what a version catalog pins, and locates the rule artifacts a worktree or a donor has built.
  *
- * @param fresh how long it is believed that a file or directory is there or not before that is looked up again
+ * @param fresh how long to cache whether a file or directory exists
  */
 internal class Toolchain(
     fresh: Duration
@@ -46,12 +46,12 @@ internal class Toolchain(
     fun versions(catalog: Path): Map<String, String> =
         catalogs.get(catalog, ::read)?.values.orEmpty()
 
-    /** Has the next request about the catalog at [catalog] read it again, for a reader that was told it changed. */
+    /** Invalidates the catalog at [catalog] so the next request rereads it. */
     fun changed(catalog: Path) {
         catalogs.forget(catalog)
     }
 
-    /** Has the next request about every catalog read it again. */
+    /** Invalidates every catalog so the next request rereads it. */
     fun changed() {
         catalogs.clear()
     }

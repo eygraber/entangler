@@ -20,7 +20,7 @@ import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.provider.Provider
 import org.gradle.kotlin.dsl.getByType
 
-/** The build's version catalog, for build logic that the generated `libs` accessors do not reach. */
+/** The build's version catalog, for build logic that cannot use the generated `libs` accessors. */
 internal val Project.catalog: VersionCatalog
     get() = extensions.getByType<VersionCatalogsExtension>().named("libs")
 

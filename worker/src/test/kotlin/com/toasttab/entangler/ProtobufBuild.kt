@@ -37,15 +37,13 @@ internal val BUF_VERSION: String = System.getProperty("entangler.buf")
 internal const val STANDARD_RULES = "version: v2\nlint:\n  use:\n    - STANDARD\n"
 
 /**
- * A message named [message] that follows buf's standard rules and is formatted as buf formats, in the package [name] of a file
- * at `acme/<name>/v1`.
+ * A buf-formatted message named [message] that follows buf's standard rules, in package [name] in a file at `acme/<name>/v1`.
  */
 internal fun protobuf(name: String, message: String = "Item"): String =
     "syntax = \"proto3\";\n\npackage acme.$name.v1;\n\nmessage $message {\n  string name = 1;\n}\n"
 
 /**
- * A Maven repository in a directory of its own that publishes the buf executable this build fetched and a buf configuration, so
- * that a build resolves both without a network.
+ * A local Maven repository containing the buf executable fetched by this build and a buf configuration for offline resolution.
  */
 internal val bufRepository: Path by lazy {
     val repository = Files.createTempDirectory("buf-repository").toRealPath()
@@ -58,7 +56,7 @@ internal val bufRepository: Path by lazy {
 }
 
 /**
- * A build with three projects that run buf, each with one protobuf file that buf has nothing to say about.
+ * A build with three projects that run buf, each with one protobuf file that passes buf's checks.
  *
  * `service` is set up as a shared convention plugin might set a project up: it has the protobuf plugin, the buf plugin lints it under a
  * configuration that a repository publishes, and Spotless formats it with the executable the buf plugin resolves. `local` has
@@ -68,7 +66,7 @@ internal val bufRepository: Path by lazy {
 internal class ProtobufBuild {
     val root: Path = Files.createTempDirectory("protobuf").toRealPath()
 
-    /** Where a sync writes what the projects report. */
+    /** The directory where a sync writes project reports. */
     val reported: Path = root.resolve("reported")
 
     init {
@@ -142,11 +140,11 @@ internal class ProtobufBuild {
         root.resolve("schema/acme/schema/v1").createDirectories().resolve("item.proto").writeText(protobuf("schema"))
     }
 
-    /** Gradle running the sync script in this build, which writes into [reported]. */
+    /** Runs Gradle with this build's sync script, writing to [reported]. */
     fun sync(): GradleRunner =
         syncOf(root, reported)
 
-    /** What the project named [name] reported at the last sync. */
+    /** The report for project [name] from the last sync. */
     fun project(name: String): ProjectWiring =
         WiringReader(builtIn.parsers).project("", ProjectReport.of(parseObject(reported.resolve("%$name.json").readText())!!))
 
@@ -175,7 +173,7 @@ internal class ProtobufRepository {
     fun linked(): Worktree =
         linkedTo(build.root)
 
-    /** [content] as the file at [relPath] of [checkout], which is left as it is on disk. */
+    /** Returns [content] as the file at [relPath] in [checkout], leaving the file on disk unchanged. */
     fun target(relPath: String, content: String, checkout: Worktree = worktree): Target =
         Target(checkout, relPath, content)
 
@@ -183,12 +181,12 @@ internal class ProtobufRepository {
     fun item(name: String): String =
         if (name == "schema") "schema/acme/schema/v1/item.proto" else "$name/src/main/proto/acme/$name/v1/item.proto"
 
-    /** The executable the build resolved, by the name the repository publishes it under. */
+    /** The executable resolved by the build, using its published repository name. */
     fun exeName(): String =
         Path.of(System.getProperty("entangler.bufExe")).name
 }
 
-/** Where a build of `service` extracts the protobuf of its dependencies, which the fixture has `acme/shared/v1/shared.proto` in. */
+/** The directory where `service` extracts dependency protobufs; the fixture places `acme/shared/v1/shared.proto` here. */
 internal const val EXTRACTED = "service/build/extracted-include-protos/main"
 
 /** One synced repository for every test that only reads it or adds files of its own to it. */

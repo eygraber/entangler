@@ -45,9 +45,9 @@ private const val LISTED = "Next: name the files to check, then run it again."
 private const val PASSED = "entangler: check passed: 1 file, 0 findings, 0 files not analyzed\n"
 
 /**
- * Stands in for an analyzer of Kotlin files and of shell scripts, as a build's Spotless may format any kind of file: reports
- * every line that asserts a value is not null. It cannot run on content
- * that says it is `unbuilt`, does not compile content that says it is `broken`, and fails on content that says it `crashes`.
+ * An analyzer stand-in for Kotlin files and shell scripts, since a build's Spotless may format any file type. Reports every
+ * line that asserts a value is not null. It cannot run on `unbuilt` content, reports compilation failure for `broken` content,
+ * and fails on content containing `crashes`.
  * Content names what it lacks in lines of its own: `// task <path>` a Gradle task that builds it, `// sync` a sync of the build,
  * `// error <message>` a compiler error on that line and `// rebuilt` a build that rewrote its classes under the run.
  */
@@ -130,7 +130,7 @@ class CheckTest {
     private fun source(name: String, content: String): Path =
         sources.resolve(name).also { it.writeText(content) }
 
-    /** Makes the commit the checkout is at the one its branch left the default branch at. */
+    /** Sets the checkout's current commit as the point where its branch diverged from the default branch. */
     private fun branchFromHere() {
         synced.git("update-ref", "refs/remotes/origin/main", "HEAD")
         synced.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")

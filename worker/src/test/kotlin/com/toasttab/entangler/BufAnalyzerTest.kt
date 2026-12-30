@@ -47,14 +47,14 @@ private fun analysis(relPath: String, content: String, checkout: Worktree = repo
 private fun findings(relPath: String, content: String): List<Finding> =
     analysis(relPath, content).also { assertWithMessage(it.note).that(it.outcome).isEqualTo(Outcome.OK) }.findings
 
-/** The protobuf of the project named [name] with the body of its message on one line, which is not how buf formats it. */
+/** The protobuf for project [name], with its message body on one line rather than in buf's format. */
 private fun unformatted(name: String, message: String = "Item"): String =
     protobuf(name, message).replace("message $message {\n  string name = 1;\n}", "message  $message {   string name=1; }")
 
 private const val PROTO_FILE = "app/item.proto"
 private val fetchedBuf: Path = Files.createTempFile("buf", ".exe")
 
-/** A build whose `app` project runs buf from [exe] with [more] as what else its sync reported, over a host that runs commands as [ran] says. */
+/** A build whose `app` project runs buf from [exe], with extra sync data [more] and host commands handled by [ran]. */
 private class Scripted(
     exe: Path,
     more: String,

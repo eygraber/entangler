@@ -99,8 +99,8 @@ internal class ProjectQuality(
 }
 
 /**
- * What [judged] makes of [checkout], which holds a project at the commit its sessions started from, while [change] is applied
- * there. The change is taken out again afterwards, and one that does not apply leaves the checkout as it was.
+ * Returns the result of [judged] with [change] applied to [checkout], which must hold the project at the sessions' starting
+ * commit. Removes the change afterwards. A change that cannot be applied leaves the checkout unchanged.
  */
 internal fun applied(machine: Machine, checkout: Path, change: Change, judged: () -> QualityGrade): QualityGrade {
     if (change.diff.readText().isBlank()) {
@@ -117,9 +117,9 @@ internal fun applied(machine: Machine, checkout: Path, change: Change, judged: (
 }
 
 /**
- * Has the judge that [judging] names grade those of [changes] with no grade in its pass yet, on [machine], and adds a line for
- * each to [grades]. The changes are dealt out to the checkouts in [seats] in turn, and each checkout's are judged one after
- * another while the checkouts work side by side. Says each through [print], and goes on to the next when one cannot be graded.
+ * Uses [judging] on [machine] to grade [changes] not yet graded in its pass, appending each result to [grades]. Distributes
+ * changes among the checkouts in [seats] in turn. Checkouts run concurrently, each grading its changes sequentially.
+ * Reports each result through [print] and continues when a change cannot be graded.
  */
 internal fun judge(machine: Machine, judging: Judging, grades: Path, changes: List<Change>, seats: List<Path>, print: (String) -> Unit) {
     val done = rows<QualityGrade>(grades).filter { it.pass == judging.pass }.map { it.run }.toSet()
@@ -175,8 +175,8 @@ internal fun judgeInput(prompt: String, diff: String): String =
     "TASK\n$prompt\n\nDIFF\n${diff.take(DIFF_LIMIT)}"
 
 /**
- * The scores in [reply], what the judge answered: the first JSON object in it. Throws when there is none, or when a dimension
- * or `overall` is not a whole number from 1 to 5.
+ * The scores from the first JSON object in the judge's [reply]. Throws if there is no object or if a dimension or `overall`
+ * is not a whole number from 1 to 5.
  */
 @Suppress("NoRawJson")
 internal fun scores(reply: String): JsonObject {
@@ -190,8 +190,8 @@ internal fun scores(reply: String): JsonObject {
 }
 
 /**
- * The quality table for the sessions in [rows] from their [grades], which are matched by run: a line per model and arm. Only the first pass is in the table, and a second adds how far the two are apart. Empty
- * when no session has a grade.
+ * The quality table for sessions in [rows], with [grades] matched by run and a line per model and arm. Uses the first pass;
+ * a second pass adds the difference between passes. Empty when no session has a grade.
  */
 internal fun qualityReport(rows: List<ResultRow>, grades: List<QualityGrade>): String {
     val sessions = rows.associateBy { it.run }
@@ -269,16 +269,16 @@ private fun score(grade: QualityGrade): Double =
 /** The name of the file of quality grades, which is beside the results it grades. */
 internal const val QUALITY = "quality.jsonl"
 
-/** The characters of a diff the judge is given at most. */
+/** The maximum number of diff characters given to the judge. */
 internal const val DIFF_LIMIT = 400_000
 
-/** What the judge's system prompt has after the rubric. */
+/** The text appended to the rubric in the judge's system prompt. */
 internal const val CHECKOUT_NOTE =
     "\n\nThe working directory is a checkout of the codebase with this change applied. Before scoring, read what you need with your " +
         "tools: the changed files in full, the code they call, their callers, and neighboring code for the conventions in use. Do not " +
         "run anything and do not change any file."
 
-/** What the judge is asked to score a change by. */
+/** The rubric for scoring a change. */
 internal val RUBRIC: String = Judging::class.java.getResource("rubric.txt")?.readText()?.trimEnd('\n') ?: error("no rubric")
 private val DIMENSIONS = listOf("correctness", "completeness", "idiom", "scope", "tests")
 private val SCORED = DIMENSIONS + "overall"

@@ -44,9 +44,9 @@ private val IDLE = Duration.ofMinutes(120)
 private val SESSION_IDLE = Duration.ofMinutes(30)
 
 /**
- * A worker in this JVM, in an installation of the test's own, with time that passes when the test says and the status it
- * ends with kept for the test. The installation's path is short enough for the worker's socket. A worker cannot be stopped, so each goes on
- * listening on a port of its own until the tests' JVM ends.
+ * A worker in this JVM with its own installation, a test-controlled clock and a recorded exit status. The installation's
+ * path is short enough for the worker's socket. Each worker listens on its own port until the tests' JVM ends because it
+ * cannot be stopped.
  */
 @Timeout(120)
 class WorkerTest {
@@ -81,21 +81,21 @@ class WorkerTest {
         await { status.isDone || deadlines.size > 0 }
     }
 
-    /** What the worker has logged, without the time each line begins with. */
+    /** The worker's log with each line's leading timestamp removed. */
     private fun logged(): List<String> =
         installation.resolve("logs/worker.log").takeIf { it.exists() }?.readLines().orEmpty().map { it.substringAfter(' ') }
 
     private fun connected(): SocketChannel =
         SocketChannel.open(UnixDomainSocketAddress.of(installation.resolve("run/worker.sock")))
 
-    /** What the worker answers [request] with over its socket. */
+    /** Sends [request] over the worker's socket and returns its response. */
     private fun ask(request: String): String =
         connected().use { channel ->
             channel.write(ByteBuffer.wrap(request.toByteArray()))
             Channels.newInputStream(channel).readAllBytes().decodeToString()
         }
 
-    /** Has the worker hear the start of a Claude Code session in the installation's directory. */
+    /** Notifies the worker that a Claude Code session started in the installation's directory. */
     private fun hook() {
         assertThat(ask("HOOK claude\t$installation\n$STARTED")).isEqualTo("{}")
     }

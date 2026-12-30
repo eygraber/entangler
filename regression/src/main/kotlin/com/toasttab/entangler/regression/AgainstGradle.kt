@@ -29,7 +29,7 @@ import kotlin.io.path.isRegularFile
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 
-/** Compares what the worker says of the to-do app module's files with what the module's own Gradle tasks say of them. */
+/** Compares the worker's findings for the to-do app module's files with the module's own Gradle task reports. */
 internal class AgainstGradle : CliktCommand(name = "against-gradle") {
     override fun help(context: Context): String =
         """
@@ -115,8 +115,9 @@ internal class AgainstGradle : CliktCommand(name = "against-gradle") {
 }
 
 /**
- * Says through [checks] whether the worker and Gradle agree on the files of the to-do app's [worktree]. [launcher] runs the worker's
- * launcher with the words it is given and [gradle] runs the module's tasks it is given, and each returns what was printed.
+ * Reports through [checks] whether the worker and Gradle agree on the to-do app's files in [worktree].
+ * [launcher] runs the worker's launcher with the supplied arguments; [gradle] runs the supplied module tasks.
+ * Both return their output.
  * [failing] runs the module's tasks it is given and returns what Gradle wrote to its error stream.
  */
 internal class GradleComparison(
@@ -126,7 +127,7 @@ internal class GradleComparison(
     private val gradle: (List<String>) -> String,
     private val failing: (List<String>) -> String,
 ) {
-    /** Compares what each analyzer of the worker reports in the module's files with what the task that runs that analyzer reports. */
+    /** Compares each worker analyzer's findings in the module's files with the corresponding Gradle task's report. */
     fun analyzers() {
         val module = worktree.resolve(MODULE_DIRECTORY)
         val sources = files(module.resolve("src/main"), ".kt")
@@ -194,7 +195,7 @@ internal class GradleComparison(
         }
     }
 
-    /** Each of [files] in which [analyzer] of the worker did not end well or [said] other than Gradle's report, which is [byFile]. */
+    /** The [files] where the worker's [analyzer] failed or [said] something different from Gradle's report in [byFile]. */
     private fun differing(
         files: List<Path>,
         said: Map<String, Map<String, Analysis>>,
@@ -273,7 +274,7 @@ internal class GradleComparison(
         checks.expect(merged.outcome == "OK" && merged.findings == after && after.isNotEmpty(), last, compared(merged, after))
     }
 
-    /** What lint of the worker says of the file at [path]. */
+    /** The worker's lint findings for the file at [path]. */
     private fun linted(path: Path): Analysis =
         checked(launcher(listOf("check", path.toString())))[worktree.relativize(path).toString()]?.get("lint") ?: MISSING
 
@@ -298,7 +299,7 @@ internal class GradleComparison(
     }
 }
 
-/** A compiler error at a place in a file, in the compiler's words. */
+/** A compiler error with its location in a file and the compiler's message. */
 internal data class CompilerError(
     val line: Int,
     val column: Int,
@@ -311,7 +312,7 @@ internal data class CompilerError(
         "$line:$column $message"
 }
 
-/** The errors the Kotlin compiler reports in [file] among what Gradle [printed]. */
+/** The Kotlin compiler errors for [file] in the output Gradle [printed]. */
 internal fun compilerErrors(printed: String, file: Path): Set<CompilerError> =
     COMPILER_ERROR
         .findAll(printed)
@@ -383,5 +384,5 @@ private const val GRADLE_OUTPUT_KEPT = 4000
 /** A line of `check` that tells a compiler error for the variant the scratch file does not compile for: its place and the compiler's words. */
 private val TOLD = Regex("""(?m)^\s+(\d+):(\d+) \S+: does not compile for ${Scratch.VARIANT_TOLD}: (.*)$""")
 
-/** A line the Kotlin compiler prints for an error: the file, the place and its words. */
+/** A Kotlin compiler error line: the file, location and message. */
 private val COMPILER_ERROR = Regex("""(?m)^e: file://(\S+?):(\d+):(\d+) (.*)$""")

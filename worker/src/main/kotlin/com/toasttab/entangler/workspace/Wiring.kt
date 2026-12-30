@@ -60,8 +60,8 @@ internal class BuildModel(
  * newest model while there is none. Files are named relative to the worktree.
  *
  * @property unsynced the builds, by directory, that have no model synced from build logic like the worktree's
- * @param scriptHash names the content a file of the worktree has now
- * @param modified when a file of the worktree was last written, which is the epoch for one that is missing
+ * @param scriptHash identifies a worktree file's current content
+ * @param modified returns a worktree file's last write time, or the epoch if it is missing
  */
 internal class Wiring(
     val models: List<BuildModel>,
@@ -161,7 +161,7 @@ internal class Wiring(
 
 internal const val NO_SCRIPT = "none"
 
-/** Why a build whose logic no stored model was synced from is out of date. */
+/** The reason a build is out of date when no stored model matches its build logic. */
 internal const val NO_MODEL = "its build logic has no synced model"
 internal val BUILD_SCRIPTS = listOf("build.gradle", "build.gradle.kts")
 internal val SETTINGS = listOf("settings.gradle", "settings.gradle.kts")

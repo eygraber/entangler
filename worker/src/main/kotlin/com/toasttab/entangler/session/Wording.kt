@@ -29,7 +29,7 @@ internal data class Told(
 )
 
 /**
- * What an agent is told, word for word.
+ * Renders messages for agents.
  *
  * @param launcher the command that checks and formats files, which the advice names
  */
@@ -176,11 +176,9 @@ internal class Wording(
     }
 
     /**
-     * What an agent is told when its session starts in a repository whose builds have Gradle [tasks] the analyzers repeat, or null
-     * without any.
-     *
-     * @param also what the analyzers behind them say they report besides
-     * @param exceptions what the analyzers behind them say they leave to their tasks
+     * What an agent is told when its session starts in a repository whose builds have Gradle [tasks] the analyzers repeat, or
+     * null without any.  @param also additional findings reported by these analyzers @param exceptions checks these analyzers
+     * leave to their Gradle tasks
      */
     fun standing(tasks: List<String>, also: List<String>, exceptions: List<String>): String? {
         if (tasks.isEmpty()) {
@@ -228,7 +226,7 @@ internal class Wording(
 /** How many findings one reply holds. */
 internal const val MAX_TOLD = 15
 
-/** How many files a held turn is told by name. */
+/** The maximum number of files named when a turn is held. */
 internal const val MAX_NAMED = 5
 private const val MAX_MESSAGE = 300
 private val PLAIN_WORD = Regex("""[\w@%+=:,./-]+""")

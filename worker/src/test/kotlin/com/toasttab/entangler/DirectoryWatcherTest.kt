@@ -44,7 +44,7 @@ class DirectoryWatcherTest {
         base.toFile().deleteRecursively()
     }
 
-    /** The next entry the watch tells of that is [entry], passing over what it tells of others. */
+    /** Waits for the next notification for [entry], skipping notifications for other entries. */
     private fun awaited(entry: Path): Path {
         while (true) {
             val next = told.take()

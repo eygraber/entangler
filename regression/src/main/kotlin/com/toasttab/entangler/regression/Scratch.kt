@@ -15,7 +15,7 @@
 
 package com.toasttab.entangler.regression
 
-/** The scratch file the commands write into the to-do app, and what the app's rules say of each content it is given. */
+/** Scratch files written into the to-do app by the commands, with the expected findings for each. */
 internal object Scratch {
     const val SOURCE_DIRECTORY = "app/src/main/kotlin/com/example/todo"
     const val MODULE = ":app"
@@ -23,12 +23,15 @@ internal object Scratch {
     const val NAME = "EntanglerRegression"
     const val RELATIVE = "$SOURCE_DIRECTORY/$NAME.kt"
 
-    /** A class with no KDoc that calls what the app's oldest Android does not have: detekt wants the KDoc and lint forbids the call. */
+    /**
+     * A class without KDoc that calls an API unavailable on the app's minimum Android version: detekt requires KDoc; lint forbids
+     * the call.
+     */
     const val PROBLEMS = "package $PACKAGE\n\nclass $NAME {\n    fun now(): Long = java.time.Instant.now().toEpochMilli()\n}\n"
     const val DETEKT_RULE = "UndocumentedPublicClass"
     const val LINT_RULE = "NewApi"
 
-    /** [PROBLEMS] with a call that cannot be on null, which only detekt with type resolution can tell. */
+    /** [PROBLEMS] with a call on a non-null receiver that only detekt with type resolution can identify. */
     val TYPED_PROBLEMS = PROBLEMS.replace("}\n", "\n    fun length(text: String): Int = text?.length ?: 0\n}\n")
     const val TYPED_RULE = "UnnecessarySafeCall"
     const val CLEAN =
@@ -37,7 +40,7 @@ internal object Scratch {
             "    fun now(): Long = System.currentTimeMillis()\n}\n"
     val UNFORMATTED = CLEAN.replace("fun now(): Long = System.currentTimeMillis()", "fun now( ) : Long   =  System.currentTimeMillis()")
 
-    /** [PROBLEMS] as a merge leaves it when both sides changed the function: nothing an analyzer says of it holds. */
+    /** [PROBLEMS] with merge conflicts from changes to the function on both sides: analyzer results are unreliable. */
     val CONFLICTED =
         PROBLEMS
             .replace("    fun now", "<<<<<<< HEAD\n    fun now")
@@ -123,7 +126,7 @@ internal object Scratch {
     val LAYOUTS =
         mapOf(LAYOUT_RELATIVE to LAYOUT_PROBLEMS, WIDE_RELATIVE to LAYOUT_CLEAN, ALONE_RELATIVE to LAYOUT_CLEAN, IDS_RELATIVE to LAYOUT_IDS)
 
-    /** The rules both must report in each scratch layout that breaks any. */
+    /** The rules both analyzers must report for each scratch layout with violations. */
     val LAYOUT_PLANTED = mapOf(LAYOUT_RELATIVE to LAYOUT_RULES, ALONE_RELATIVE to listOf(ALONE_RULE), IDS_RELATIVE to IDS_RULES)
     const val VARIANT_NAME = NAME + "Variant"
     const val VARIANT_RELATIVE = "$SOURCE_DIRECTORY/$VARIANT_NAME.kt"
@@ -250,7 +253,7 @@ internal object Scratch {
             "    /** Forgets what [reminders] counted. */\n    fun fresh(reminders: Reminders) = reminders.reset()\n}\n"
     val CHECK_TASKS = listOf("spotlessCheck", "detekt")
 
-    /** The analyzers that check a Kotlin file of [MODULE]. */
+    /** The analyzers that check Kotlin files in [MODULE]. */
     val ANALYZERS = listOf("lint", "detekt-tr", "detekt", "spotless")
     const val FORMAT_TASK = "spotlessApply"
     const val LINT_TASK = "lintDebug"

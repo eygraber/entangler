@@ -23,8 +23,8 @@ import org.jetbrains.kotlin.psi.KtDeclaration
 import org.jetbrains.kotlin.psi.KtObjectDeclaration
 
 /**
- * Reports a companion object, unless it holds a `@JvmStatic` declaration, which the JVM finds nowhere else. The rule's `includes`
- * in the configuration name the test sources, the only ones it reads.
+ * Reports a companion object unless it holds a `@JvmStatic` declaration, which requires a companion object. The rule checks
+ * only the test sources selected by its `includes` configuration.
  */
 class NoCompanionInTest(
     config: Config

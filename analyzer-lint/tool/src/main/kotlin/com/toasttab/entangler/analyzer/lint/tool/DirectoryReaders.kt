@@ -23,10 +23,10 @@ import org.objectweb.asm.Opcodes
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Tells the checks that list the files of the module they run in. The project a run describes holds the file under analysis
+ * Identifies checks that list files in their module. The project a run describes holds the file under analysis
  * and nothing else of its module, so such a check would conclude from a module that is all but empty.
  *
- * A check is one when its detector's class, or a class nested in it, both asks the project for its directory or for its source
+ * A check qualifies when its detector's class, or a class nested in it, both asks the project for its directory or for its source
  * directories and lists or walks a directory. The code is read, not run, so a detector that does either in another class is
  * not recognized, and one that lists only resource or asset directories is not counted.
  */

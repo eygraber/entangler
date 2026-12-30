@@ -26,7 +26,7 @@ internal enum class Mode {
     OFF,
 }
 
-/** Limits read from the environment at start, and the mode, which a file keeps from one worker to the next once someone sets it. */
+/** Limits read from the environment at startup, and the mode persisted in a file once set. */
 internal class Settings(
     private val home: Home,
     environment: Map<String, String>
@@ -34,7 +34,7 @@ internal class Settings(
     val editWait: Duration = Duration.ofMillis(environment["ENTANGLER_EDIT_WAIT_MS"]?.toLongOrNull() ?: 400)
     val stopWait: Duration = Duration.ofMillis(environment["ENTANGLER_STOP_WAIT_MS"]?.toLongOrNull() ?: 20_000)
 
-    /** How long advice about Gradle tasks waits for the analyzers before nothing is said. */
+    /** How long Gradle task advice waits for analyzers before returning no advice. */
     val taskWait: Duration = Duration.ofMillis(environment["ENTANGLER_TASK_WAIT_MS"]?.toLongOrNull() ?: 15_000)
 
     /** How many compiler sessions each type-aware analyzer keeps alive, one per module classpath. */
@@ -65,7 +65,7 @@ internal class Settings(
     fun mode(): Mode =
         current
 
-    /** Sets the mode to the one [requested] names, in any case, and returns it, or null when it names none. */
+    /** Sets and returns the mode named by [requested], ignoring case. Returns null if the name matches no mode. */
     fun mode(requested: String): Mode? {
         val mode = named(requested) ?: return null
         home.mode.parent.createDirectories()

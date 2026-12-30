@@ -43,7 +43,7 @@ class MachineTest {
     private fun temporary(): Path =
         Files.createTempDirectory(given.toRealPath(), "evals")
 
-    /** A pipe by name, which a script writes to when it has come as far as a test waits for. */
+    /** A named pipe that a script writes to when it reaches the point a test is waiting for. */
     private fun fifo(): Path {
         val pipe = temporary().resolve("told")
         check(Host.run(listOf("mkfifo", pipe.toString()), null).status == 0)

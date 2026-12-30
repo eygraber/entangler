@@ -90,7 +90,7 @@ fun Project.sharedSources(directory: String) {
 
 /**
  * Lets the project's Kotlin see the internal declarations of the jars in [classpath] whose names begin with [prefix], where it
- * is compiled and where detekt analyzes it. detekt's tasks are told the jars by their paths, which can be read before the jars
+ * is compiled and where detekt analyzes it. detekt's tasks receive jar paths, which are available before the jars
  * are built.
  */
 fun Project.friendOf(classpath: Configuration, prefix: String) {

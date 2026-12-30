@@ -54,11 +54,11 @@ import java.nio.file.attribute.BasicFileAttributes
 import java.time.Duration
 
 /**
- * detekt, hosted in process, set up as the project's own detekt task for the file is: with [full] the task that runs with type
- * resolution, against the module's real classpath, and without it the task that does not.
+ * Runs detekt in process with the settings of the project's detekt task for the file. With [full], resolves types against
+ * the module's real classpath; otherwise, uses the task without type resolution.
  *
- * detekt itself runs in the module's tool half, loaded next to the detekt jars, which keeps compiler sessions alive between requests. A session belongs to
- * one configuration and classpath, not to one worktree, so worktrees with equal rules and build outputs share it.
+ * detekt runs in the module's tool half, loaded alongside the detekt jars, and keeps compiler sessions alive between requests.
+ * A session belongs to one configuration and classpath, so worktrees with equal rules and build outputs share it.
  *
  * The classpath holds the module's own classes as they were last compiled, and those of the modules it uses. With type
  * resolution, the module's files that the file names go along with it, so a rule that reads a declaration's source finds it.
@@ -88,7 +88,7 @@ internal class DetektAnalyzer(
         val setup: String,
     )
 
-    /** Another variant than the usual one that a file is compiled for, by the name the build gives it. */
+    /** An additional variant to compile a file for, using its build-defined name. */
     private class Variant(
         val name: String,
         val inputs: Inputs
@@ -189,9 +189,9 @@ internal class DetektAnalyzer(
     }
 
     /**
-     * The variants other than the usual one that the target is to compile for as well, each with what it compiles against: those
-     * that a sync found to compile against something else than the usual one, and that lack something on the [usual] classpath that the target names. A file that names nothing one classpath has
-     * and the other lacks compiles for both alike, so most files have none.
+     * Additional variants to compile the target for, with their classpaths. Includes variants whose synced classpaths differ
+     * from [usual] and lack something the target references on the [usual] classpath. A file that references nothing exclusive
+     * to either classpath compiles for both alike, so most files need no additional variants.
      */
     private fun others(target: Target, wiring: Synced, usual: ModuleClasspath): List<Pair<String, ModuleClasspath>> {
         val owner = wiring.owner(target.relPath) ?: return emptyList()
@@ -447,7 +447,7 @@ internal class DetektAnalyzer(
         return changedUnder(classpath.stamp, host.classpath(target) { return true }.stamp, whole, classpath.entries.all(host.files::exists))
     }
 
-    /** What detekt makes of the target with [inputs], with the rules run or the [errorsOnly]. */
+    /** Analyzes the target with [inputs], running rules unless [errorsOnly] is set. */
     private fun ask(inputs: Inputs, errorsOnly: Boolean): ToolReply {
         val target = inputs.target
         val classpath = inputs.classpath
@@ -496,7 +496,7 @@ private const val LIGHT_SETUP_LIMIT = 4
 private const val MAX_BESIDE = 24
 private const val UNREPORTED = "the build was synced before a sync reported detekt's jars: sync again"
 
-/** The id of the analyzer without type resolution, which its findings are told under. */
+/** The id used to report findings from the analyzer without type resolution. */
 internal const val DETEKT = "detekt"
 
 /** The id of the analyzer with type resolution. */

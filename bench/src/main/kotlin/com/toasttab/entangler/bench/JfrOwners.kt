@@ -23,7 +23,7 @@ import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.types.int
 
-/** Says which code owns the time under one frame of a JFR profile, read from the lines of [input]. */
+/** Reports time by code owner under one frame of a JFR profile read from the lines of [input]. */
 internal class JfrOwners(
     private val input: () -> Sequence<String>
 ) : CliktCommand(name = "jfr-owners") {

@@ -23,7 +23,7 @@ import java.time.Duration
  *
  * @property analyzer the id of the analyzer that reported it
  * @property rule the analyzer's name for the rule the problem breaks
- * @property message what the analyzer says of the problem
+ * @property message the analyzer’s description of the problem
  */
 data class Finding(
     val analyzer: String,
@@ -48,9 +48,9 @@ enum class Outcome {
     FAILED,
 }
 
-/** A fact about content that one analyzer's verdict establishes and other analyzers' words rest on. */
+/** A fact about content that one analyzer's verdict establishes and other analyzers' findings depend on. */
 enum class Ground {
-    /** The content is source, which a file with conflict markers in it or one a command is partway through rewriting is not yet. */
+    /** The content is source without conflict markers or an incomplete rewrite by a command. */
     SOURCE {
         override fun holds(outcome: Outcome): Boolean =
             outcome != Outcome.FAILED
@@ -62,7 +62,7 @@ enum class Ground {
             outcome == Outcome.OK
     };
 
-    /** Whether a verdict that ended in [outcome], from an analyzer that establishes this, says it is so. */
+    /** Whether a verdict with [outcome] from an analyzer that establishes this ground confirms it. */
     abstract fun holds(outcome: Outcome): Boolean
 }
 
@@ -96,7 +96,7 @@ class Target(
     }
 }
 
-/** What an analyzer makes of a target before anything runs. */
+/** An analyzer’s plan for a target, determined before anything runs. */
 sealed interface Plan {
     /** The analyzer does not cover this file. */
     data object NotApplicable : Plan
@@ -104,8 +104,8 @@ sealed interface Plan {
     /**
      * The analyzer covers this file but cannot run. [code] names the kind of reason, for counting. [reason] states it in full.
      *
-     * @property tasks the Gradle tasks [reason] names as what builds what the analyzer lacks
-     * @property sync whether a sync of the build is what the analyzer lacks
+     * @property tasks the Gradle tasks named in [reason] that build the analyzer’s missing inputs
+     * @property sync whether the analyzer needs a build sync
      */
     class Skip(
         val code: String,
@@ -153,18 +153,18 @@ interface Analyzer {
     val cost: Int
         get() = 0
 
-    /** What the analyzer's verdict on content says of the content itself. */
+    /** The facts about content that the analyzer’s verdict establishes. */
     val establishes: Set<Ground>
         get() = emptySet()
 
     /**
-     * What has to be so of content for the analyzer's findings in it to be believed, as far as it cannot tell by itself. It
-     * is believed when every analyzer that ran on the content and establishes one of these says it holds.
+     * Facts about content that the analyzer cannot establish itself but needs to trust its findings. Every analyzer that
+     * ran on the content and establishes one of these facts must confirm it.
      */
     val restsOn: Set<Ground>
         get() = setOf(Ground.SOURCE)
 
-    /** Where the analyzer's tasks come among the other analyzers' when an agent is told of them, lowest first. */
+    /** The order in which the agent sees the analyzer’s tasks relative to other analyzers’ tasks, lowest first. */
     val rank: Int
         get() = cost
 
@@ -176,7 +176,7 @@ interface Analyzer {
     val tooling: Tooling
         get() = Tooling.None
 
-    /** What the analyzer makes of [target], decided without running anything. */
+    /** Plans analysis of [target] without running anything. */
     fun plan(target: Target): Plan
 
     /** [target] as the analyzer would rewrite it, when it formats. */
@@ -198,7 +198,7 @@ interface Analyzer {
 
 /** What an analyzer module registers in `META-INF/services` for the worker to find. */
 interface AnalyzerProvider {
-    /** What reads the sections the module's readers in the sync report. */
+    /** Parsers for the sections reported by the module’s sync readers. */
     val sections: List<SectionParser>
         get() = emptyList()
 
@@ -223,8 +223,8 @@ interface AnalyzerProvider {
  * @property compiler every compiler error that stopped a type-resolving analyzer from running its rules, in the file's order,
  * for whoever asks to see them all: [errors] holds the ones among them a build would also report
  * @property doubt why [compiler] holds errors a build may not report, in a few words, or null when a build would report them all
- * @property tasks the Gradle tasks [note] names as what builds what the analyzer lacked
- * @property sync whether a sync of the build is what the analyzer lacked
+ * @property tasks the Gradle tasks named in [note] that build the analyzer’s missing inputs
+ * @property sync whether the analyzer needed a build sync
  */
 class Verdict(
     val outcome: Outcome,
@@ -244,5 +244,5 @@ class Verdict(
 /** How much of what went wrong in a run is kept as its note. */
 const val NOTE_LENGTH = 300
 
-/** The analyzer name compiler errors are told under. */
+/** The analyzer name used to report compiler errors. */
 const val COMPILER = "kotlin"

@@ -83,7 +83,7 @@ internal fun run(arguments: List<String>, environment: Map<String, String>): Int
  * The process, one per port, that keeps the analyzers warm and answers every harness.
  *
  * @param environment the settings the worker is started with
- * @param now the clock everything the worker times is measured by, a reading like [monotonic]'s
+ * @param now the clock used for worker timings, with readings like [monotonic]'s
  */
 internal class Worker(
     private val home: Home,
@@ -185,7 +185,7 @@ internal class Worker(
     private var lock: FileLock? = null
 
     /**
-     * Serves until the worker stalls, idles or is told to stop, and returns the status its process ends with. Returns 0 at once
+     * Serves until the worker stalls, idles or receives a stop request, and returns its process exit status. Returns 0 at once
      * when another worker serves the installation, and 1 when the port is taken.
      */
     fun serve(): Int {
@@ -231,7 +231,7 @@ internal class Worker(
         ended.complete(1)
     }
 
-    /** Ends the worker that has heard no event for the idle limit, unless a harness holds an MCP connection open. */
+    /** Stops the worker after the idle limit without an event, unless a harness holds an MCP connection open. */
     private fun idled() {
         if (fronts.mcpConnections.get() == 0) {
             log.line("idle exit")

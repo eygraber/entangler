@@ -22,17 +22,17 @@ import java.lang.reflect.Proxy
 
 private val NOTHING_REPORTED = Reported(emptyList(), emptyMap())
 
-/** A stand-in for a [T] that is handed on and never asked anything. */
+/** A stand-in for a [T] that callers pass along without calling its methods. */
 private inline fun <reified T> unasked(): T =
     Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ -> error("${method.name} was asked") } as T
 
-/** A provider that says only what it has to: its analyzers, of which it has none. */
+/** A provider that implements only the required analyzer lookup and returns no analyzers. */
 private object Bare : AnalyzerProvider {
     override fun analyzers(host: Host): List<Analyzer> =
         emptyList()
 }
 
-/** An analyzer that says only what it has to: its id, and that no file is its to check. */
+/** An analyzer that implements only the required id and plan and covers no files. */
 private object Quiet : Analyzer {
     override val id = "quiet"
 

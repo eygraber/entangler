@@ -19,12 +19,12 @@ import java.nio.file.Path
 import kotlin.io.path.isExecutable
 
 /**
- * An entangler installation, a source checkout or a distribution: its launcher is under [home], and its worker keeps what it
- * writes elsewhere.
+ * An entangler installation, either a source checkout or a distribution. Its launcher is under [home]; its worker writes
+ * files elsewhere.
  *
  * @property socket the worker's socket
  * @property events the worker's event log
- * @property port the port the worker takes HTTP hooks on
+ * @property port the port where the worker receives HTTP hooks
  */
 class Installation(
     val home: Path,

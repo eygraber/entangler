@@ -23,7 +23,7 @@ import com.toasttab.entangler.analyzer.api.tool.ToolRequest
 import com.toasttab.entangler.regression.extension.settings.SampleSettings
 import java.time.Duration
 
-/** A type only the tool half's jar holds. */
+/** A type defined only in the tool half's jar. */
 interface Apart
 
 /**

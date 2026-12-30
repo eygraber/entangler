@@ -30,10 +30,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
 /**
- * pi, the terminal coding agent. It has no hooks to configure and loads extensions, so what is installed is an extension of
- * this tool's own, which runs the launcher for each event with a payload in the hook format and gives the model what the
- * launcher prints. pi gives the model nothing to read before a tool call, so the agent reads nothing then. A held stop is a
- * refusal with a reason, which the extension continues the run on.
+ * pi, the terminal coding agent. Installs an extension that runs the launcher for each event with a payload in the hook format
+ * and passes its output to the model. pi cannot provide context before a tool call. A held stop returns a refusal with a
+ * reason, which the extension uses to continue the run.
  */
 class Pi : HookHarness() {
     override val name = "pi"
@@ -71,7 +70,7 @@ class Pi : HookHarness() {
         }
 }
 
-/** What in a payload tells one tool call from another. */
+/** The tool call identifier from a payload. */
 @Serializable
 private class Told @SkippedByGeneratedSerializer constructor() {
     @SerialName("tool_use_id")
@@ -97,9 +96,8 @@ private class WriteInput @SkippedByGeneratedSerializer constructor() {
 }
 
 /**
- * The replacements pi makes in one file, each found in the file as it was. Making them in order tells what pi writes where
- * each text is in the file as given. pi also takes a text that differs in line endings, trailing spaces or typographic
- * quotes and dashes, which is then not in the file and tells nothing.
+ * The replacements pi makes in one file. Applying them in order predicts the result when each text matches exactly. pi also
+ * accepts differences in line endings, trailing spaces or typographic quotes and dashes; those edits cannot be predicted here.
  */
 @Serializable
 private class EditInput @SkippedByGeneratedSerializer constructor() {

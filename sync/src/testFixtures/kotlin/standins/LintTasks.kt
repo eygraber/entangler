@@ -38,7 +38,7 @@ abstract class AndroidLintAnalysisTask : DefaultTask() {
     abstract val lintModelDirectory: DirectoryProperty
 }
 
-/** Stands in for what a lint task holds of the lint it runs. */
+/** Stands in for a lint task's tool information. */
 abstract class LintTool {
     abstract val classpath: ConfigurableFileCollection
 }

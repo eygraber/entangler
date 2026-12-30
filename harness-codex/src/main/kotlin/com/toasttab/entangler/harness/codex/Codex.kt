@@ -28,9 +28,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
 /**
- * Codex. The session start goes through the launcher, because Codex has not connected the MCP server yet. Other events call the
- * worker's MCP tool, and only a shell command or a patch has one. Codex leaves a new or changed hook off until the person
- * trusts it.
+ * Codex harness. Session start uses the launcher before Codex connects to the MCP server. Other events call the worker's MCP
+ * tool; tool events cover only shell commands and patches. New or changed hooks remain disabled until the person trusts them.
  */
 class Codex : HookHarness() {
     override val name = "codex"

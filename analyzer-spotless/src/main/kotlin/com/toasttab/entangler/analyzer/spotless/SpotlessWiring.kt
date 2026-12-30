@@ -38,8 +38,8 @@ class SpotlessStep(
  * One Spotless format of a project.
  *
  * @property name the format's name in the build
- * @property ending the line ending Spotless leaves in the format's files, by the name Spotless has for it
- * @property encoding the character set Spotless reads and writes the format's files in, by its name
+ * @property ending the format's line ending, using Spotless's name
+ * @property encoding the name of the character set Spotless uses to read and write the format's files
  * @property targets what the format reads before its exclusions
  * @property steps the format's steps, in the order Spotless runs them
  * @property unable why the sync could not read the format's steps, or null when it read them
@@ -86,7 +86,7 @@ class StepState(
     val fetched: List<String>
 )
 
-/** The project's Spotless as it reported it, or null for a project without the plugin. */
+/** The project's reported Spotless configuration, or null for a project without the plugin. */
 internal val ProjectWiring.spotless: SpotlessWiring?
     get() = section(SpotlessSections.id) as SpotlessWiring?
 
@@ -98,7 +98,7 @@ internal fun Synced.state(id: String): StepState? =
 internal val Reported.states: List<StepState>
     get() = shared(SpotlessSections.id).filterIsInstance<StepState>()
 
-/** Reads the Spotless a project reported, and the steps its formats name. */
+/** Reads a project's reported Spotless configuration and the steps its formats reference. */
 internal object SpotlessSections : SectionParser {
     override val id: String = "spotless"
 

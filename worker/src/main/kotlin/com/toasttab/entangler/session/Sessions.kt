@@ -44,7 +44,7 @@ internal sealed interface Reading {
     /** An analysis it needs has not finished. */
     data object Pending : Reading
 
-    /** An analysis it needs cannot be believed, which leaves [withheld] findings unsaid. */
+    /** A required analysis is unreliable, so [withheld] findings are not reported. */
     class Unreliable(
         val withheld: Int
     ) : Reading
@@ -58,8 +58,8 @@ internal sealed interface Reading {
  * One version of a file and the analyses running or finished for it.
  *
  * @param wiring what the checkout's builds were known to wire when the snapshot was taken
- * @param analyses the analyses started for it, or null when they are yet to be planned
- * @param roster says whose word rests on whose
+ * @param analyses the analyses started for it, or null before planning
+ * @param roster dependencies between analyzer results
  */
 internal class Snapshot(
     val content: String,
@@ -71,32 +71,32 @@ internal class Snapshot(
     var wiring = wiring
         private set
 
-    /** The analyses running or finished for it, and none until they are planned. */
+    /** The running or completed analyses, or none before planning. */
     var analyses: Map<String, CompletableFuture<Analysis>> = analyses.orEmpty()
         private set
 
-    /** Whether its analyses were planned. One whose were not says nothing yet. */
+    /** Whether its analyses were planned. An unplanned snapshot has no results yet. */
     var planned = analyses != null
         private set
 
-    /** Takes [started] as its analyses. */
+    /** Stores [started] as this snapshot's analyses. */
     fun plan(started: Map<String, CompletableFuture<Analysis>>) {
         analyses = started
         planned = true
     }
 
-    /** Notes that planning its analyses again for [wired] gave what it has. */
+    /** Records that replanning for [wired] produced the same analyses. */
     fun stands(wired: Wiring) {
         wiring = wired
     }
 
-    /** The analyzers whose analysis of this snapshot has gone into a reply. */
+    /** The analyzers whose results for this snapshot have been reported in a reply. */
     val folded = mutableSetOf<String>()
 
-    /** The findings those analyses say the session introduced that no reply has had room for yet, each with its key. */
+    /** Introduced findings that have not yet fit in a reply, each with its key. */
     val untold = mutableListOf<Pair<Finding, String>>()
 
-    /** Whether each analysis of this snapshot is the one [other] has, or has finished with what that one finished with. */
+    /** Whether each analysis is shared with [other] or has completed with the same result. */
     fun agrees(other: Snapshot): Boolean =
         analyses.keys == other.analyses.keys &&
             analyses.all { (analyzer, mine) ->
@@ -199,19 +199,19 @@ internal class FileState(
     /** The subagent that last changed the file and has not stopped, or null when the file is the session's own agent's. */
     var owner: String? = null
 
-    /** The findings the agent has been told about, by key. One that is gone when a turn ends is forgotten, so it is told again if it comes back. */
+    /** Reported findings by key. Findings absent at turn end are forgotten and reported again if they return. */
     val delivered = mutableSetOf<String>()
 
-    /** Whether its analyses are to be planned again off the events' threads, and that has not begun. */
+    /** Whether background replanning is requested but has not begun. */
     var queued = false
 
     /** Whether the sync its analysis depends on is to be asked for when its analyses are next planned off the events' threads. */
     var needed = false
 
-    /** Ends once the planning last asked for off the events' threads has ended. */
+    /** Completes when the latest requested background planning finishes. */
     var upkeep: CompletableFuture<Unit> = CompletableFuture.completedFuture(Unit)
 
-    /** What a reply about the file may wait for: that planning, and then the analyses of the file as it was and as it is. */
+    /** Work a reply may wait for: background planning, then baseline and current analyses. */
     fun outstanding(): List<CompletableFuture<*>> =
         if (upkeep.isDone) listOfNotNull(baseline, current).flatMap { it.analyses.values }.filter { !it.isDone } else listOf(upkeep)
 }
@@ -268,7 +268,7 @@ internal class Shells {
     private val spans = ArrayDeque<Span>()
     private var open = 0
 
-    /** Notes that a command started [at] then. */
+    /** Records a command starting at [at]. */
     @Synchronized
     fun began(at: Instant) {
         if (open == 0) {
@@ -300,7 +300,7 @@ internal class Shells {
         }
     }
 
-    /** Whether a command was running [at] then. */
+    /** Whether a command was running at [at]. */
     @Synchronized
     fun covers(at: Instant): Boolean =
         spans.any { it.start <= at && it.end?.let { end -> at <= end } != false }
@@ -589,5 +589,5 @@ internal fun introduced(current: List<Finding>, currentText: String, baseline: L
 /** How long after its last event a session still keeps the files it edited from other sessions: an ended session is quiet. */
 private val EDITOR_QUIET = Duration.ofMinutes(5)
 
-/** How many spans of a session's shell commands in one checkout are kept apart. */
+/** How many shell-command spans are stored separately per session and checkout. */
 private const val MAX_SPANS = 64

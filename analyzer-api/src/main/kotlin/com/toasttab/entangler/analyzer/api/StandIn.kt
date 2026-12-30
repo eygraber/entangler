@@ -17,7 +17,7 @@ package com.toasttab.entangler.analyzer.api
 
 import java.nio.file.Path
 
-/** What an analyzer says of the Gradle tasks that run it, and of how far it says here what they say. */
+/** Describes the Gradle tasks that run an analyzer and how fully the analyzer reproduces their results. */
 interface StandIn {
     /**
      * What an agent is told the analyzer leaves to its tasks, as sentences that follow "One exception:", or null when it
@@ -33,7 +33,7 @@ interface StandIn {
     val also: String?
         get() = null
 
-    /** Whether the analyzer says here what its tasks in [project] say. A task that runs one that does not is not stood in for. */
+    /** Whether the analyzer reproduces its tasks’ results in [project]. A task is covered only if every analyzer it runs does. */
     fun able(project: ProjectWiring): Boolean =
         true
 
@@ -63,6 +63,6 @@ interface StandIn {
     fun leftBehind(root: Path, deleted: List<String>): List<String> =
         emptyList()
 
-    /** An analyzer that says all its tasks say and leaves nothing to them. */
+    /** An analyzer that reproduces all its tasks’ results and leaves nothing to them. */
     object Whole : StandIn
 }

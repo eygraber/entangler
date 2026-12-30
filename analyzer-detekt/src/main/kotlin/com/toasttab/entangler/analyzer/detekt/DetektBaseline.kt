@@ -19,7 +19,9 @@ import com.toasttab.entangler.analyzer.api.BaselineIndex
 import com.toasttab.entangler.analyzer.api.baselineSpans
 import com.toasttab.entangler.analyzer.api.find
 
-/** Where the entries of the detekt baseline [bytes] are. An entry is an id, listed under the file it names between its first two colons. */
+/**
+ * Indexes detekt baseline [bytes] by file. Each entry is an id whose file name appears between its first two colons.
+ */
 internal fun detektBaseline(bytes: ByteArray): BaselineIndex {
     val spans =
         baselineSpans(bytes, { bytes.find(ID_OPEN, it) }, ID_CLOSE) { at, end ->

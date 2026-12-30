@@ -42,7 +42,7 @@ import kotlin.io.path.writeText
 
 private const val MARK = "/@entangler-checkout@"
 
-/** Reports the line that says `flagged` and corrects nothing. */
+/** Reports the line containing `flagged` and corrects nothing. */
 private class Flagging : FormatterStep {
     override fun getName(): String =
         "flagging"
@@ -97,7 +97,7 @@ private class Unreporting : FormatterStep {
         Unit
 }
 
-/** Puts the content of [read] in front of the file's. */
+/** Prepends the content of [read] to the file's content. */
 private class Heading(
     private val read: File
 ) : FormatterStep {
@@ -111,7 +111,7 @@ private class Heading(
         Unit
 }
 
-/** Answers with what the file it is handed holds, whatever content comes with it. */
+/** Returns the supplied file's content, regardless of the supplied content. */
 private class Reading : FormatterStep {
     override fun getName(): String =
         "reading"
@@ -123,7 +123,7 @@ private class Reading : FormatterStep {
         Unit
 }
 
-/** Puts the path of the file it is handed in front of the content. */
+/** Prepends the supplied file's path to the content. */
 private class Naming : FormatterStep {
     override fun getName(): String =
         "naming"
@@ -135,7 +135,7 @@ private class Naming : FormatterStep {
         Unit
 }
 
-/** Puts what [read] held when the step first ran in front of the content. */
+/** Prepends the content of [read] from the step's first run. */
 private class Remembering(
     private val read: File
 ) : FormatterStep {
@@ -214,7 +214,7 @@ private fun request(content: String, steps: List<SpotlessSettings.Step>, root: P
 private fun ask(content: String, steps: List<SpotlessSettings.Step>, root: Path = Path.of("/checkout"), ending: String = "\n"): ToolReply =
     SpotlessTool().analyze(request(content, steps, root, ending))
 
-/** What the steps report and cannot correct. */
+/** Lints the steps report and cannot correct. */
 private val ToolReply.lints: List<ToolFinding>
     get() = findings.filter { it.severity == UNCORRECTED }
 

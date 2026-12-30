@@ -29,7 +29,7 @@ import kotlinx.serialization.json.JsonObject
 
 /**
  * Devin. Every hook goes through the launcher, because Devin supports command and prompt hooks only. Local CLI and Desktop read
- * user-level hooks from `~/.config/devin/config.json`; cloud sessions load the same hook definitions from a plugin's `hooks.json`.
+ * user-level hooks from `~/.config/devin/config.json`; cloud sessions load the same definitions from a plugin's `hooks.json`.
  * A held stop uses `decision: block` with a reason. A person who has both the user-level hooks and a plugin that carries them
  * gets every event twice, so each event is marked with the tool call or prompt it belongs to.
  */
@@ -70,7 +70,7 @@ class Devin : HookHarness() {
         }
 }
 
-/** What in a payload tells one event from another: the tool call, the prompt being answered, and how the session began. */
+/** Event identifiers from a payload: the tool call, prompt being answered and session origin. */
 @Serializable
 private class Told @SkippedByGeneratedSerializer constructor() {
     @SerialName("tool_use_id")

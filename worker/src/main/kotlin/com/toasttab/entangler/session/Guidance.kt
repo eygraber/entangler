@@ -54,10 +54,10 @@ import kotlin.concurrent.withLock
 import kotlin.io.path.notExists
 
 /**
- * Decides what each hook event starts, waits for and says.
+ * Determines the work each hook event starts and waits for, and the content of its reply.
  *
  * Analysis starts as early as the content is known: on read, and before an edit runs. A reply carries only findings the session's
- * own changes introduced and that it has not been told about. Whatever is not ready when a reply is due goes out with a later one.
+ * own changes introduced and that it has not been told about. Results not ready when a reply is due go out with a later one.
  *
  * A session works in every checkout it edits a file in or names in a shell command, not only the one it was started in. After a
  * shell command each checkout it concerns is looked at for files the command changed or committed, off the event's thread. A file
@@ -74,7 +74,7 @@ import kotlin.io.path.notExists
  *
  * @param launcher the command that checks and formats files, which the advice names
  * @param heardWithin how long after an event arrives its reply is still read
- * @param clock the time of day, which the event log and the spans of shell commands are kept by
+ * @param clock the wall clock used for event logs and shell-command spans
  */
 internal class Guidance(
     private val worktrees: Worktrees,
@@ -944,7 +944,7 @@ internal class Guidance(
         Told(state.relPath, state.worktree.root.resolve(state.relPath), finding)
 }
 
-/** How many files' analyses are planned at once off the events' threads. */
+/** The maximum number of files planned concurrently in the background. */
 private const val PLANS_AT_ONCE = 4
 
 /** What the event log names as late when a file's analyses were yet to be planned as a reply was due. */

@@ -37,7 +37,7 @@ private val REWRITING = listOf("lintFix", "updateLintBaseline")
 /** The lint tasks that hold the lint tool they run. */
 private val RUNNING = listOf("AndroidLintAnalysisTask", "AndroidLintTask")
 
-/** The configuration the Android Gradle plugin resolves lint through, by the name the plugin gives it. */
+/** The name of the configuration the Android Gradle plugin uses to resolve lint. */
 private const val LINT_TOOL = "androidLintTool"
 
 /** Reads a project's Android lint: its version, settings, checks and the jars it runs from. */
@@ -80,7 +80,7 @@ class LintReader : SectionReader {
  * A project's Android lint.
  *
  * @param usual the variants the project's `lint` task runs
- * @param variants the variants the project analyzes with lint, as the names of the tasks that do have them
+ * @param variants the variants the project analyzes with lint, keyed by the names of tasks that specify variants
  */
 private class Lint(
     private val model: Entry,
@@ -128,7 +128,7 @@ private val GROOVY: List<String> =
 
 private const val IN_JAR = "jar:file:"
 
-/** The version of the Android Gradle plugin whose class loader loaded the type of [task], or null when it does not say. */
+/** The Android Gradle plugin version from the class loader that loaded the type of [task], or null if unavailable. */
 private fun ProjectReader.agp(task: String): String? =
     try {
         classes.getValue(task).classLoader.loadClass("com.android.Version").getField("ANDROID_GRADLE_PLUGIN_VERSION").get(null) as String?

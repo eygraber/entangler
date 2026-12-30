@@ -135,7 +135,7 @@ class NoRawJson(
         }
     }
 
-    /** The names an import gives the library's tree types and functions in the file, each with the name it has in the library. */
+    /** Maps imported names of the library's tree types and functions to their original library names. */
     private fun names(directive: KtImportDirective): List<Pair<String, String>> {
         val name = directive.importedFqName?.asString() ?: return emptyList()
         val short = name.substringAfterLast('.')
@@ -151,7 +151,7 @@ class NoRawJson(
         found(element, "A check or cast to $name reads into a JSON tree.", DECODE)
     }
 
-    /** The tree type [reference] names, itself or as nullable, and not as an argument of another type. */
+    /** The tree type named by [reference], including nullable types but excluding type arguments. */
     private fun type(reference: KtTypeReference): String? {
         val element = reference.typeElement
         val user = (element as? KtNullableType)?.innerType as? KtUserType ?: element as? KtUserType ?: return null
@@ -181,7 +181,7 @@ class NoRawJson(
             else -> null
         }
 
-    /** The type the nearest enclosing declaration of [expression]'s name states, or null when it states none. */
+    /** The explicit type of the nearest enclosing declaration for [expression]'s name, or null if it has none. */
     private fun declared(expression: KtSimpleNameExpression): KtTypeReference? {
         val name = expression.getReferencedName()
         val before = { property: KtProperty -> property.name == name && property.textOffset < expression.textOffset }
@@ -222,7 +222,7 @@ class NoRawJson(
             else -> false
         }
 
-    /** Whether [expression] is the null node or an empty one that a parameter or a property has when it is given none. */
+    /** Whether [expression] is a null or empty node used as a parameter default or property initializer. */
     private fun defaults(expression: KtExpression): Boolean {
         val parent = expression.parent
         val empty = expression !is KtCallExpression || expression.valueArguments.singleOrNull()?.text in EMPTY

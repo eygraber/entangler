@@ -21,7 +21,7 @@ import java.time.InstantSource
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Where something long-lived is kept between requests. [key] names what it is built from. */
+/** A long-lived value kept between requests. [key] identifies its inputs. */
 open class Place(
     val key: String
 ) {
@@ -88,7 +88,7 @@ class Places<P : Place>(
     fun release(keys: Collection<String>): Int =
         keys.mapNotNull(places::get).count { it.users.get() == 0 && evict(it) }
 
-    /** Every place there is, in use or not. */
+    /** All places, including those in use. */
     fun all(): Collection<P> =
         places.values
 

@@ -15,9 +15,9 @@
 
 package com.toasttab.entangler.analyzer.api
 
-/** What formatting a file came to. */
+/** The result of formatting a file. */
 sealed interface Formatting {
-    /** No formatter of the build covers the file. */
+    /** No formatter in the build covers the file. */
     data object NotCovered : Formatting
 
     /** The formatter covers the file and could not format it, for [reason]. */

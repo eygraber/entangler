@@ -35,8 +35,8 @@ import javax.xml.transform.stream.StreamResult
  * from the module's own manifests, and for a module that is not a library from those of everything it depends on.
  *
  * @property text the manifest
- * @property unsure why it may not be what a build would merge from the manifests as they are now, or null when it is that
- * @property reads the files that decide it, whether or not they exist
+ * @property unsure why it may differ from a build's merge of the current manifests, or null when it matches
+ * @property reads the files that determine the manifest, whether or not they exist
  */
 internal class LintManifest(
     val text: String,
@@ -85,7 +85,7 @@ private fun bare(facts: ManifestFacts): String =
     withFacts("<manifest/>", facts)
 
 /**
- * The manifest [text] with the package and SDK levels of [facts], as a build's merge leaves them there whatever the manifest
+ * The manifest [text] with the package and SDK levels of [facts], which a build's merge uses regardless of what the manifest
  * itself says. Throws when [text] is not a manifest.
  */
 internal fun withFacts(text: String, facts: ManifestFacts): String {

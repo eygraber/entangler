@@ -52,7 +52,7 @@ private const val INSTALLED =
   }
 }"""
 
-/** The settings [text] holds, as a Claude Code home has them. */
+/** The Claude Code home settings in [text]. */
 private fun settings(text: String): JsonObject =
     Json.parseToJsonElement(text).jsonObject
 

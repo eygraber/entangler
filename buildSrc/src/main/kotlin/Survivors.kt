@@ -40,20 +40,20 @@ internal data class Mutant(
     val caught: Boolean
 )
 
-/** A line of a module's list of survivors: so many of [change] survive, for [reason]. */
+/** An entry in a module's survivor list: the count of survivors of [change] and the [reason] for accepting them. */
 internal data class Listed(
     val change: Change,
     val count: Int,
     val reason: String
 )
 
-/** A run's survivors set against a list: those the list does not have, and those it has that nobody has judged. */
+/** A run's survivors grouped into unlisted entries and listed entries awaiting a decision. */
 internal class Compared(
     val unlisted: List<Mutant>,
     val open: List<Mutant>
 )
 
-/** The changes the report [xml] of a PIT run holds. */
+/** Reads changes from a PIT run's [xml] report. */
 internal fun mutants(xml: File): List<Mutant> {
     val changes = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml).getElementsByTagName("mutation")
     return (0 until changes.length).map { index ->
@@ -74,7 +74,7 @@ internal fun mutants(xml: File): List<Mutant> {
     }
 }
 
-/** The entries the text of a list holds. Throws on a line that is not one, saying which. */
+/** Parses survivor entries from [text]. Throws on an invalid line and includes that line in the error. */
 internal fun listed(text: String): List<Listed> =
     text.lines().filter { it.isNotBlank() }.map { line ->
         val fields = line.split('\t')
@@ -85,7 +85,7 @@ internal fun listed(text: String): List<Listed> =
         Listed(Change(fields[0], fields[1], fields[2], fields[3], fields[4]), count, fields[REASON])
     }
 
-/** A list's text: a line for each of [entries], in the order of what they change. */
+/** Formats [entries] as one line per entry, sorted by change. */
 internal fun written(entries: List<Listed>): String =
     entries.sortedBy { it.change }.joinToString("") { entry ->
         val change = entry.change
@@ -94,7 +94,7 @@ internal fun written(entries: List<Listed>): String =
 
 /**
  * The survivors among [mutants] that [list] does not account for. Where more of a change survive than its entry counts, all
- * of them are unlisted, since nothing says which of them the entry was written for.
+ * of them are unlisted because the entry does not identify individual survivors.
  */
 internal fun compared(mutants: List<Mutant>, list: List<Listed>): Compared {
     val entries = list.associateBy { it.change }
@@ -105,9 +105,9 @@ internal fun compared(mutants: List<Mutant>, list: List<Listed>): Compared {
 }
 
 /**
- * [list] as the run that made [mutants] leaves it. An entry whose change still survives keeps its reason with the number
- * that survive now, a change that survives without an entry gets one that is open, and an entry none of whose changes
- * survive is gone. A run of [every] class decides the whole list. One of some classes leaves the entries of the others.
+ * Updates [list] from [mutants]. Existing survivors keep their reasons with updated counts, new survivors get open entries,
+ * and entries with no survivors are removed. If [every] is true, updates the whole list; otherwise, preserves entries for
+ * classes outside the run.
  */
 internal fun recorded(mutants: List<Mutant>, list: List<Listed>, every: Boolean): List<Listed> {
     val changed = mutants.mapTo(mutableSetOf()) { it.change.type }
@@ -132,7 +132,7 @@ private fun judged(reason: String): Boolean =
 /** Marks an entry as not decided yet. */
 internal const val OPEN = "open"
 
-/** What an entry that has been judged says first, before why. */
+/** Accepted reason prefixes, followed by an explanation. */
 private val JUDGEMENTS = listOf("generated", "unobservable", "environment")
 private val UNCAUGHT = setOf("SURVIVED", "NO_COVERAGE")
 private const val COUNT = 5

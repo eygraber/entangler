@@ -85,9 +85,9 @@ class Apart(
 )
 
 /**
- * What tells the compile classpaths of a project's variants apart.
+ * Differences between the compile classpaths of a project’s variants.
  *
- * @property from the usual variant, which the others are told apart from, as the build names its configurations
+ * @property from the usual variant used for comparison, using the build’s configuration names
  * @property kinds for the main sources as `main` and the unit tests as `test`, each other variant that compiles against
  * something else than the usual one, by the variant's name
  */
@@ -100,7 +100,7 @@ class VariantsApart(
 }
 
 /**
- * Where what a project's sources compile against is described.
+ * Descriptions of a project’s compile classpaths.
  *
  * @property models where the project's build writes its lint models, relative to the checkout, the usual variant first
  * @property libraries what the project's sources compile against now where a lint model does not say, by kind of source set:
@@ -191,7 +191,7 @@ class ProjectWiring(
     fun named(task: String): String =
         "${path.trimEnd(':')}:$task$elsewhere"
 
-    /** What the [SectionParser] with [id] made of the section the project reported for it, or null when it reported none. */
+    /** The section parsed by the [SectionParser] with [id], or null when the project reported none. */
     fun section(id: String): Any? =
         sections[id]
 }

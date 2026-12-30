@@ -21,7 +21,7 @@ import com.toasttab.entangler.analyzer.api.ResolvedTool
 import com.toasttab.entangler.analyzer.api.Tooling
 import com.toasttab.entangler.analyzer.api.Versioned
 
-/** What a build resolves for lint. */
+/** The dependencies a build resolves for lint. */
 internal object LintTooling : Tooling {
     override fun tools(project: ProjectWiring): List<ResolvedTool> =
         listOfNotNull(project.lint?.let { ResolvedTool(LINT, it.runs, it.classpath, it.unable) })
@@ -38,7 +38,7 @@ internal object LintTooling : Tooling {
 internal fun lintVersion(agp: String): String? =
     agp.substringBefore('.').toIntOrNull()?.let { "${it + AGP_TO_LINT_MAJOR}.${agp.substringAfter('.')}" }
 
-/** The lint version the project runs: the one its build names, else the one of its Android Gradle plugin. */
+/** The lint version the project runs: the version its build specifies, or its Android Gradle plugin's default. */
 internal val LintWiring.runs: String?
     get() = version ?: agp?.let(::lintVersion)
 

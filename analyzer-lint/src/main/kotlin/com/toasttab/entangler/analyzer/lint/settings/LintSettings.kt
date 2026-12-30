@@ -16,19 +16,19 @@
 package com.toasttab.entangler.analyzer.lint.settings
 
 /**
- * What lint is told for one file besides the file, which writes its report where [args] say.
+ * Inputs supplied to lint alongside one file. Lint writes its report to the location specified by [args].
  *
  * @property args lint's command line
- * @property report where that command line has lint write its report
+ * @property report the report destination specified by the command line
  * @property empty an existing empty directory
  * @property beside other Kotlin files of the module, which lint reads as source in place of their compiled classes
  * @property checkTestSources whether every check also runs on test sources, as the build's lint options say
  * @property everyResource whether the lint project lists every XML resource file its module's checks across resources read
  * @property manifestUnsure why the manifest the lint project lists may not be the one a build would merge for the module, or
  * null when it is that
- * @property sourceSet what kind of sources lint takes a Kotlin file for, by the name lint has for the kind
+ * @property sourceSet the Kotlin file's source type, using lint's name for it
  * @property resources the directories lint looks the module's resources up in for a Kotlin file
- * @property resourcesStamp names what [resources] hold
+ * @property resourcesStamp identifies the contents of [resources]
  * @property partial the directory the lint project names for partial results, when lint analyzes the file with none of
  * [resources] and reports against them afterwards, as a build's lint task does for test sources and test fixtures, or null
  * when one run of lint does both

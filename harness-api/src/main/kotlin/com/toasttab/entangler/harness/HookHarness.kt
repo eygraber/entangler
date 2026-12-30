@@ -24,31 +24,31 @@ import kotlinx.serialization.json.JsonObject
 import java.nio.file.Path
 
 /**
- * A harness that speaks the hook format Claude Code defined and Codex took over. A payload names the event, the session, its
- * directory and the tool call, and a hook prints a JSON object. A harness that speaks it says what each of its tools does.
+ * A harness using the hook format defined by Claude Code and adopted by Codex. Payloads identify the event, session, directory
+ * and tool call; hooks print JSON objects. Implementations describe each tool's behavior.
  */
 abstract class HookHarness : Harness {
     /**
-     * What the call of [tool] with [input] does. The input's shape is the harness's own: it decodes the tools it knows with
-     * [decode], or with [shell], [read], [write], [edit] and [multiEdit] for those that take what Claude Code's tools do.
+     * Describes the call to [tool] with [input]. Decodes harness-specific inputs with [decode], or uses [shell], [read],
+     * [write], [edit] and [multiEdit] for inputs shaped like Claude Code's.
      */
     protected abstract fun call(tool: String, input: JsonObject): ToolCall
 
     /**
-     * Whether what holds a turn is printed as context for the agent to act on. Otherwise it is printed as a refusal to let the
-     * turn end, which a harness may show the person as an error.
+     * Whether to print a hold as context for the agent. Otherwise, prints a refusal to end the turn, which the harness may show
+     * the person as an error.
      */
     protected open val holdsWithContext = false
 
     /**
-     * What tells the event [payload] describes from any other of its moment in the session, or null when the harness's events
-     * carry nothing of the kind. A harness that can load the same hooks from two places gives one, and the worker then
-     * answers the second telling of an event with nothing.
+     * Identifies the event in [payload] among events at the same moment in the session, or returns null if no identifier is
+     * available. Harnesses that can load hooks from two places provide an identifier so the worker returns an empty reply for
+     * duplicate events.
      */
     protected open fun mark(payload: HookPayload): String? =
         null
 
-    /** [input] as [shape] describes it, with fields the shape does not name ignored, or null when it is not of that shape. */
+    /** Decodes [input] as [shape], ignoring unknown fields, or returns null if the input does not match. */
     protected fun <T> decode(shape: DeserializationStrategy<T>, input: JsonObject): T? =
         try {
             FORMAT.decodeFromJsonElement(shape, input)
@@ -56,28 +56,28 @@ abstract class HookHarness : Harness {
             null
         }
 
-    /** The call of a tool that runs the shell command [input] holds as `command`. */
+    /** Describes a shell call using `command` from [input]. */
     protected fun shell(input: JsonObject): ToolCall =
         decode(ShellInput.serializer(), input)?.let { ToolCall.Shell(it.command) } ?: ToolCall.Shell(null)
 
-    /** The call of a tool that reads the file [input] names as `file_path`. */
+    /** Describes a read of `file_path` from [input]. */
     protected fun read(input: JsonObject): ToolCall =
         path(input)?.let(ToolCall::Read) ?: ToolCall.Other
 
-    /** The call of a tool that writes `content` to the file [input] names as `file_path`. */
+    /** Describes a write of `content` to `file_path` from [input]. */
     protected fun write(input: JsonObject): ToolCall {
         val written = decode(WriteInput.serializer(), input)
         return if (written?.path != null && written.content != null) ToolCall.Write(written.path, written.content) else change(input)
     }
 
-    /** The call of a tool that replaces `old_string` with `new_string` in the file [input] names as `file_path`. */
+    /** Describes a replacement of `old_string` with `new_string` in `file_path` from [input]. */
     protected fun edit(input: JsonObject): ToolCall {
         val edited = decode(EditInput.serializer(), input)
         val replacement = edited?.replacement()
         return if (edited?.path != null && replacement != null) ToolCall.Edit(edited.path, listOf(replacement)) else change(input)
     }
 
-    /** The call of a tool that makes the replacements [input] lists as `edits` in the file it names as `file_path`. */
+    /** Describes the replacements in `edits` for `file_path` from [input]. */
     protected fun multiEdit(input: JsonObject): ToolCall {
         val edited = decode(MultiEditInput.serializer(), input)
         val replacements = edited?.edits?.map { it.replacement() }

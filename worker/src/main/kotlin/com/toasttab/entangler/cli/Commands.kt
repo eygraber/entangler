@@ -27,7 +27,7 @@ import java.nio.file.Path
 import java.time.Duration
 
 /**
- * The launcher's commands. Each arrives as a line of words, and what it returns is what the launcher prints.
+ * Handles launcher commands supplied as lines of words and returns the text the launcher prints.
  *
  * @param userHome the home directory of the person whose harnesses the install commands configure
  */
@@ -44,7 +44,7 @@ internal class Commands(
     private val format: Format,
     private val harnesses: List<Harness>,
 ) {
-    /** Answers the command of [words]. Only `stop` gives a status for the worker to end with. */
+    /** Handles the command in [words]. Only `stop` returns an exit status for the worker. */
     fun run(words: List<String>): Reply =
         if (words.firstOrNull() == "stop") Reply("stopping\n", 0) else Reply(answer(words))
 
@@ -83,7 +83,7 @@ internal class Commands(
         return if (mode == null) "expected one of ${Mode.entries.joinToString(" ") { it.name.lowercase() }}\n" else "${mode.name.lowercase()}\n"
     }
 
-    /** Syncs the Gradle wiring of the checkout that holds [path], and says what came of each of its builds. */
+    /** Syncs the Gradle wiring of the checkout containing [path] and reports the result for each build. */
     private fun sync(path: Path): String {
         val worktree = worktrees.at(path) ?: return outside(path)
         return wirings.sync(worktree)
@@ -92,7 +92,7 @@ internal class Commands(
     private fun installer(): Install =
         Install(home, userHome, harnesses)
 
-    /** Has the harnesses named, or every one when none is, send the events of every session to this worker. */
+    /** Configures the named harnesses, or all harnesses when none are named, to send every session's events to this worker. */
     private fun install(words: List<String>): String {
         val install = installer()
         install.link()?.let { return "$it\n" }
@@ -103,18 +103,18 @@ internal class Commands(
         return said(written + STARTS)
     }
 
-    /** What an installation step printed, each line once. */
+    /** Output from an installation step, with duplicate lines removed. */
     private fun said(results: List<String>): String =
         results.flatMap { it.lines() }.filter(String::isNotEmpty).distinct().joinToString("") { "$it\n" }
 }
 
-/** What a command answers: the [text] the launcher prints and, when the command ends the worker, the [exit] status its process ends with. */
+/** A command result: the [text] the launcher prints and the [exit] status when the command stops the worker. */
 internal class Reply(
     val text: String,
     val exit: Int? = null,
 )
 
-/** What a command says of a path it cannot work on. */
+/** The message for a path the command cannot process. */
 internal fun outside(path: Path): String =
     "$path: not in a git checkout with a Gradle wrapper\n"
 

@@ -36,13 +36,11 @@ import kotlin.io.path.isExecutable
 import kotlin.io.path.writeText
 
 /**
- * What a model that is no model says, turn by turn, to the session `agent-session` runs, as fixtures of llmposter, which
- * answers a harness in a model's place. The session writes the scratch file with what the analyzers object to and says it is
- * done. The turn after that is answered only when the request carries what entangler holds a stop with, that the file has
- * findings, upon which the script writes the file the analyzers pass. A request without it is answered by no fixture, and the
- * session fails.
+ * llmposter fixtures that supply scripted model responses to `agent-session`. The session writes a scratch file with
+ * analyzer findings and says it is done. The next turn matches only a request containing entangler's stop message that the
+ * file has findings, then writes a file that passes analysis. Without the message, no fixture matches and the session fails.
  *
- * The harness's shell tool is called [shell], and a call of it says what it is for when [described]. No turn follows one
+ * The harness's shell tool is called [shell]; calls include a description when [described]. No turn follows one
  * tool call with another: llmposter 0.5.0 refuses a request whose last two user messages are both tool results.
  */
 internal fun script(shell: String, described: Boolean): Script {
@@ -59,7 +57,7 @@ internal fun script(shell: String, described: Boolean): Script {
     )
 }
 
-/** The shell command that leaves the scratch file holding [content]. */
+/** The shell command that writes [content] to the scratch file. */
 internal fun written(content: String): String =
     "cat > ${Scratch.RELATIVE} <<'$HEREDOC'\n$content$HEREDOC"
 
@@ -69,12 +67,12 @@ private fun turn(shell: String, from: String, to: String, carrying: String?, res
 private fun called(shell: String, command: String, description: String?): Response =
     Response(toolCalls = listOf(Called(shell, Arguments(command, description))))
 
-/** llmposter's fixtures: the turns it answers with. */
+/** llmposter's scripted response fixtures. */
 @Serializable
 internal class Script(
     val fixtures: List<Turn>
 ) {
-    /** The fixtures as the text of llmposter's file. */
+    /** The fixtures serialized in llmposter's file format. */
     fun text(): String =
         Json.encodeToString(serializer(), this)
 }
@@ -91,7 +89,7 @@ internal class Turn(
     val response: Response,
 )
 
-/** The requests a turn answers: those that offer the tool [toolSchema] and, when given, hold what [bodyJsonpath] finds. */
+/** Requests matched by a turn: those offering [toolSchema] and, when specified, matching [bodyJsonpath]. */
 @Serializable
 internal class Match(
     @SerialName("tool_schema") val toolSchema: String,
@@ -106,7 +104,7 @@ internal class Scenario(
     @SerialName("set_state") val setState: String,
 )
 
-/** What the model says: [content], or the tools it calls. */
+/** A model response: [content] or tool calls. */
 @Serializable
 internal class Response(
     val content: String? = null,
@@ -187,7 +185,7 @@ internal class ScriptedModel(
     private val port = ServerSocket(0).use { it.localPort }
     private val process: Process
 
-    /** Where the model answers. */
+    /** The model's endpoint. */
     val origin = "http://127.0.0.1:$port"
 
     init {
@@ -229,7 +227,7 @@ internal fun scriptedHome(directory: Path, settings: JsonObject) {
     directory.resolve("settings.json").writeText(settings.toString())
 }
 
-/** The settings of the Claude Code home entangler is installed for, which [environment] names or is `.claude` under [userHome]. */
+/** Settings from the Claude Code home named by [environment], or `.claude` under [userHome], where entangler is installed. */
 internal fun installedSettings(environment: Map<String, String>, userHome: String): Path =
     Path.of(environment["CLAUDE_CONFIG_DIR"] ?: "$userHome/.claude").resolve("settings.json")
 
@@ -253,7 +251,7 @@ internal fun onPath(environment: Map<String, String>, name: String): Path? =
         .map { Path.of(it).resolve(name) }
         .firstOrNull { it.isExecutable() }
 
-/** What Claude Code calls its shell tool. */
+/** The name of Claude Code's shell tool. */
 internal const val CLAUDE_SHELL = "Bash"
 private const val SCENARIO = "agent-session"
 private const val HEREDOC = "ENTANGLER_REGRESSION"

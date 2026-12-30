@@ -30,11 +30,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
 /**
- * OpenCode, the coding agent. It has no hooks to configure and loads plugins, so what is installed is a plugin of this
- * tool's own, which runs the launcher for each hook with a payload in the hook format and gives the model what the launcher
- * prints. OpenCode gives the model nothing to read before a tool call, so the agent reads nothing then. A held stop is a
- * refusal with a reason, which the plugin continues the session on. A subagent is a session another session started, and
- * the plugin tells of it as that session's subagent.
+ * OpenCode, the coding agent. Installs a plugin that runs the launcher for each hook with a payload in the hook format and
+ * passes its output to the model. OpenCode cannot provide context before a tool call. A held stop returns a refusal with a
+ * reason, which the plugin uses to continue the session. The plugin reports a session started by another session as its
+ * subagent.
  */
 class OpenCode : HookHarness() {
     override val name = "opencode"
@@ -76,7 +75,7 @@ class OpenCode : HookHarness() {
         decode(FileInput.serializer(), input)?.path?.let { ToolCall.Change(listOf(it)) } ?: ToolCall.Other
 }
 
-/** What in a payload tells one tool call from another. */
+/** The tool call identifier from a payload. */
 @Serializable
 private class Told @SkippedByGeneratedSerializer constructor() {
     @SerialName("tool_use_id")

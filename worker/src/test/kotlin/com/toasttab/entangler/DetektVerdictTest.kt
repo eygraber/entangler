@@ -59,8 +59,8 @@ private fun erring(vararg errors: CompileError): ToolReply =
     ToolReply(ToolOutcome.TOLD, null, emptyList(), errors.toList(), null, true)
 
 /**
- * detekt with type resolution over a synced `app` module whose classes are in one directory, with a tool half that replies
- * what a test says.
+ * detekt with type resolution over a synced `app` module whose classes are in one directory, with test-controlled tool
+ * responses.
  */
 private class TypedDetekt {
     val engine = SyncedEngine(ROOT_PROJECT, TYPED_APP.format(CLI))

@@ -163,7 +163,7 @@ internal object Host : Machine {
         fun end() {
             killed.set(true)
             process.descendants().forEach { it.destroyForcibly() }
-            // Process.destroyForcibly closes the streams, with what the agent printed and nothing has read yet.
+            // Process.destroyForcibly closes the streams, discarding unread agent output.
             process.toHandle().destroyForcibly()
         }
         val ending = overdue(::end)

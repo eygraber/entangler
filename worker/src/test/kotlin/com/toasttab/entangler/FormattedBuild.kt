@@ -83,8 +83,7 @@ internal fun publish(
 }
 
 /**
- * A Maven repository in a directory of its own that publishes ktlint as this build fetched it, each jar under a name of its own,
- * so that a build resolves ktlint from it without a network.
+ * A local Maven repository containing the ktlint jars fetched by this build, each under a distinct name, for offline resolution.
  */
 internal val ktlintRepository: Path by lazy {
     val repository = Files.createTempDirectory("ktlint-repository").toRealPath()
@@ -99,8 +98,8 @@ internal val ktlintRepository: Path by lazy {
 internal val DETEKT_VERSION: String = System.getProperty("entangler.detekt")
 
 /**
- * A Maven repository in a directory of its own that publishes detekt's command line as this build fetched it, each jar under a
- * name of its own, so that a build resolves the detekt its plugin runs from it without a network.
+ * A local Maven repository containing the detekt CLI jars fetched by this build, each under a distinct name, so the plugin
+ * can resolve detekt offline.
  */
 internal val detektRepository: Path by lazy {
     val repository = Files.createTempDirectory("detekt-repository").toRealPath()
@@ -115,17 +114,16 @@ internal val detektRepository: Path by lazy {
 /**
  * A build whose root project is a Kotlin project that runs detekt and, through Spotless, ktlint with [ruleSet], a limit on line
  * length that the build sets and a rule that its `.editorconfig` turns off. A second format tidies text files and a third puts
- * [HEADER] on others. Its repositories
- * are [ktlintRepository] and a directory of its own that publishes `com.example:rules:1.0`. It also adds a jar to every
- * configuration named for Spotless, as builds did to hand Spotless a rule set before Spotless 8.5.0 stopped creating such
- * configurations. Its `other` project has Spotless and nothing else, so nothing has set up its format before a sync asks.
+ * [HEADER] on others. Its repositories are [ktlintRepository] and a local directory publishing `com.example:rules:1.0`.
+ * It also adds a jar to every configuration named for Spotless, as builds did to hand Spotless a rule set before Spotless
+ * 8.5.0 stopped creating such configurations. Its `other` project has Spotless and nothing else, so nothing has set up its format before a sync asks.
  */
 internal class FormattedBuild(
     ruleSet: String
 ) {
     val root: Path = Files.createTempDirectory("formatted").toRealPath()
 
-    /** Where a sync writes what the projects report. */
+    /** The directory where a sync writes project reports. */
     val reported: Path = root.resolve("reported")
 
     init {
@@ -192,21 +190,21 @@ internal class FormattedBuild(
         publish(root.resolve("built"), "com.example", "rules", "1.0", null, emptyList())
     }
 
-    /** Gradle running the sync script in this build, which writes into [reported]. */
+    /** Runs Gradle with this build's sync script, writing to [reported]. */
     fun sync(vararg more: String): GradleRunner =
         syncOf(root, reported, *more)
 
-    /** The text of every file the last sync wrote, by its path under [reported]. */
+    /** The text of each file written by the last sync, keyed by its path under [reported]. */
     fun reportedFiles(): Map<String, String> =
         Files.walk(reported).use { files ->
             files.filter(Files::isRegularFile).toList().associate { reported.relativize(it).toString() to it.readText() }
         }
 
-    /** What the root project reported at the last sync. */
+    /** The root project's report from the last sync. */
     fun rootProject(): ProjectWiring =
         WiringReader(builtIn.parsers).project("", ProjectReport.of(parseObject(reported.resolve("%.json").readText())!!))
 
-    /** What the `other` project reported at the last sync. */
+    /** The `other` project's report from the last sync. */
     fun otherProject(): ProjectWiring =
         WiringReader(builtIn.parsers).project("", ProjectReport.of(parseObject(reported.resolve("%other.json").readText())!!))
 
@@ -235,7 +233,7 @@ internal class FormattedRepository {
     fun linked(): Worktree =
         linkedTo(build.root)
 
-    /** [content] as the file at [relPath] of [checkout], which is also written there: ktlint is given a file that exists. */
+    /** Returns [content] as the file at [relPath] in [checkout] and writes it there so ktlint receives an existing file. */
     fun target(checkout: Worktree, relPath: String, content: String): Target {
         val file = checkout.root.resolve(relPath)
         file.parent.createDirectories()

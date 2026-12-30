@@ -22,9 +22,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 
 /**
- * The section as a class of the analyzer's own that names the fields its reader in the sync reports. A field the class does
- * not name is ignored, a null where a value is required is the value's default, and a number or a boolean reads as text where
- * text is expected. Throws a `SerializationException` when the section is of another shape, which leaves the section out.
+ * Decodes the section into the analyzer’s own class for the fields reported by its sync reader. Ignores unknown fields,
+ * replaces null with the default for required values, and reads numbers and booleans as text where text is expected. Throws
+ * a `SerializationException` for an incompatible shape, causing the section to be omitted.
  */
 inline fun <reified T> JsonObject.reported(): T =
     REPORTS.decodeFromJsonElement<T>(this)

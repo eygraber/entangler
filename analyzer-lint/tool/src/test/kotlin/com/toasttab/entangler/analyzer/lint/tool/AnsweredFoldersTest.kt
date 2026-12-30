@@ -48,7 +48,9 @@ private class Unreadable(
         if (name == hidden) null else super.getResourceAsStream(name)
 }
 
-/** What lint, in a class loader of its own as the worker loads it, makes of [SOURCE] at [file] in a project that is told [folders]. */
+/**
+ * Runs lint on [SOURCE] at [file] in a project supplied with [folders], using its own class loader as the worker does.
+ */
 private fun ToolHalf<LintSettings>.lint(root: Path, checks: Path, file: Path, sourceSet: String, folders: LintFolders): ToolReply {
     val report = root.resolve("report.xml")
     val test = if (sourceSet == "MAIN") "" else " test=\"true\""

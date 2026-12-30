@@ -37,8 +37,8 @@ import kotlin.io.path.listDirectoryEntries
 /**
  * Facts about files this tool does not own: analyzer jars, rule configuration, baselines and build outputs.
  *
- * @param fresh how long a file's stamp is believed before the file is read again
- * @param unused how long what was read of a file is kept once nothing asks about the file
+ * @param fresh how long a file's stamp is cached before rereading the file
+ * @param unused how long cached file data is kept without a request
  * @param now the clock [unused] is measured by, a reading like [monotonic]'s
  */
 internal class Disk(
@@ -69,12 +69,12 @@ internal class Disk(
     override fun stamp(file: Path?): String =
         if (file == null) MISSING else stamps.get(file, ::stampOf)
 
-    /** Has the next request about [file] read it again, for a reader that was told it changed. */
+    /** Forces the next request for [file] to reread it after a change notification. */
     fun changed(file: Path) {
         stamps.forget(file)
     }
 
-    /** Has the next request about every file read it again. */
+    /** Forces the next request for each file to reread it. */
     fun changed() {
         stamps.clear()
     }
@@ -101,7 +101,7 @@ internal class Disk(
     override fun names(file: Path, told: (String) -> Set<String>): Set<String> =
         remembered(names, file, stamp(file)) { runCatching { told(Files.readString(file)) }.getOrDefault(emptySet()) }
 
-    /** The packages the jar or class directory at [classes] has a class of, by their dotted names. None when it cannot be read. */
+    /** The dotted package names of classes in the jar or class directory at [classes]. Empty when it cannot be read. */
     override fun packages(classes: Path): Set<String> =
         remembered(packages, classes, stamp(classes)) { runCatching { packagesOf(classes) }.getOrDefault(emptySet()) }
 

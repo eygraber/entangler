@@ -48,7 +48,7 @@ private const val HOLDERS = 8
 
 /**
  * Counts its runs, each of which calls [during]. A run on content with `boom` in it throws, and one on content with `wait` in it
- * says that it has [entered] and does not end before [release].
+ * signals [entered] and waits for [release].
  */
 private class Counting : Analyzer {
     val runs = AtomicInteger()
@@ -73,8 +73,8 @@ private class Counting : Analyzer {
 }
 
 /**
- * Keeps a compiler session for every file, and fails at whatever of planning, trimming and releasing its name says it breaks
- * at. Notes the idle times it is told to trim by.
+ * Keeps a compiler session for every file and fails during the operation named by the test: planning, trimming or releasing.
+ * Records the idle thresholds passed to trim.
  */
 private class Breaking(
     override val id: String
@@ -146,7 +146,7 @@ class SchedulerTest {
             {},
         ) { _, failure -> throw failure }
 
-    /** Has the agent session [holder] ask for an analysis of a file in the directory [module], and waits for it. */
+    /** Requests analysis of a file in directory [module] for agent session [holder] and waits for it to finish. */
     private fun ask(scheduler: Scheduler, holder: String?, module: String, name: String) {
         scheduler.submit(target("class $name", "$module/$name.kt"), holder = holder).getValue("keeping").join()
     }

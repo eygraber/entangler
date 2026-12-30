@@ -34,7 +34,7 @@ import com.toasttab.entangler.analyzer.spotless.SpotlessSections
 import com.toasttab.entangler.analyzer.spotless.SpotlessStandIn
 import com.toasttab.entangler.analyzer.spotless.SpotlessTooling
 
-/** Says of itself what the analyzer named [id] says, and covers no file. */
+/** Exposes the metadata of analyzer [id] without covering any files. */
 private class Named(
     override val id: String,
     override val cost: Int,
@@ -48,7 +48,7 @@ private class Named(
         Plan.NotApplicable
 }
 
-/** The analyzers a worker hosts, as far as what they say of themselves goes. */
+/** Metadata for the analyzers hosted by a worker. */
 internal val builtIn =
     Roster(listOf(BufSections, DetektSections, LintSections, SpotlessSections)) {
         listOf(

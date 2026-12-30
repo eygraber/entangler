@@ -28,7 +28,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.readText
 
-/** Says where the running worker's processor time goes, by kind of thread, from a macOS `sample` of its native stacks. */
+/** Reports the running worker's processor time by thread kind, from a macOS `sample` of its native stacks. */
 internal class Threads(
     private val client: Client
 ) : CliktCommand(name = "threads") {

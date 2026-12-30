@@ -74,7 +74,7 @@ class WholeJars(
         }
     }
 
-    /** Whether every entry the jar lists is there and holds what the list says of it. */
+    /** Whether every listed jar entry exists and matches its recorded checksum. */
     private fun whole(jar: Path): Boolean =
         try {
             ZipFile(jar.toFile()).use { zip ->

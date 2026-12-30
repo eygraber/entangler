@@ -23,7 +23,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 
-/** The JSON objects among [lines], which hold one each, passing over every line that holds anything else. */
+/** Parses one JSON object per line in [lines], skipping lines that contain anything else. */
 fun objects(lines: Sequence<String>): List<JsonObject> =
     lines.mapNotNull { runCatching { Json.parseToJsonElement(it) }.getOrNull() as? JsonObject }.toList()
 

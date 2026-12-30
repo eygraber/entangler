@@ -74,7 +74,7 @@ internal class Fronts(
     /** Open MCP connections. Each one is a live session of the harness whose hooks call the tool. */
     val mcpConnections = AtomicInteger()
 
-    /** The port listened on for HTTP, or null while none is. */
+    /** The HTTP listening port, or null when not listening. */
     @Volatile
     var httpPort: Int? = null
         private set
@@ -257,7 +257,7 @@ internal class Fronts(
         return recent.asMap().putIfAbsent(told, Unit) != null
     }
 
-    /** A hook must never fail the harness, so any error becomes an empty reply, as does an event the harness makes nothing of. */
+    /** Returns an empty reply for errors and unhandled events so a hook never fails the harness. */
     private fun answer(harness: Harness?, payload: HookPayload): String =
         try {
             harness?.event(payload)?.takeUnless(::repeated)?.let { harness.reply(it, hook(it)) } ?: NOTHING

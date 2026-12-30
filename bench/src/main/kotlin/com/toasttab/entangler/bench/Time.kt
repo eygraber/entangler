@@ -17,7 +17,7 @@ package com.toasttab.entangler.bench
 
 import java.time.Duration
 
-/** The time as the benchmarks measure it and wait for it. */
+/** The clock and waiting operations used by benchmarks. */
 internal interface Time {
     /** A reading, in nanoseconds, of a clock that only goes forward. */
     fun nanos(): Long
@@ -39,7 +39,7 @@ internal object SystemTime : Time {
     }
 }
 
-/** Runs [block] and returns how many milliseconds it took, with what it returned. */
+/** Runs [block] and returns its elapsed milliseconds and result. */
 internal inline fun <T> Time.timed(block: () -> T): Pair<Double, T> {
     val began = nanos()
     val result = block()
@@ -50,7 +50,7 @@ internal inline fun <T> Time.timed(block: () -> T): Pair<Double, T> {
 internal fun Time.millisSince(began: Long): Double =
     (nanos() - began) / NANOS_PER_MILLI
 
-/** A number of seconds, whole or not, as a duration. */
+/** A duration from a possibly fractional number of seconds. */
 internal fun seconds(value: Double): Duration =
     Duration.ofNanos((value * NANOS_PER_SECOND).toLong())
 

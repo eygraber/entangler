@@ -25,7 +25,7 @@ import kotlin.io.path.isDirectory
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 
-/** Copies [from] and everything under it to [to], with each file's attributes, leaving out whatever has one of the names in [skipping]. */
+/** Copies [from] and its contents to [to], preserving file attributes and excluding names in [skipping]. */
 fun copyTree(from: Path, to: Path, skipping: Set<String> = emptySet()) {
     if (from.isDirectory()) {
         to.createDirectories()
@@ -41,7 +41,7 @@ fun deleteTree(directory: Path) {
     directory.deleteRecursively()
 }
 
-/** The Android SDK that [environment] names, or the one Android Studio installs under the user's [home] where it names none. */
+/** The Android SDK named by [environment], or Android Studio's default SDK under the user's [home] if none is named. */
 fun androidSdk(environment: Map<String, String>, home: String): String =
     listOf("ANDROID_HOME", "ANDROID_SDK_ROOT").firstNotNullOfOrNull { name -> environment[name]?.takeIf { it.isNotEmpty() } }
         ?: "$home/Library/Android/sdk"

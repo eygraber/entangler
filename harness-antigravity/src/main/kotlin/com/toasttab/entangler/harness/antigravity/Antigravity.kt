@@ -37,10 +37,9 @@ import kotlinx.serialization.json.JsonObject
 import java.nio.file.Path
 
 /**
- * The Antigravity CLI, `agy`. Its hooks are commands, so every one goes through the launcher, and its hooks file and its
- * payloads are in a format of its own. A hook before a tool call can allow or refuse the call and say nothing else, so the
- * agent reads nothing then. What it is told after a tool call is added to what the tool printed, and a held stop continues
- * the turn with the reason as a message. It has no line for the person alone, so a notice is not shown.
+ * The Antigravity CLI, `agy`. All hooks use the launcher, with harness-specific settings and payload formats. Before a tool
+ * call, a hook can only allow or refuse the call. Replies after tool calls are appended to tool output. A held stop continues
+ * the turn with the reason as a message. Notices intended only for the person are not shown.
  */
 class Antigravity : Harness {
     override val name = "agy"
@@ -90,8 +89,8 @@ class Antigravity : Harness {
     }
 
     /**
-     * The moment an event is. A turn begins at the first model call of a run, and ends when the model called no tool: a run
-     * the person cancelled or that failed is not one to hold. A subagent's own start and model calls are no moment.
+     * Maps an event to a moment. A turn begins at the first model call of a run and ends when the model calls no tool. Failed
+     * and cancelled runs cannot be held. Subagent starts and model calls do not map to moments.
      */
     private fun moment(sent: Sent, nested: Boolean): Moment? =
         when (sent.event) {
@@ -158,7 +157,7 @@ private class Sent @SkippedByGeneratedSerializer constructor() {
     @SerialName("conversationId")
     val conversation: String? = null
 
-    /** The conversation a subagent's conversation was started from, which is [conversation] itself otherwise. */
+    /** The conversation that started the subagent, or [conversation] itself for a root conversation. */
     @SerialName("rootConversationId")
     val root: String? = null
 
@@ -172,7 +171,7 @@ private class Sent @SkippedByGeneratedSerializer constructor() {
     val call: Called? = null
     val result: String? = null
 
-    /** Which model call of a run this is, from zero. */
+    /** The model call index within the run, starting at zero. */
     @SerialName("invocationNum")
     val invocation: Int? = null
 
@@ -214,7 +213,7 @@ private class WriteInput @SkippedByGeneratedSerializer constructor() {
     @SerialName("Append")
     private val append: Boolean = false
 
-    /** A write of the whole file, or a change that is not known beforehand when the content is added to what the file holds. */
+    /** A whole-file write, or an unpredictable change when content is appended to the file. */
     fun call(): ToolCall? =
         when {
             path == null -> null

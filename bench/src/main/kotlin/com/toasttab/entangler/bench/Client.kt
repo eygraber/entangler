@@ -30,7 +30,7 @@ import java.nio.file.Path
 import java.time.Duration
 import kotlin.io.path.readLines
 
-/** What one analyzer said of a check: its [outcome] and findings, and the milliseconds from request to result and inside the analyzer. */
+/** An analyzer's [outcome], findings, and elapsed milliseconds from request to result and inside the analyzer. */
 internal data class Analysis(
     val analyzer: String,
     val outcome: String,
@@ -41,7 +41,7 @@ internal data class Analysis(
     val note: String?,
 )
 
-/** An analyzer's outcome with what it found, which is what two checks of the same content have to agree on. */
+/** An analyzer's outcome and findings, which must agree across checks of the same content. */
 internal data class Verdict(
     val outcome: String,
     val found: List<String>,
@@ -54,19 +54,19 @@ internal data class Memory(
     val metaspace: Int,
 )
 
-/** A process that answers each line it is sent with one line. */
+/** A process that replies to each input line with one output line. */
 internal interface Exchange : AutoCloseable {
-    /** Sends [line] and returns the line that answers it. */
+    /** Sends [line] and returns the reply line. */
     fun exchange(line: String): String
 }
 
 /**
- * The running worker of an [installation] as the benchmarks use it. Checks send content over its socket, so no file is
- * written. Everything outside this process is reached through what it is given: [time] is read and waited for, [ask] sends
- * a request over the worker's socket, [start] starts the worker when it is not running, [requireTelling] does that and ends
- * the program unless the worker tells agents what it finds, [eventsOf] gives the events the worker logged for a session,
- * [runner] runs a command in a directory with its input, [http] posts a body to a URL and [connect] starts a process to
- * exchange lines with.
+ * A benchmark client for the running worker of an [installation]. Checks send content over its socket without writing files.
+ *
+ * [time] provides the clock and waiting operations. [ask] sends requests over the worker's socket. [start] starts the worker
+ * if needed; [requireTelling] also exits unless the worker reports findings to agents. [eventsOf] returns logged session events.
+ * [runner] runs a command in a directory with its input. [http] posts a body to a URL.
+ * [connect] starts a process for line exchanges.
  */
 internal class Client(
     val installation: Installation,
@@ -82,10 +82,10 @@ internal class Client(
     /** The to-do app's Kotlin files, one a line. A run on another project names its own list. */
     val files: Path = installation.home.resolve("bench/todo-files.txt")
 
-    /** Where the worker takes Claude Code's HTTP hooks. */
+    /** The worker's endpoint for Claude Code's HTTP hooks. */
     val hookUrl: URI by lazy { URI("http://127.0.0.1:${installation.port}/hook/claude") }
 
-    /** What the worker says of itself. */
+    /** The worker's status report. */
     fun status(): String =
         ask("CMD status\n")
 
@@ -93,11 +93,11 @@ internal class Client(
     fun run(command: List<String>, directory: Path? = null, input: String = ""): Ran =
         runner(command, directory, input)
 
-    /** The files that the list [named] holds, by default the to-do app's, one a line relative to the [worktree], as paths. */
+    /** The paths in [named], one per line relative to [worktree]. Defaults to the to-do app's list. */
     fun sources(named: Path?, worktree: Path): List<Path> =
         listed(named ?: files, worktree)
 
-    /** Analyzes [content] as the file at [path] and returns what each analyzer said. */
+    /** Analyzes [content] as the file at [path] and returns each analyzer's result. */
     fun check(path: Path, content: String): List<Analysis> =
         analysesOf(ask("CHECK ${content.toByteArray().size} $path\n$content"))
 
@@ -107,7 +107,7 @@ internal class Client(
         return ANALYZERS.filter { it in wired }
     }
 
-    /** Waits until the worker has no job under way, which is when its own warm-up is over. */
+    /** Waits until the worker has no active job and its warm-up has finished. */
     fun settle() {
         while (IDLE !in status()) {
             time.pause(SETTLE_POLL)
@@ -131,14 +131,14 @@ internal class Client(
         time.timed { http(hookUrl, event.print()) }.first
 }
 
-/** The client of the worker of an [installation]. */
+/** The worker client for an [installation]. */
 internal fun clientOf(installation: Installation): Client {
     val worker = Worker(installation)
     val runner = { command: List<String>, directory: Path?, input: String -> run(command, directory, input = input) }
     return Client(installation, SystemTime, worker::ask, worker::start, worker::requireTelling, worker::eventsOf, runner, ::post, ::Served)
 }
 
-/** What each analyzer said in the worker's [reply] to a check. */
+/** Each analyzer's result in the worker's [reply] to a check. */
 internal fun analysesOf(reply: String): List<Analysis> =
     CheckTimings.read(reply)?.analyses.orEmpty().map {
         Analysis(it.analyzer, it.outcome, it.cached, it.totalMicros / MICROS_PER_MILLI, it.runMicros / MICROS_PER_MILLI, it.found, it.note)

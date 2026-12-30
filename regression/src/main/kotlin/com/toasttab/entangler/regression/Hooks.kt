@@ -22,7 +22,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import java.nio.file.Path
 
-/** What a hook's reply does to the agent. */
+/** The effect of a hook's reply on the agent. */
 internal enum class Effect { TOLD, NOTHING, BLOCKED }
 
 /** A hook's reply: its [effect], the [text] it tells the agent or blocks with, and the keys by which it [intervened] in a command. */
@@ -33,8 +33,8 @@ internal data class Reply(
 )
 
 /**
- * Reads the reply the worker gave a Claude Code hook, the JSON object [text] holds. Context given to a turn or a subagent that wants to end holds it, as a
- * decision to block does.
+ * Reads the worker's Claude Code hook reply from the JSON object in [text], including context for a turn or a stopping
+ * subagent, or a decision to block.
  */
 @Suppress("NoRawJson")
 internal fun replyOf(text: String): Reply {
@@ -58,7 +58,7 @@ internal class HookSession(
 ) {
     private val interventions = mutableListOf<String>()
 
-    /** The keys by which replies so far refused or changed a command. */
+    /** The keys used by replies so far to refuse or change a command. */
     val intervened: List<String> = interventions
 
     /** Sends the hook event [name], for the shell [command] when one is given, and returns the worker's reply. */

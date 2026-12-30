@@ -20,8 +20,8 @@ import java.nio.file.Path
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
- * The root element of the XML document at [file]. A document that declares a document type is refused, so none can have the
- * parser read anything but the document itself.
+ * Returns the root element of the XML document at [file]. Rejects document type declarations to prevent the parser from
+ * reading anything outside the document.
  */
 internal fun parseXml(file: Path): Element {
     val factory = DocumentBuilderFactory.newInstance()

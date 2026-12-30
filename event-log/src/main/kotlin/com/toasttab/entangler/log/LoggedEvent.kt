@@ -26,14 +26,14 @@ import kotlinx.serialization.json.Json
  * file's content.
  *
  * @property at when the event was handled, in epoch milliseconds
- * @property session the id of the session the event is of
+ * @property session the id of the session that produced the event
  * @property harness the name of the harness that sent it
- * @property event the moment's name, such as `PostToolUse`
+ * @property event the event’s name, such as `PostToolUse`
  * @property agent the subagent whose event it is, or null for the session's own agent
- * @property tool the harness's name for the tool a tool call uses, or null of any other event
+ * @property tool the harness's name for the tool a tool call uses, or null for any other event
  * @property micros how long handling it took
  * @property pending how many analyses had not finished when the reply was due
- * @property withheld how many findings went unsaid because their analyzer could not be believed
+ * @property withheld how many findings were withheld because their analyzer could not be trusted
  * @property later how many findings the reply had no room for
  * @property blocked whether the reply kept a turn or a subagent from ending
  * @property unresolved at a turn's end, how many findings the session introduced are still there
@@ -41,7 +41,7 @@ import kotlinx.serialization.json.Json
  * @property unanalyzed at a turn's end, how many of the session's files an analyzer could not say anything about
  * @property listed the background tasks the harness listed, each as its type, status and id
  * @property released the subagents a turn's end took to have stopped
- * @property tasks what was made of the Gradle tasks a shell command asked for
+ * @property tasks the results for the Gradle tasks requested by a shell command
  * @property analyses the analyses that went into the reply
  * @property told the findings the reply told the agent for the first time
  */
@@ -68,12 +68,12 @@ data class LoggedEvent(
     @EncodeDefault val analyses: List<LoggedAnalysis> = emptyList(),
     @EncodeDefault val told: List<ToldFinding> = emptyList(),
 ) {
-    /** The event as its line in the log, without the line's end. */
+    /** The event serialized as a log line, without a line ending. */
     fun line(): String =
         FORMAT.encodeToString(this)
 
     companion object {
-        /** The event [line] holds, or null when the line holds something else. */
+        /** The event parsed from [line], or null when the line does not contain an event. */
         fun read(line: String): LoggedEvent? =
             try {
                 FORMAT.decodeFromString<LoggedEvent>(line)
@@ -90,10 +90,10 @@ data class LoggedEvent(
  * @property analyzer the analyzer's id
  * @property outcome how the analysis ended
  * @property micros how long the analysis took
- * @property cached whether the result was one the worker already had
+ * @property cached whether the worker already had the result
  * @property findings how many findings the analyzer reported
  * @property note the start of what the analyzer said went wrong, or null when nothing did
- * @property against what a run that did not resolve the file's types compiled it against, or null of any other run
+ * @property against what a run that did not resolve the file's types compiled it against, or null for any other run
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -108,7 +108,7 @@ data class LoggedAnalysis(
     val against: String? = null,
 )
 
-/** A finding the agent was told: the [file] and [line] it is at, and which [rule] of which [analyzer] reported it. */
+/** A finding reported to the agent, with its [file], [line], [rule] and [analyzer]. */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class ToldFinding(
@@ -119,7 +119,7 @@ data class ToldFinding(
 )
 
 /**
- * What was made of the Gradle tasks a shell command asked for.
+ * Results for the Gradle tasks requested by a shell command.
  *
  * @property asked the tasks that repeat analyzers, separated by spaces
  * @property verdict what the analyzers said in their place
