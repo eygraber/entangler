@@ -83,7 +83,6 @@ internal class Home(
         jarsIn(syncLogic) + extensionJars
 }
 
-/** File extensions the JVM includes in a classpath wildcard. */
 private val JAR_ENDINGS = listOf(".jar", ".JAR")
 
 private fun jarsIn(directory: Path): List<Path> =

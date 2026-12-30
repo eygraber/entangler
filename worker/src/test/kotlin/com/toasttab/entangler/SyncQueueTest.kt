@@ -59,7 +59,6 @@ private class Held : SyncRunner {
     @Volatile
     private var gate = CompletableFuture<Unit>()
 
-    /** Waits for the next run to begin. */
     fun awaitRun() {
         assertThat(begun.tryAcquire(2, TimeUnit.MINUTES)).isTrue()
     }

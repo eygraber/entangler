@@ -29,11 +29,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
-/**
- * pi, the terminal coding agent. Installs an extension that runs the launcher for each event with a payload in the hook format
- * and passes its output to the model. pi cannot provide context before a tool call. A held stop returns a refusal with a
- * reason, which the extension uses to continue the run.
- */
+/** pi harness. Installs an extension that runs the launcher and passes its output to the model. */
 class Pi : HookHarness() {
     override val name = "pi"
     override val title = "pi"
@@ -70,7 +66,6 @@ class Pi : HookHarness() {
         }
 }
 
-/** The tool call identifier from a payload. */
 @Serializable
 private class Told @SkippedByGeneratedSerializer constructor() {
     @SerialName("tool_use_id")

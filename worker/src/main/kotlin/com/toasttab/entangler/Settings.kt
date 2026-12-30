@@ -52,7 +52,7 @@ internal class Settings(
     /** How many agent sessions keep the compiler sessions they used alive at once. */
     val agentLimit: Int = environment["ENTANGLER_AGENT_SESSIONS"]?.toIntOrNull()?.coerceAtLeast(1) ?: AGENT_SESSIONS
 
-    /** How many times an analyzer repeats its first run on a Kotlin file, so the JVM compiles its code before the next changes arrive. */
+    /** How many times an analyzer repeats its first run on a Kotlin file. */
     val warmUpRuns: Int = environment["ENTANGLER_WARM_UP_RUNS"]?.toIntOrNull() ?: 150
 
     /** How long the worker stays up with no event from any session. */
@@ -78,11 +78,6 @@ internal class Settings(
         Mode.entries.firstOrNull { it.name == text.trim().uppercase() }
 }
 
-/**
- * Longer than an agent waits on one build or a person on one reply, and shorter than the 30 minutes after which an unused
- * compiler session is closed anyway.
- */
 private const val AGENT_IDLE_MINUTES = 20L
 
-/** A live session's compiler sessions hold 0.2 to 0.3 GB, so this many hold at most 2.4 GB of the default 4 GB heap. */
 private const val AGENT_SESSIONS = 8

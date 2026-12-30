@@ -31,10 +31,7 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Removes what a kept compiler environment remembers about the files of a finished request.
  *
- * The analysis API keys several caches by the module or scope of a file under analysis and lets go of them through soft references
- * and timers. With a new file per request, each file and its syntax tree would stay reachable until memory runs short. Sessions
- * of the libraries on the classpath are not touched. Three of the caches offer no way to clear them, so they are reached by field
- * name. A name that some version lacks is reported once and skipped.
+ * Sessions of the libraries on the classpath are not touched. A missing cache field is reported once and skipped.
  */
 internal object Leftovers {
     private val reported = ConcurrentHashMap.newKeySet<String>()

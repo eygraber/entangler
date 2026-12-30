@@ -123,7 +123,6 @@ internal class FormattedBuild(
 ) {
     val root: Path = Files.createTempDirectory("formatted").toRealPath()
 
-    /** The directory where a sync writes project reports. */
     val reported: Path = root.resolve("reported")
 
     init {
@@ -200,11 +199,9 @@ internal class FormattedBuild(
             files.filter(Files::isRegularFile).toList().associate { reported.relativize(it).toString() to it.readText() }
         }
 
-    /** The root project's report from the last sync. */
     fun rootProject(): ProjectWiring =
         WiringReader(builtIn.parsers).project("", ProjectReport.of(parseObject(reported.resolve("%.json").readText())!!))
 
-    /** The `other` project's report from the last sync. */
     fun otherProject(): ProjectWiring =
         WiringReader(builtIn.parsers).project("", ProjectReport.of(parseObject(reported.resolve("%other.json").readText())!!))
 

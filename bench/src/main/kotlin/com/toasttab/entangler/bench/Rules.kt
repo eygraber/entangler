@@ -109,7 +109,6 @@ internal fun rulesSection(analyzer: String, inside: Double, counts: Map<String, 
         ""
 }
 
-/** The analyzers a profile is split among. */
 internal val PROFILED =
     listOf(
         Profiled(

@@ -28,7 +28,6 @@ import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.TaskAction
 import java.io.File
 
-/** The task every project gets. */
 internal const val TASK = "entanglerModel"
 
 /**
@@ -42,10 +41,9 @@ class ModelPlugin : Plugin<Gradle> {
     }
 }
 
-/** Gives a project its [TASK]. It holds nothing, so Gradle can hand a copy of it to each project. */
 internal class Register : IsolatedAction<Project> {
     override fun execute(project: Project) {
-        // Read so that a build configured by another version of this plugin is configured again, not taken from Gradle's cache.
+        // Invalidate Gradle's configuration cache when the plugin version changes.
         project.providers.systemProperty("entangler.stamp").orNull
         project.tasks.register(TASK, ModelTask::class.java) { task ->
             val root = project.providers.systemProperty("entangler.root").get()

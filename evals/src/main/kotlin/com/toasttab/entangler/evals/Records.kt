@@ -179,12 +179,10 @@ internal inline fun <reified T> row(line: String): T? =
 internal inline fun <reified T> line(row: T): String =
     ROWS.encodeToString(row)
 
-/** Adds [row] to [file] as a line of its own. */
 internal inline fun <reified T> record(file: Path, row: T) {
     Files.writeString(file, line(row) + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND)
 }
 
-/** Adds [text] to [file] as a line of its own. */
 internal fun note(file: Path, text: Any) {
     Files.writeString(file, "$text\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND)
 }

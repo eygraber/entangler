@@ -181,7 +181,7 @@ internal class Worker(
     private var statsWritten = measured
     private var swept: Duration? = null
 
-    /** Held for as long as this is the machine's worker. A field, so that it is not collected and released while the worker runs. */
+    /** Retained to prevent garbage collection from releasing the worker's lock. */
     private var lock: FileLock? = null
 
     /**
@@ -219,7 +219,6 @@ internal class Worker(
         return ended.join()
     }
 
-    /** Answers the launcher's command of [words], and ends the worker once the answer of one that ends it has had its time to be sent. */
     private fun command(words: List<String>): String {
         val reply = commands.run(words)
         reply.exit?.let { status -> deadlines.after(STOP_DELAY) { ended.complete(status) } }
@@ -231,7 +230,6 @@ internal class Worker(
         ended.complete(1)
     }
 
-    /** Stops the worker after the idle limit without an event, unless a harness holds an MCP connection open. */
     private fun idled() {
         if (fronts.mcpConnections.get() == 0) {
             log.line("idle exit")
@@ -239,7 +237,6 @@ internal class Worker(
         }
     }
 
-    /** Closes what the analyzers have not used for the idle time, the kept trees among them, and sweeps the scratch directory. */
     private fun trim() {
         scheduler.trim(settings.sessionIdle)
         tidy()
@@ -330,7 +327,6 @@ private val SESSION_KEPT = Duration.ofHours(12)
 private val HEARD_WITHIN = Duration.ofSeconds(4)
 private val SESSION_OPENERS = setOf(Moment.SESSION_START, Moment.PROMPT)
 
-/** Every harness on the class path, each named by its module in `META-INF/services`. */
 private val HARNESSES = ServiceLoader.load(Harness::class.java).toList()
 
 /**

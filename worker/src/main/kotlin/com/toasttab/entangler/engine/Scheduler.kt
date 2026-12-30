@@ -37,9 +37,7 @@ import java.util.concurrent.atomic.AtomicReference
  * requests share one run.
  *
  * @param analyzers costliest first, so the analyzer a reply waits on longest is the first to start
- * @param warmUpRuns how many times an analyzer's first run on a Kotlin file that comes out whole is repeated, off the record. A
- * worker's first runs are on code the JVM has yet to compile, and the repeats get it compiled before the session's next changes
- * arrive.
+ * @param warmUpRuns how many times to repeat an analyzer's first whole run on a Kotlin file without recording it
  * @param holders which agent sessions use the compiler sessions the analyzers keep alive
  * @param now the clock used to time runs, with readings like [monotonic]'s
  * @param deadlines where each run's limit waits while the run is under way
@@ -229,7 +227,6 @@ internal class Scheduler(
         return flight
     }
 
-    /** Runs and times [plan], recording any thrown exception as a failure. */
     private fun analyze(analyzer: Analyzer, target: Target, plan: Plan.Run): Analysis {
         val started = now()
         val verdict =

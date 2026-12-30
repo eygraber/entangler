@@ -28,7 +28,6 @@ import kotlin.io.path.outputStream
 import kotlin.io.path.readBytes
 import kotlin.io.path.writeBytes
 
-/** Overwrites [jar] with a jar containing [text] in one entry. */
 internal fun jarOf(jar: Path, text: String): Path {
     JarOutputStream(jar.outputStream()).use { out ->
         out.putNextEntry(JarEntry("rules/Rule.class"))

@@ -27,7 +27,6 @@ internal abstract class ProjectCommand(
 ) : CliktCommand(name = name) {
     private val file by option("--project", help = "The project file").path().required()
 
-    /** The project file the command was given. */
     protected fun project(): ProjectFile =
         ProjectFile(file, machine.home)
 }

@@ -51,21 +51,17 @@ import kotlin.io.path.relativeTo
 
 /**
  * Runs the build's buf executable on the plugin's workspace and checks formatting when the build requires it. buf reads the
- * workspace as an archive on standard input, so the content under
- * analysis is never written to disk.
+ * workspace as an archive on standard input, so the content under analysis is never written to disk.
  */
 internal class BufAnalyzer(
     private val host: Host
 ) : Analyzer {
-    /** A file of the workspace: [name] in the archive, read from [file]. */
     private class Entry(
         val name: String,
         val file: Path
     )
 
     /**
-     * Inputs a run needs besides the content.
-     *
      * @property workspace the workspace file the build makes, or null when the workspace has its own or needs none
      * @property entries every file of the workspace but that one and the one under analysis
      * @property name the file under analysis, as the archive names it
@@ -276,7 +272,6 @@ internal class BufAnalyzer(
         return host.processes.run(listOf(exe.toString()) + arguments, host.scratch.temporary, input, LIMIT)
     }
 
-    /** The configuration passed to buf by the plugin: the file without its comment lines. */
     private fun withoutComments(config: String): String =
         config.lineSequence().filterNot(COMMENT::matches).joinToString("\n")
 
@@ -288,7 +283,6 @@ internal class BufAnalyzer(
         }
 }
 
-/** The analyzer id used for its findings. */
 internal const val BUF = "buf"
 private const val COST = 20
 private const val RANK = 60
@@ -308,7 +302,6 @@ private val COMMENT = Regex("( ?)#.*")
 internal fun Synced.buf(relPath: String): Pair<BufWiring, String>? =
     nearest(relPath) { project -> project.buf?.let { buf -> buf.holder(relPath)?.let { buf to it } } }
 
-/** A line of what `buf lint` prints as JSON: one violation. */
 @Serializable
 private class Violation @SkippedByGeneratedSerializer constructor() {
     val path: String? = null

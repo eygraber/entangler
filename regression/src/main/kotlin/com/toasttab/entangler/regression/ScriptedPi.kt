@@ -27,10 +27,8 @@ import kotlin.io.path.createDirectories
 import kotlin.io.path.isExecutable
 import kotlin.io.path.writeText
 
-/** The name of pi's shell tool. */
 internal const val PI_SHELL = "bash"
 
-/** The model a scripted pi session asks for, which [scriptedPiModels] gives the provider the script answers as. */
 internal const val PI_MODEL = "anthropic/scripted"
 
 /**
@@ -48,10 +46,6 @@ internal fun scriptedPiHome(home: Path, setup: Setup, launcher: Path, origin: St
     reach(home, launcher)
 }
 
-/**
- * Makes [home] a scripted pi session's home as [scriptedPiHome] does, and returns the environment the session runs in, made
- * of [theirs] as [scriptedPiEnvironment] does.
- */
 internal fun scriptedPiSession(home: Path, setup: Setup, launcher: Path, origin: String, theirs: Map<String, String>): Map<String, String> {
     scriptedPiHome(home, setup, launcher, origin)
     return scriptedPiEnvironment(theirs, home)
@@ -64,13 +58,11 @@ internal fun scriptedPiModels(origin: String): String {
     return Json.encodeToString(PiModels.serializer(), models)
 }
 
-/** pi's `models.json`: the model [providers], keyed by name. */
 @Serializable
 private class PiModels(
     val providers: Map<String, PiProvider>
 )
 
-/** A pi provider serving [models] at [baseUrl], authenticated with [apiKey]. */
 @Serializable
 private class PiProvider(
     val baseUrl: String,
@@ -78,7 +70,6 @@ private class PiProvider(
     val models: List<PiModel>,
 )
 
-/** A pi model identified by [id], with per-token-type pricing in [cost]. */
 @Serializable
 private class PiModel(
     val id: String,

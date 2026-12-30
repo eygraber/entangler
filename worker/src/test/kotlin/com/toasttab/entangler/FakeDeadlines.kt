@@ -31,7 +31,6 @@ internal class FakeDeadlines : Deadlines {
     var now: Duration = Duration.ZERO
         private set
 
-    /** The number of pending deadlines. */
     val size: Int
         get() = synchronized(waiting) { waiting.size }
 

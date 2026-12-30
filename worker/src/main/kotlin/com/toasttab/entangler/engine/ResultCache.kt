@@ -53,7 +53,6 @@ internal class ResultCache(
         }
     }
 
-    /** What the memory holds, for the status report. */
     fun inMemory(): String {
         val results = memory.synchronous()
         results.cleanUp()

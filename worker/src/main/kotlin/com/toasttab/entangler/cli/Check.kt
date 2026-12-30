@@ -152,7 +152,6 @@ internal class Check(
 
 private val LIMIT = Duration.ofMinutes(5)
 
-/** Accumulated results of the `check` command. */
 private class Tally {
     val seen = mutableSetOf<Path>()
     var files = 0

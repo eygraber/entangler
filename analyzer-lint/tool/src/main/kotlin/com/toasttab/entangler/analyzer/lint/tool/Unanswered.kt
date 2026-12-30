@@ -26,10 +26,6 @@ import com.android.tools.lint.detector.api.Scope
 /**
  * Records each lookup a check made of a module's resources that returned no items, and identifies the findings such a check
  * then made about code that names one of those resources.
- *
- * A build's lint task hands a check the module's resource files, and a check that reads them there concludes nothing about a
- * resource whose file it was not handed. A run on one Kotlin file hands it none, so the check asks the module's resources
- * instead, and what it reports after they had nothing to give is not something it read.
  */
 internal class Unanswered {
     private data class Asked(

@@ -24,7 +24,6 @@ import java.lang.reflect.WildcardType
 /** The package of the contract between the two halves of an analyzer. */
 val CONTRACT: String = ToolHalf::class.java.packageName
 
-/** The classes [type] names: its own, and those of its type arguments, bounds and array elements. */
 private fun classes(type: Type): List<Class<*>> =
     when (type) {
         is Class<*> -> listOf(generateSequence(type) { it.componentType }.last())
@@ -35,10 +34,6 @@ private fun classes(type: Type): List<Class<*>> =
         else -> emptyList()
     }
 
-/**
- * The classes the signatures of [type] name, and those that are part of it: the ones nested in it and the ones a sealed type
- * permits. What only the compiler calls is left out.
- */
 private fun named(type: Class<*>): List<Class<*>> =
     (
         type.declaredConstructors.filterNot { it.isSynthetic }.flatMap { it.genericParameterTypes.toList() } +

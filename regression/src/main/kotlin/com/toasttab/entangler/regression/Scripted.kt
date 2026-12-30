@@ -251,7 +251,6 @@ internal fun onPath(environment: Map<String, String>, name: String): Path? =
         .map { Path.of(it).resolve(name) }
         .firstOrNull { it.isExecutable() }
 
-/** The name of Claude Code's shell tool. */
 internal const val CLAUDE_SHELL = "Bash"
 private const val SCENARIO = "agent-session"
 private const val HEREDOC = "ENTANGLER_REGRESSION"

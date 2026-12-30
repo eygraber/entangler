@@ -73,7 +73,7 @@ internal class Toolchain(
         }
 }
 
-/** What the catalog at [catalog] pins. See the other [catalogVersions]. */
+/** The versions pinned by [catalog]. */
 internal fun catalogVersions(catalog: Path): Map<String, String> =
     catalogVersions(Toml.parse(catalog))
 

@@ -56,17 +56,8 @@ import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 
 /**
- * Android lint on one Kotlin file, one of a module's own Gradle scripts or one of its XML resource files, described as a
- * one-module project. A resource file is given with the other XML resource files of its source set and of the main one, so
- * that lint's checks across a module's resources run on all of them. Lint receives the scope of the supplied files and omits
- * checks that require more, such as the module's sources alongside its resources. The module's build specifies the version,
- * configuration, baseline and custom checks. Its lint model supplies the module's lint options, classpath and SDK.
- *
- * A Kotlin file of the module's tests or test fixtures is analyzed with none of the module's resources and without the resource
- * classes the lint task leaves out for it, and then reported on against the resources of the main sources, as that task does.
- *
- * Lint itself runs in the module's tool half, loaded next to the lint jars, which keeps the compiler environment for a classpath
- * alive between requests.
+ * Runs Android lint on one Kotlin file, module Gradle script or XML resource file using the module's build configuration.
+ * Resource files include the other XML resources of their source set and `main`. Checks that require more inputs are omitted.
  */
 internal class LintAnalyzer(
     private val host: Host
@@ -105,10 +96,6 @@ internal class LintAnalyzer(
         val folders: TestFolders,
     )
 
-    /**
-     * What kind of file lint is run on. A Kotlin file is compiled against the module's classpath, and the classes a resource file
-     * names are looked up in it.
-     */
     private enum class Kind {
         KOTLIN,
         SCRIPT,
@@ -217,7 +204,6 @@ internal class LintAnalyzer(
             .take(MAX_NAMED_SOURCES)
             .mapNotNull { file -> host.files.source(file)?.let { LintSource(file.toString(), it) } }
 
-    /** Whether the build's lint options include the sources associated with [classpath]. */
     private fun checked(classpath: ModuleClasspath): Boolean =
         when {
             classpath.facts.kind == SourceKind.TEST_FIXTURES -> !classpath.lint.ignoreTestFixtures
@@ -241,7 +227,6 @@ internal class LintAnalyzer(
             sha256(files.joinToString("|") { it.first } + "#" + contents)
         }
 
-    /** What lint finds for every variant the file is linted for: each finding once, or the first run that did not come out whole. */
     private fun together(verdicts: List<Verdict>): Verdict =
         verdicts.firstOrNull { it.outcome != Outcome.OK }
             ?: Verdict(
@@ -251,7 +236,6 @@ internal class LintAnalyzer(
                 cold = verdicts.any { it.cold },
             )
 
-    /** That no lint model is built for [module], with the task that writes the one of its main sources when a sync named it. */
     private fun unmodeled(target: Target, module: String): Plan.Skip {
         val owner = host.build.wiring(target.checkout).owner(target.relPath)
         val writer = owner?.compile?.writer(MAIN_SOURCES)?.let(owner::named)
@@ -273,7 +257,6 @@ internal class LintAnalyzer(
         return host.build.classpath(target.checkout, module, MAIN_SOURCES) ?: otherwise(unmodeled(target, module))
     }
 
-    /** Identifies the inputs to a run's compiler environment. A Gradle script has no classpath. */
     private fun environment(inputs: Inputs): String =
         if (inputs.kind == Kind.SCRIPT) "${inputs.classpath.identity}:${inputs.kind}" else inputs.classpath.identity
 
@@ -291,7 +274,6 @@ internal class LintAnalyzer(
     override fun kept(): String =
         "${tools.askCreated(id) { it.count() }.sum()} sessions"
 
-    /** Every `lint.xml` that could apply to the target, from its directory up, whether or not it exists. */
     private fun directoryConfigs(target: Target): List<String> =
         generateSequence(target.relPath.substringBeforeLast('/', "")) { it.substringBeforeLast('/', "") }
             .takeWhile { it.isNotEmpty() }
@@ -554,14 +536,8 @@ private const val GROOVY_SCRIPT = ".gradle"
 internal const val XML = ".xml"
 private const val UNREPORTED = "the build was synced before a sync reported lint's jars: sync again"
 
-/** Issues lint raises about the baseline and the checks it loaded, not about the file. */
 private val ABOUT_THE_RUN = setOf("LintBaseline", "LintBaselineFixed", "ObsoleteLintCustomCheck")
 
-/**
- * The one issue told from here by name. Lint declares that it can be told from a resource file alone, and looks the class up
- * among the module's compiled ones. Giving lint the module's sources instead would index them in the compiler environment kept
- * for the classpath, which every file of the module shares.
- */
 private const val MISSING_CLASS = "MissingClass"
 private val CLASS_NAME = Regex("`([\\w.$]+)`")
 private val SOURCE_DIRECTORIES = listOf("java", "kotlin")
@@ -570,7 +546,6 @@ private val SOURCE_KINDS = listOf(KOTLIN, ".java")
 /** The analyzer id used for its findings. */
 internal const val LINT = "lint"
 
-/** Lint is the costliest analyzer to run. */
 private const val COST = 50
 private const val TOOL_HALF = "analyzer-lint-tool.jar"
 private const val PARTIAL_RESULTS = "lint-partial"
@@ -578,5 +553,4 @@ private const val PARTIAL_RESULTS = "lint-partial"
 /** The Gradle scripts in a project's directory that are the project's own, which lint reads when the project runs it. */
 internal val PROJECT_SCRIPTS = listOf("build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts")
 
-/** The version catalog a build script's dependencies name, relative to the checkout. */
 private const val CATALOG = "gradle/libs.versions.toml"

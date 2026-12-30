@@ -21,7 +21,6 @@ import java.nio.file.Path
  * A script a shell command runs.
  *
  * @property directory the directory the shell is in when it runs the script
- * @property text what the script holds
  */
 internal class Script(
     val directory: Path,
@@ -81,7 +80,6 @@ private class Scope(
 
 private sealed interface Step
 
-/** A subshell's start or end. */
 private class Paren(
     val opens: Boolean
 ) : Step
@@ -98,10 +96,8 @@ private class Simple(
     val before: String,
     val after: String
 ) : Step {
-    /** The keywords it starts with. */
     val leading = words.takeWhile { it.plain in KEYWORDS }.mapNotNull { it.plain }
 
-    /** Its words after those. */
     val said = words.drop(leading.size)
 }
 
@@ -112,7 +108,6 @@ private class Loop(
     val end: Int
 )
 
-/** A variable a word sets, with whether the word adds to it and the pieces of the value. */
 private class Assignment(
     val name: String,
     val adds: Boolean,
@@ -239,7 +234,6 @@ private class Followed(
         return Loop(name, values.filterNotNull(), end).takeIf { values.size == it.values.size && values.size <= MAX_VALUES }
     }
 
-    /** The position of the `done` ending the loop whose body starts at [from], or null when absent. */
     private fun done(steps: List<Step>, from: Int): Int? {
         var loops = 0
         for (index in from until steps.size) {
@@ -309,7 +303,6 @@ private class Followed(
         scope.variables[assignment.name] = if (said == null || had == null) null else had + said
     }
 
-    /** The resolved value of [piece], or null when uncertain. */
     private fun piece(piece: Piece, scope: Scope): String? =
         when (piece) {
             is Text -> piece.text

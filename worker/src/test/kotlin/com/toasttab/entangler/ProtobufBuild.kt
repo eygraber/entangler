@@ -66,7 +66,6 @@ internal val bufRepository: Path by lazy {
 internal class ProtobufBuild {
     val root: Path = Files.createTempDirectory("protobuf").toRealPath()
 
-    /** The directory where a sync writes project reports. */
     val reported: Path = root.resolve("reported")
 
     init {
@@ -144,7 +143,6 @@ internal class ProtobufBuild {
     fun sync(): GradleRunner =
         syncOf(root, reported)
 
-    /** The report for project [name] from the last sync. */
     fun project(name: String): ProjectWiring =
         WiringReader(builtIn.parsers).project("", ProjectReport.of(parseObject(reported.resolve("%$name.json").readText())!!))
 
@@ -177,7 +175,6 @@ internal class ProtobufRepository {
     fun target(relPath: String, content: String, checkout: Worktree = worktree): Target =
         Target(checkout, relPath, content)
 
-    /** The protobuf the build has in the project named [name]. */
     fun item(name: String): String =
         if (name == "schema") "schema/acme/schema/v1/item.proto" else "$name/src/main/proto/acme/$name/v1/item.proto"
 

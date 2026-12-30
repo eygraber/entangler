@@ -52,7 +52,6 @@ private const val INSTALLED =
   }
 }"""
 
-/** The Claude Code home settings in [text]. */
 private fun settings(text: String): JsonObject =
     Json.parseToJsonElement(text).jsonObject
 

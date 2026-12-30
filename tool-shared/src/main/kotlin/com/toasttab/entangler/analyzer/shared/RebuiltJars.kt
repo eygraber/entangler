@@ -26,9 +26,6 @@ import kotlin.concurrent.withLock
 
 /**
  * Makes a compiler environment built after a classpath jar was rewritten read the jar as it is now.
- *
- * The jar file system lists a jar's entries once and hands that list to every environment in the class loader, so an environment
- * built after a rebuild would resolve the classes the rebuild changed and miss the ones it added.
  */
 internal object RebuiltJars {
     private val checking = ReentrantLock()
@@ -37,9 +34,8 @@ internal object RebuiltJars {
     private var reported = false
 
     /**
-     * What [build] makes: an environment over [classpath], which reads each jar as it is when the build begins. A jar's old list
-     * of entries is dropped for every environment at once, and one being built across that would look classes up in two lists
-     * and find none, so the drop waits for every build under way, and no build begins during it. Not to be called from [build].
+     * Builds an environment over [classpath] using each jar as it is when [build] begins. Cache invalidation waits for
+     * active builds and blocks new ones. Do not call from [build].
      */
     fun <T> fresh(classpath: Collection<String>, build: () -> T): T {
         checking.withLock {

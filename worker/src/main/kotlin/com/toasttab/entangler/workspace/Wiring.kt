@@ -50,7 +50,6 @@ internal class BuildModel(
     fun at(dir: String): List<ProjectWiring> =
         byDir[dir].orEmpty()
 
-    /** Each project as last synced. */
     fun latest(): List<ProjectWiring> =
         byDir.values.map { it.first() }
 }

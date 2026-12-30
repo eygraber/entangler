@@ -130,7 +130,6 @@ internal class Disk(
             MISSING
         }
 
-    /** Names the entries of [directory] in a few characters. */
     private fun entries(directory: Path): String =
         Files.newDirectoryStream(directory).use { entries ->
             ":" + sha256(entries.map { it.fileName.toString() }.sorted().joinToString("\u0000"))

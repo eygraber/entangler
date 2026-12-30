@@ -252,7 +252,6 @@ internal class GradleAdvice(
         return baselines.filter { readBaselineChanges(root, changes.base, it, ::baselined)?.let(touched::containsAll) == true }
     }
 
-    /** The files the analyzers say the entries on [line] of a baseline are about. */
     private fun baselined(line: String): List<String> =
         roster.analyzers.flatMap { it.standIn.baselined(line) }
 

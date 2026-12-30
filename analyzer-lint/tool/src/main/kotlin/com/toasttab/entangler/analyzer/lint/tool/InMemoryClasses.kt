@@ -32,10 +32,7 @@ import org.jetbrains.kotlin.resolve.jvm.KotlinFinderMarker
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Finds the classes that files held in memory declare when Java looks a class up by name, ahead of what the project finds. A
- * supertype or an expression's type is resolved by its name, and the project looks names up in its source roots and on its
- * classpath, where a file held in memory is not: a class it declares would be found as the build last compiled it, or not at
- * all in a new file, and a check that follows a class to its supertypes would stop there.
+ * Finds classes declared in memory by qualified name, ahead of the project's source roots and classpath.
  *
  * It is marked as a finder of Kotlin classes, which keeps it from the compiler: the compiler reads Kotlin classes from class
  * files and source, and looks only Java classes up through the project's finders.

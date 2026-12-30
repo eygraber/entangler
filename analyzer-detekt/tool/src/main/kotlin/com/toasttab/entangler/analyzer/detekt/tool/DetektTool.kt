@@ -74,10 +74,6 @@ import kotlin.concurrent.withLock
  * A file that does not compile beside the other files it was given is tried again against the classpath alone, and that answer
  * stands when it compiles there: a function declared in one of those files and in the compiled classes is found twice.
  *
- * A request's environment names a setup: one configuration, plugin set and classpath. The first request for a setup loads the rules and builds
- * the compiler session; later ones add only their files on top. Rule execution, suppression, path filters and baseline matching are
- * detekt's own code.
- *
  * @param clock the time a setup is stamped with at each use
  */
 class DetektTool internal constructor(
@@ -279,7 +275,9 @@ class DetektTool internal constructor(
         ToolFinding(issue.ruleInstance.id, issue.message, file, issue.location.source.line, issue.location.source.column, ERROR)
 }
 
-/** Rule jars loaded once and shared by every setup that names the same contents. [users] changes only inside the map's `compute` for [name]. */
+/**
+ * Rule jars shared by setups with the same contents. [users] changes only inside the map's `compute` for [name].
+ */
 private class PluginLoader(
     val name: String,
     val loader: URLClassLoader
@@ -287,7 +285,7 @@ private class PluginLoader(
     val users = AtomicInteger()
 }
 
-/** Where one setup lives. The setup is guarded by this slot. */
+/** Guards one setup. */
 private class Slot(
     key: String
 ) : Place(key) {
@@ -421,5 +419,4 @@ private val ENVIRONMENT =
 /** Compiler errors caused by seeing one file beside its module's compiled classes, which say nothing about the file. */
 private val ONE_FILE_ERRORS = setOf("SEALED_INHERITOR_IN_DIFFERENT_MODULE")
 
-/** How detekt names the severity of an issue that fails a build. */
 private const val ERROR = "Error"

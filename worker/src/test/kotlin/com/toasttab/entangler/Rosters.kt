@@ -48,7 +48,6 @@ private class Named(
         Plan.NotApplicable
 }
 
-/** Metadata for the analyzers hosted by a worker. */
 internal val builtIn =
     Roster(listOf(BufSections, DetektSections, LintSections, SpotlessSections)) {
         listOf(

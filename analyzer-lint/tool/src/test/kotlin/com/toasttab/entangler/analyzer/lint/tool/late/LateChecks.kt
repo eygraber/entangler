@@ -114,7 +114,6 @@ class IncludesLayout :
     }
 }
 
-/** The checks lint loads from the jar the test builds from this package. */
 class LateChecks : IssueRegistry() {
     override val api = CURRENT_API
     override val vendor = Vendor("entangler")

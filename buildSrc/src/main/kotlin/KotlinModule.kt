@@ -66,7 +66,6 @@ private fun Project.utf8Locale(): Boolean =
         .firstNotNullOfOrNull { providers.environmentVariable(it).orNull?.takeIf(String::isNotEmpty) }
         ?.contains(Regex("utf-?8", RegexOption.IGNORE_CASE)) == true
 
-/** Compiles the project's Kotlin and Java for the JVM of [version]. */
 internal fun Project.bytecode(version: String) {
     configure<KotlinJvmProjectExtension> {
         compilerOptions {
@@ -89,9 +88,7 @@ fun Project.sharedSources(directory: String) {
 }
 
 /**
- * Lets the project's Kotlin see the internal declarations of the jars in [classpath] whose names begin with [prefix], where it
- * is compiled and where detekt analyzes it. detekt's tasks receive jar paths, which are available before the jars
- * are built.
+ * Exposes internal declarations from jars in [classpath] whose names begin with [prefix] to compilation and detekt.
  */
 fun Project.friendOf(classpath: Configuration, prefix: String) {
     configure<KotlinJvmProjectExtension> {

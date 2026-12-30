@@ -27,10 +27,7 @@ import com.toasttab.entangler.serialization.SkippedByGeneratedSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
-/**
- * Codex harness. Session start uses the launcher before Codex connects to the MCP server. Other events call the worker's MCP
- * tool; tool events cover only shell commands and patches. New or changed hooks remain disabled until the person trusts them.
- */
+/** Codex harness. New or changed hooks remain disabled until the person trusts them. */
 class Codex : HookHarness() {
     override val name = "codex"
     override val title = "Codex"

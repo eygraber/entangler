@@ -43,11 +43,7 @@ import org.jetbrains.uast.kotlin.getMaybeLightElement
 import org.jetbrains.uast.kotlin.psi.UastFakeSourceLightMethod
 
 /**
- * Kotlin UAST's resolution with one difference: a reference to a declaration of a file held in memory resolves to what Java sees
- * of the declaration, as a reference to one in a source file on disk does. UAST makes that conversion for declarations of a
- * source module alone, and a file held in memory is in a module of its own, so a check that asks what a reference to a
- * property, parameter, local variable or local function of the file under analysis resolves to would be given Kotlin syntax it
- * does not read.
+ * Resolves references to declarations in memory to their Java representation, as UAST does for source files on disk.
  */
 internal class InMemoryResolution(
     private val stock: FirKotlinUastResolveProviderService

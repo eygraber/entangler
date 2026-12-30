@@ -106,7 +106,6 @@ internal class Format(
     }
 }
 
-/** Accumulated results of the `format` command. */
 private class Formatted {
     val seen = mutableSetOf<Path>()
     var files = 0
@@ -123,13 +122,11 @@ private class Formatted {
         return said.takeIf { named }
     }
 
-    /** Counts a file the formatter could not process and prints [said]. */
     fun unable(said: String): String {
         unable++
         return said
     }
 
-    /** Counts a path that could not be formatted and prints [said]. */
     fun unreached(said: String): String {
         unreached++
         return said

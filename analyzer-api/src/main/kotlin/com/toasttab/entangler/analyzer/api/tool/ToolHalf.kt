@@ -61,7 +61,7 @@ class ToolRequest<S>(
     val settings: S,
 )
 
-/** How far a tool vouches for what it replies. One of the three values here, which an enum's own methods would not let be shared. */
+/** How far a tool vouches for its reply. */
 class ToolOutcome private constructor(
     private val name: String
 ) {

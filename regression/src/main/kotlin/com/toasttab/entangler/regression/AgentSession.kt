@@ -136,11 +136,6 @@ internal class AgentSession(
     }
 }
 
-/**
- * How a scripted session of a harness is run: the [directory] under the installation it keeps its files in, what the harness
- * calls its [shell] tool, whether a call of that says what it is for, the [model] it asks for when the harness has to be told
- * one, and what makes its home and gives the [environment] it runs in, given that home and the model's address.
- */
 private class Scripting(
     val directory: String,
     val shell: String,

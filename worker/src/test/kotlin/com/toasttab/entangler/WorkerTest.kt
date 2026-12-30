@@ -88,7 +88,6 @@ class WorkerTest {
     private fun connected(): SocketChannel =
         SocketChannel.open(UnixDomainSocketAddress.of(installation.resolve("run/worker.sock")))
 
-    /** Sends [request] over the worker's socket and returns its response. */
     private fun ask(request: String): String =
         connected().use { channel ->
             channel.write(ByteBuffer.wrap(request.toByteArray()))

@@ -18,9 +18,8 @@ package com.toasttab.entangler.harness
 import java.nio.file.Path
 
 /**
- * An agent harness that parses hook events, renders replies and configures access to the worker. The worker uses [Event] and
- * [Answer] and discovers implementations through `ServiceLoader`. A harness module must implement this interface and register
- * its class in `META-INF/services`.
+ * Parses hook events, renders replies and configures access to the worker. Implementations must register in `META-INF/services`
+ * for discovery through `ServiceLoader`.
  */
 interface Harness {
     /** The harness name used by the launcher's `hook` command, HTTP path and event log. */
@@ -131,7 +130,6 @@ data class Answer(
  * written
  * @param server the entry that registers the worker as an MCP server, for a harness whose hooks call its tool
  * @param changed the message to display after changing the hooks
- * @param layout how [file] holds hooks
  * @param content the contents of [file] when [layout] is [Layout.WHOLE]. Its first line must be a comment identifying entangler
  * and must stay unchanged between versions
  */
@@ -146,9 +144,7 @@ class Setup(
     val content: String? = null,
 ) {
     /**
-     * The environment variables the harness passes to its hooks. A harness may also run command hooks from another harness's
-     * settings. When one of these variables is set, the launcher skips hooks for other harnesses so only this harness reports
-     * the session.
+     * The environment variables the harness passes to its hooks. When one is set, the launcher skips hooks for other harnesses.
      */
     val given: Set<String> = hooks.mapNotNullTo(sortedSetOf()) { (it.handler as? Command)?.directory }
 
@@ -195,8 +191,7 @@ sealed interface Handler {
 /**
  * Runs the launcher, which starts a worker that is not running.
  *
- * @property directory the environment variable the harness gives the session's directory in, for a harness whose events may
- * not name it, or null to take the directory the hook runs in
+ * @property directory the environment variable containing the session's directory, or null to use the hook's working directory
  */
 class Command(
     override val timeout: Int,

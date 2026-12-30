@@ -46,7 +46,6 @@ internal class Timers(
             removeOnCancelPolicy = true
         }
 
-    /** How many deadlines are waiting. */
     val size: Int
         get() = timer.queue.size
 
@@ -65,8 +64,7 @@ internal class Timers(
 }
 
 /**
- * Runs [task] once nothing has [touch]ed this for [limit]. A touch moves the time without a call to [deadlines]: the deadline
- * that is waiting looks, when it comes, at how long ago the last touch was and waits for the rest.
+ * Runs [task] once nothing has [touch]ed this for [limit].
  *
  * @param now the clock used to measure inactivity, with readings like [monotonic]'s
  */

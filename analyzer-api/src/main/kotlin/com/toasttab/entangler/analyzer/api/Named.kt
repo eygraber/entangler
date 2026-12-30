@@ -24,9 +24,8 @@ import kotlin.io.path.listDirectoryEntries
  * order, the files in the directory of an import's package that declare the imported name. Then the files in the directories
  * of the content's own package and of its wildcard-imported packages that declare a word of the content.
  *
- * A class file leaves out what an analyzer reads of such a declaration in source: a function's body, the initializer of a
- * property that is no constant and the annotations the compiler does not keep. A declaration in a directory that is not named
- * after its package is not found, nor a member reached without naming anything its file declares at the top level.
+ * A declaration in a directory that is not named after its package is not found, nor a member reached without naming
+ * anything its file declares at the top level.
  *
  * @param own the file that holds [content]
  * @param sources the source directories of the module that [own] may use

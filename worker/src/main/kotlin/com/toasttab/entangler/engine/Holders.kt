@@ -21,8 +21,6 @@ package com.toasttab.entangler.engine
  *
  * At most [limit] agent sessions hold compiler sessions at once. A new session replaces the one that has gone longest without
  * asking for an analysis.
- *
- * @param limit how many agent sessions hold compiler sessions at once
  */
 internal class Holders(
     private val limit: Int
@@ -46,7 +44,7 @@ internal class Holders(
 
     /**
      * Notes that the agent session [holder] uses the compiler sessions [environments] of [analyzer]. Returns the compiler
-     * sessions nothing holds any more, because the agent sessions beyond the limit that held them gave them up.
+     * sessions left without holders after evicting agent sessions beyond the limit.
      */
     @Synchronized
     fun hold(holder: String, analyzer: String, environments: List<String>): Set<Held> {

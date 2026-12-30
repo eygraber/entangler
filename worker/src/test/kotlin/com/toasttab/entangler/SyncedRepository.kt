@@ -94,7 +94,6 @@ internal fun corrupt(root: Path, content: String) {
     stored.writeText("unreadable")
 }
 
-/** Makes the stand-in for Gradle the wrapper of the checkout at [root]. */
 internal fun standIn(root: Path) {
     root.resolve("gradlew").writeText(GRADLE_STAND_IN)
     root.resolve("gradlew").toFile().setExecutable(true)
@@ -161,7 +160,6 @@ internal class SyncedRepository {
         states.forEach { (id, state) -> directory.resolve("$id.json").writeText(state) }
     }
 
-    /** Runs git in the main checkout. */
     fun git(vararg args: String) {
         git(main, args.toList())
     }

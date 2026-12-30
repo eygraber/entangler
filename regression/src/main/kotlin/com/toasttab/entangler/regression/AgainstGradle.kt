@@ -195,7 +195,6 @@ internal class GradleComparison(
         }
     }
 
-    /** The [files] where the worker's [analyzer] failed or [said] something different from Gradle's report in [byFile]. */
     private fun differing(
         files: List<Path>,
         said: Map<String, Map<String, Analysis>>,
@@ -233,7 +232,6 @@ internal class GradleComparison(
         }
     }
 
-    /** Expects the worker to say [named], the file at [relative], does not compile for release with the errors Gradle's release compilation reports. */
     private fun elsewhere(relative: String, named: String) {
         val path = worktree.resolve(relative)
         val said = launcher(listOf("check", path.toString()))
@@ -274,11 +272,9 @@ internal class GradleComparison(
         checks.expect(merged.outcome == "OK" && merged.findings == after && after.isNotEmpty(), last, compared(merged, after))
     }
 
-    /** The worker's lint findings for the file at [path]. */
     private fun linted(path: Path): Analysis =
         checked(launcher(listOf("check", path.toString())))[worktree.relativize(path).toString()]?.get("lint") ?: MISSING
 
-    /** What the module's lint task reports in the scratch file that needs a permission, or nothing when it wrote no report. */
     private fun lintTask(): Set<Finding> {
         val report = worktree.resolve(MODULE_DIRECTORY).resolve(TASKS.getValue("lint").report)
         report.deleteIfExists()
@@ -324,7 +320,6 @@ internal fun compilerErrors(printed: String, file: Path): Set<CompilerError> =
 internal fun gradleErrors(worktree: Path, tasks: List<String>): String =
     ran(worktree, tasks).errors.takeLast(GRADLE_OUTPUT_KEPT)
 
-/** A Gradle task that runs an analyzer on the module's main sources, and where under the module it writes its [report]. */
 private data class Task(
     val name: String,
     val report: String,
@@ -348,7 +343,6 @@ private fun files(directory: Path, suffix: String): List<Path> =
 private fun compared(analysis: Analysis, expected: Set<Finding>): String =
     "the worker: ${analysis.outcome} ${analysis.findings.sorted()}, Gradle: ${expected.sorted()}"
 
-/** Whether Gradle's report and the worker, in that order, have a finding of [rule] by [analyzer] in the file at [relative]. */
 private fun both(
     reports: Map<String, Map<String, Set<Finding>>>,
     said: Map<String, Map<String, Analysis>>,
@@ -381,8 +375,6 @@ private const val LATE_AMONG = "the scratch file among the tests that uses the m
 private val TEST_SCRATCH = listOf(TEST_RELATIVE, Scratch.LATE_RELATIVE, Scratch.FIXTURE_RELATIVE)
 private const val GRADLE_OUTPUT_KEPT = 4000
 
-/** A line of `check` that tells a compiler error for the variant the scratch file does not compile for: its place and the compiler's words. */
 private val TOLD = Regex("""(?m)^\s+(\d+):(\d+) \S+: does not compile for ${Scratch.VARIANT_TOLD}: (.*)$""")
 
-/** A Kotlin compiler error line: the file, location and message. */
 private val COMPILER_ERROR = Regex("""(?m)^e: file://(\S+?):(\d+):(\d+) (.*)$""")

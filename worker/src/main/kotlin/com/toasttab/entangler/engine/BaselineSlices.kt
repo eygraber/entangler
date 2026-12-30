@@ -87,7 +87,6 @@ internal class BaselineSlices(
     }
 }
 
-/** Copies this file's bytes from [start] up to [end] to [sink]. */
 private fun FileChannel.copy(start: Long, end: Long, sink: WritableByteChannel) {
     var position = start
     while (position < end) {
@@ -99,5 +98,4 @@ private fun FileChannel.copy(start: Long, end: Long, sink: WritableByteChannel) 
     }
 }
 
-/** Names the one slice that every file without entries shares. */
 private const val NO_ENTRIES = ""

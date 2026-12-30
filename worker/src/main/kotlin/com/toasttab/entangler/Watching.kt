@@ -124,7 +124,6 @@ internal class DirectoryWatcher(
     private val registered = AtomicInteger()
     private val thread = Thread.ofVirtual().name("watch").start(::run)
 
-    /** How many directories are registered. */
     val size: Int
         get() = registered.get()
 
@@ -174,7 +173,6 @@ internal class DirectoryWatcher(
         }
     }
 
-    /** Covers [entry] and what is under it for [reader] when it is a directory that appeared under one of the reader's trees. */
     private fun appeared(reader: Covering, entry: Path) {
         if (!deep || reader.trees.none { entry.startsWith(it) } || reader.skip(entry) || !entry.isDirectory()) {
             return
@@ -184,7 +182,6 @@ internal class DirectoryWatcher(
         (found - reader.covered).forEach { register(reader, it) }
     }
 
-    /** Adds [tree] and every directory under it that is not skipped to [found]. Returns whether all of it could be walked. */
     private fun under(tree: Path, skip: (Path) -> Boolean, found: MutableSet<Path>): Boolean {
         if (!tree.isDirectory()) {
             return true

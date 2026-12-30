@@ -82,7 +82,6 @@ internal class Survey(
     val whole = changed.size < MAX_DISCOVERED
 }
 
-/** Whether the file at [relPath] is one the analyzers read. */
 internal fun isSource(relPath: String): Boolean =
     SOURCE_SUFFIXES.any(relPath::endsWith) || isResource(relPath)
 
@@ -362,7 +361,6 @@ internal fun execute(
     }
 }
 
-/** An input for a process that is to read nothing. */
 internal val NOTHING = File("/dev/null")
 private val PIPES = Executors.newVirtualThreadPerTaskExecutor()
 private val GIT_LIMIT = Duration.ofSeconds(10)

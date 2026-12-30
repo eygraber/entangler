@@ -75,11 +75,9 @@ internal class Snapshot(
     var analyses: Map<String, CompletableFuture<Analysis>> = analyses.orEmpty()
         private set
 
-    /** Whether its analyses were planned. An unplanned snapshot has no results yet. */
     var planned = analyses != null
         private set
 
-    /** Stores [started] as this snapshot's analyses. */
     fun plan(started: Map<String, CompletableFuture<Analysis>>) {
         analyses = started
         planned = true
@@ -434,7 +432,6 @@ internal class Sessions(
             return sessions.estimatedSize().toInt()
         }
 
-    /** How many of the sessions are resting. */
     val resting: Int
         get() = sessions.asMap().values.count { it.resting }
 
@@ -589,5 +586,4 @@ internal fun introduced(current: List<Finding>, currentText: String, baseline: L
 /** How long after its last event a session still keeps the files it edited from other sessions: an ended session is quiet. */
 private val EDITOR_QUIET = Duration.ofMinutes(5)
 
-/** How many shell-command spans are stored separately per session and checkout. */
 private const val MAX_SPANS = 64

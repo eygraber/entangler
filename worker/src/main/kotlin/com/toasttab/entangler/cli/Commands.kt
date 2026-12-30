@@ -83,7 +83,6 @@ internal class Commands(
         return if (mode == null) "expected one of ${Mode.entries.joinToString(" ") { it.name.lowercase() }}\n" else "${mode.name.lowercase()}\n"
     }
 
-    /** Syncs the Gradle wiring of the checkout containing [path] and reports the result for each build. */
     private fun sync(path: Path): String {
         val worktree = worktrees.at(path) ?: return outside(path)
         return wirings.sync(worktree)
@@ -103,7 +102,6 @@ internal class Commands(
         return said(written + STARTS)
     }
 
-    /** Output from an installation step, with duplicate lines removed. */
     private fun said(results: List<String>): String =
         results.flatMap { it.lines() }.filter(String::isNotEmpty).distinct().joinToString("") { "$it\n" }
 }
@@ -114,7 +112,6 @@ internal class Reply(
     val exit: Int? = null,
 )
 
-/** The message for a path the command cannot process. */
 internal fun outside(path: Path): String =
     "$path: not in a git checkout with a Gradle wrapper\n"
 

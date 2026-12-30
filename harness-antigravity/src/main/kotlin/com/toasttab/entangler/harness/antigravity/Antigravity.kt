@@ -37,9 +37,8 @@ import kotlinx.serialization.json.JsonObject
 import java.nio.file.Path
 
 /**
- * The Antigravity CLI, `agy`. All hooks use the launcher, with harness-specific settings and payload formats. Before a tool
- * call, a hook can only allow or refuse the call. Replies after tool calls are appended to tool output. A held stop continues
- * the turn with the reason as a message. Notices intended only for the person are not shown.
+ * Antigravity CLI (`agy`) harness. Defers context until after tool calls and appends replies to tool output.
+ * Notices intended only for the person are not shown.
  */
 class Antigravity : Harness {
     override val name = "agy"
@@ -88,10 +87,6 @@ class Antigravity : Harness {
         )
     }
 
-    /**
-     * Maps an event to a moment. A turn begins at the first model call of a run and ends when the model calls no tool. Failed
-     * and cancelled runs cannot be held. Subagent starts and model calls do not map to moments.
-     */
     private fun moment(sent: Sent, nested: Boolean): Moment? =
         when (sent.event) {
             "SessionStart" -> Moment.SESSION_START.takeIf { !nested }
@@ -148,7 +143,6 @@ class Antigravity : Harness {
         }
 }
 
-/** What a hook is sent. */
 @Serializable
 private class Sent @SkippedByGeneratedSerializer constructor() {
     @SerialName("hookEventName")
@@ -175,7 +169,6 @@ private class Sent @SkippedByGeneratedSerializer constructor() {
     @SerialName("invocationNum")
     val invocation: Int? = null
 
-    /** Why the run ended. */
     @SerialName("terminationReason")
     val ended: String? = null
 
@@ -213,7 +206,6 @@ private class WriteInput @SkippedByGeneratedSerializer constructor() {
     @SerialName("Append")
     private val append: Boolean = false
 
-    /** A whole-file write, or an unpredictable change when content is appended to the file. */
     fun call(): ToolCall? =
         when {
             path == null -> null

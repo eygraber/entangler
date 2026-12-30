@@ -28,7 +28,6 @@ import java.util.concurrent.atomic.AtomicLong
 internal class Hosted<S : Any>(
     private val loader: URLClassLoader
 ) {
-    /** How many callers are using this now. */
     val users = AtomicInteger()
 
     /** The count of requests when this was last asked for. */

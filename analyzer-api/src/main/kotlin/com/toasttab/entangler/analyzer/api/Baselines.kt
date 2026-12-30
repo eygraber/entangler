@@ -32,8 +32,7 @@ class BaselineIndex(
 )
 
 /**
- * Cuts a per-file baseline out of a repo-wide one, so the analyzer still does its own baseline matching without parsing megabytes
- * of XML on every run. Entries are copied byte for byte.
+ * Extracts a per-file baseline from a repo-wide one. Entries are copied byte for byte.
  */
 interface Baselines {
     /**

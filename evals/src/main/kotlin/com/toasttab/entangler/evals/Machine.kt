@@ -62,13 +62,10 @@ internal interface Machine {
     /** The environment processes are started with. */
     val environment: Map<String, String>
 
-    /** The user's home directory. */
     val home: String
 
-    /** The id of this process. */
     val own: String
 
-    /** The time now. */
     fun now(): Instant
 
     /** The machine's load averaged over the last minute. */
@@ -102,7 +99,6 @@ internal interface Machine {
     fun every(period: Duration, action: () -> Unit): AutoCloseable
 }
 
-/** This machine. */
 internal object Host : Machine {
     override val environment: Map<String, String> = System.getenv()
     override val home: String = System.getenv("HOME") ?: System.getProperty("user.home")

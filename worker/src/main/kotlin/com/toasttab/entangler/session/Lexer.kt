@@ -15,7 +15,6 @@
 
 package com.toasttab.entangler.session
 
-/** Part of a shell-command word. */
 internal sealed interface Piece
 
 /** Characters that stand for themselves, [quoted] or not. */
@@ -33,7 +32,6 @@ internal class Variable(
 /** An expansion only the shell can make: the output of a command, a positional parameter, a default for a variable. */
 internal data object Unknown : Piece
 
-/** A shell-command token. */
 internal sealed interface Token
 
 /**
@@ -206,7 +204,6 @@ internal class Lexer(
         return redirect
     }
 
-    /** Reads the here-document bodies following the line that introduced them. */
     private fun bodies() {
         for (document in pending) {
             val lines = mutableListOf<String>()
@@ -278,7 +275,6 @@ internal class Lexer(
         return Word(pieces, inner)
     }
 
-    /** Reads double-quoted content, starting after the opening quote and ending after the closing quote. */
     private fun quoted(pieces: MutableList<Piece>, inner: MutableList<List<Token>>) {
         val literal = StringBuilder()
         while (at < text.length && text[at] != '"') {
@@ -351,7 +347,6 @@ private val REDIRECTED = Regex("""\d+[<>]""")
 /** The file descriptor a redirection copies, as in `>&2`, or `-` to close one. */
 private val COPIED = Regex("""(?:\d+|-)(?=[\s;&|()<>]|$)""")
 
-/** The characters a backslash escapes inside double quotes. */
 private const val ESCAPED = "\$`\"\\\n"
 
 /** The characters that name a parameter the shell sets: the arguments, the last exit value and the like. */

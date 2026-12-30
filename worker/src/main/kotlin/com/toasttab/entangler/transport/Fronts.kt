@@ -50,9 +50,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * request whose line starts with `ASK` and a space ends with [END], so that its reader can tell a whole reply, even an empty one,
  * from a connection that closed before the reply was written.
  *
- * @param harnesses the harnesses whose events are taken
  * @param check analyzes content for a path and returns the timings as JSON
- * @param connections told each time an MCP connection opens or closes
+ * @param connections called when an MCP connection opens or closes
  */
 internal class Fronts(
     harnesses: List<Harness>,
@@ -65,7 +64,6 @@ internal class Fronts(
     private val handlers = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("front-", 1).factory())
     private val byName = harnesses.associateBy { it.name }
 
-    /** The marked events of the last few seconds, by harness, session, agent, moment and mark. */
     private val recent = Caffeine.newBuilder().expireAfterWrite(REPEATED_WITHIN).build<List<Any?>, Unit>()
 
     /** The harness whose hooks call the MCP tool. A call does not say which harness it comes from. */
@@ -290,5 +288,5 @@ private const val MCP_TOOL_DESCRIPTION = "Receives a hook event and returns the 
 /** The path a harness posts its hook events to, followed by its name. */
 internal const val HOOK_PATH = "/hook/"
 
-/** How long after a marked event another with its mark is the same event told again. Two hooks for one event run together. */
+/** How long events with the same mark count as duplicates. */
 private val REPEATED_WITHIN = Duration.ofSeconds(5)

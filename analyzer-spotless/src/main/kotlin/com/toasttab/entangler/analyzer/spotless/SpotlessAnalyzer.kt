@@ -39,15 +39,12 @@ import java.nio.file.Path
 import kotlin.io.path.name
 
 /**
- * Spotless as the build runs it: the steps of each format that covers the file, as the build configured them, on the build's own
- * Spotless, in the module's tool half, loaded next to its jars.
+ * Runs the build's configured Spotless steps in the tool half, using the build's Spotless jars.
  */
 internal class SpotlessAnalyzer(
     private val host: Host
 ) : Analyzer {
     /**
-     * One step of a format, with the file to read for each file of the checkout that the step names.
-     *
      * @property partial the first jar the step names that a worktree built and that is not a whole jar, or null when all are
      */
     private class Step(
@@ -65,8 +62,6 @@ internal class SpotlessAnalyzer(
     )
 
     /**
-     * Inputs a run needs besides the content.
-     *
      * @property loaded the jars of Spotless and of the tool half
      * @property loader names those jars as they are now and the content of the jars a worktree built that the steps load
      * @property settings names the steps and the content of the other files that they read
@@ -80,7 +75,6 @@ internal class SpotlessAnalyzer(
         val configs: Map<String, String>,
     )
 
-    /** The result of applying one format to a file. */
     private class Result(
         val content: String,
         val findings: List<Finding>,
@@ -255,10 +249,8 @@ internal class SpotlessAnalyzer(
 internal fun editorConfigs(file: Path): List<Path> =
     generateSequence(file.parent) { it.parent }.map { it.resolve(EDITORCONFIG) }.toList()
 
-/** The analyzer id used for its findings. */
 internal const val SPOTLESS = "spotless"
 
-/** Spotless is the cheapest analyzer to run. */
 private const val COST = 10
 private const val TOOL_HALF = "analyzer-spotless-tool.jar"
 private const val EDITORCONFIG = ".editorconfig"

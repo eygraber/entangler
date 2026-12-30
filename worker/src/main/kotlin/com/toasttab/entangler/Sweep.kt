@@ -28,9 +28,7 @@ import kotlin.io.path.name
 import kotlin.io.path.readText
 
 /**
- * Deletes what nothing owns any more in the scratch directory [scratch]: each entry in which nothing was written for [age],
- * such as a profiler recording or what a sync that was ended left behind. The entries named [owned] belong to the running
- * worker, which clears them itself. Returns what was deleted.
+ * Deletes entries in [scratch] with no writes for [age], excluding [owned]. Returns the deleted paths.
  */
 @OptIn(ExperimentalPathApi::class)
 internal fun sweep(scratch: Path, owned: Set<String>, age: Duration, clock: InstantSource): List<Path> {
@@ -60,7 +58,6 @@ internal fun sweepModels(models: Path, age: Duration, clock: InstantSource): Lis
     return unused.filter { entry -> runCatching { entry.deleteRecursively() }.isSuccess }
 }
 
-/** Whether the repository directory [entry] names a checkout that no longer exists. */
 private fun gone(entry: Path): Boolean {
     val named = runCatching { entry.resolve(CHECKOUT).readText().trim() }.getOrNull()
     return !named.isNullOrEmpty() && !Path.of(named).exists()

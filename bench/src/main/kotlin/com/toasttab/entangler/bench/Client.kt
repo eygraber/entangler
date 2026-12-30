@@ -85,7 +85,6 @@ internal class Client(
     /** The worker's endpoint for Claude Code's HTTP hooks. */
     val hookUrl: URI by lazy { URI("http://127.0.0.1:${installation.port}/hook/claude") }
 
-    /** The worker's status report. */
     fun status(): String =
         ask("CMD status\n")
 
@@ -114,7 +113,6 @@ internal class Client(
         }
     }
 
-    /** The worker's process id. */
     fun pid(): String =
         pidOf(status()) ?: error("the worker's status names no process")
 
@@ -144,11 +142,9 @@ internal fun analysesOf(reply: String): List<Analysis> =
         Analysis(it.analyzer, it.outcome, it.cached, it.totalMicros / MICROS_PER_MILLI, it.runMicros / MICROS_PER_MILLI, it.found, it.note)
     }
 
-/** Each analyzer's verdict. */
 internal fun List<Analysis>.verdicts(): Map<String, Verdict> =
     associate { it.analyzer to Verdict(it.outcome, it.found) }
 
-/** The option that names a list of files to check in place of the to-do app's. */
 internal fun CliktCommand.filesOption() =
     option("--files", help = "A list of files, one a line relative to the worktree, by default the to-do app's").path()
 

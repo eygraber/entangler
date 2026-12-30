@@ -56,7 +56,6 @@ private const val TERMINATED = 143
 private const val CRASHED = 139
 private const val CRASH = "Segmentation fault"
 
-/** How a run of the launcher ended. */
 private class Ran(
     val output: String,
     val errors: String,

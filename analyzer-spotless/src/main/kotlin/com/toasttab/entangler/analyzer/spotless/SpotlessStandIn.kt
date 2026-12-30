@@ -25,7 +25,6 @@ import com.toasttab.entangler.analyzer.api.Versioned
 import com.toasttab.entangler.analyzer.api.builtFrom
 import com.toasttab.entangler.analyzer.api.fetched
 
-/** How Spotless here stands in for a build's Spotless tasks. */
 internal object SpotlessStandIn : StandIn {
     /**
      * A step's settings files, the source of a jar a step loads, and what a format that could not be read covers. Of what the
@@ -42,7 +41,6 @@ internal object SpotlessStandIn : StandIn {
     }
 }
 
-/** What a build resolves for Spotless: what Gradle fetched for it and for its steps. */
 internal object SpotlessTooling : Tooling {
     override fun artifacts(reported: Reported): List<String> =
         reported.states.flatMap { it.local }

@@ -35,10 +35,6 @@ private val home: String = System.getProperty("user.home")
 private val installation: Path = Path.of(System.getProperty("entangler.installation"))
 private val llmposter: Path? = System.getProperty("entangler.llmposter")?.let(Path::of)
 
-/**
- * Stops the test unless the machine has what a command needs. In CI, which sets `CI`, something [lacking] fails the test.
- * Elsewhere it skips it, saying what is lacking.
- */
 private fun require(lacking: List<String>) {
     val port = environment["ENTANGLER_PORT"]
     check(port != null && port != LIVE_PORT) { "the regression suite runs a worker on a port of its own: run it through Gradle" }
@@ -48,7 +44,6 @@ private fun require(lacking: List<String>) {
     check(lacking.isEmpty()) { "this machine lacks what the command needs: $lacking" }
 }
 
-/** Runs the regression command [arguments] name and gives a test for each thing it checked, and one for how it ended. */
 private fun run(vararg arguments: String): List<DynamicTest> {
     val printed = ByteArrayOutputStream()
     val shown = System.out

@@ -16,7 +16,7 @@
 package com.toasttab.entangler.analyzer.lint.settings
 
 /**
- * Inputs supplied to lint alongside one file. Lint writes its report to the location specified by [args].
+ * Inputs supplied to lint alongside one file.
  *
  * @property args lint's command line
  * @property report the report destination specified by the command line

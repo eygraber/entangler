@@ -36,7 +36,6 @@ internal class Record {
     /** The analyzers that had not finished when the reply was due. */
     val late = sortedSetOf<String>()
 
-    /** The number of unfinished analyses. */
     var pending = 0
 
     /** How many findings were withheld because their analyzer was unreliable. */
@@ -57,7 +56,6 @@ internal class Record {
     /** The subagents a turn's end took to have stopped, whose files became the session's own agent's. */
     val released = mutableListOf<String>()
 
-    /** The assessment of the Gradle tasks requested by a shell command. */
     var tasks: TasksAsked? = null
 
     /** Whether an analysis finished in time for the reply or was awaited in vain. */

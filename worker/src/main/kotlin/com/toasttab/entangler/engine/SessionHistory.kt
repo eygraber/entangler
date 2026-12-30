@@ -53,5 +53,5 @@ internal class SessionHistory(
     }
 }
 
-/** How many sessions and purposes are remembered. A rebuild names a new session, so a long-lived worker sees many. */
+/** How many sessions and purposes are remembered. */
 private const val REMEMBERED = 10_000L

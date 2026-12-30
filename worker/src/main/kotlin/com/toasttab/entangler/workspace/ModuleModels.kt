@@ -211,7 +211,6 @@ internal class ModuleModels(
         val variant: String?
     )
 
-    /** The lookup result and the worktree's [wiring] at that time. */
     private class Resolved(
         val model: Model?,
         val classpath: ModuleClasspath?,
@@ -225,8 +224,7 @@ internal class ModuleModels(
 
     /**
      * The classpath that [sources] of [module] compile against, or null when no worktree has built a model that covers them.
-     * That there is none is looked up each time: a build takes its models away while it writes them again, and remembering
-     * the moment without one would leave the sources unchecked until the next request.
+     * Missing models are checked on every request.
      *
      * @param sources a source set's directory relative to the module, such as `src/testFixtures`
      */
@@ -293,11 +291,9 @@ internal class ModuleModels(
         return usual.of(variant, (gained + usual.entries.filter { it !in removed }).distinct())
     }
 
-    /** The jar named by a line of a sync's report, or null when it names none. */
     private fun jar(reported: String): Path? =
         reported.takeIf { it.startsWith('/') }?.let(Path::of)
 
-    /** The directory of the build project named by a line of a sync's report, or null when it names none. */
     private fun directory(reported: String): String? =
         reported.takeIf { it.startsWith(PROJECT) }?.removePrefix(PROJECT)?.trim(':')?.replace(':', '/')
 
@@ -368,7 +364,6 @@ internal class ModuleModels(
 
     /**
      * Whether every jar the model at [place] names for a library from a repository that its sources compile against is there.
-     * Gradle deletes them from its caches in time, and a Gradle home that is deleted takes all of them.
      */
     private fun whole(place: Located): Boolean =
         runCatching {
@@ -427,7 +422,6 @@ internal class ModuleModels(
             !it.startsWith("/")
         }
 
-    /** The paths the attribute [name] lists. */
     private fun Element.files(name: String): List<String> =
         getAttribute(name).split(':').filter { it.isNotEmpty() }
 
@@ -821,7 +815,7 @@ internal class ModuleModels(
 
     /**
      * The jars the build of [module] under [root] made for the modules that depend on it, unless the module has compiled since,
-     * else its class directories. An analyzer opens a jar once and lists a class directory on every lookup into it.
+     * else its class directories.
      */
     private fun offered(worktree: Worktree, root: Path, module: String): Offered {
         val compiled = compiled("$root|$module", declaredOutputs(worktree, root, module))
@@ -949,7 +943,6 @@ internal class ModuleModels(
             }
             .distinct()
 
-    /** The compiled main classes of [module] under [root] that exist now. */
     private fun classOutputs(worktree: Worktree, root: Path, module: String): List<Path> =
         declaredOutputs(worktree, root, module).filter { it.exists() }
 
@@ -963,7 +956,6 @@ internal class ModuleModels(
         return main.outputs.map { base.resolve(it) }
     }
 
-    /** The first lint model of [project] under [root] that covers main sources. */
     private fun mainCoverage(root: Path, project: ProjectWiring?): Coverage? =
         project?.compile?.models.orEmpty().firstNotNullOfOrNull { location -> coverage(root.resolve(location))?.takeIf { it.main.isNotEmpty() } }
 }
@@ -991,7 +983,6 @@ private fun keyOf(name: String): String =
         LIBRARY + name.split(':').take(2).joinToString(":")
     }
 
-/** [path], which a build names for the variant [from], as it names it for the variant [to]. */
 private fun renamed(path: String, from: String, to: String): String =
     path.replace(from.replaceFirstChar(Char::uppercase), to.replaceFirstChar(Char::uppercase)).replace(from, to)
 
@@ -1016,5 +1007,4 @@ private val SETTLED = Duration.ofSeconds(2)
 /** The source sets every variant compiles, each with the kind a sync tells the variants' classpaths apart for. */
 private val KINDS = mapOf(MAIN_SOURCES to "main", "src/test" to TEST_KIND)
 
-/** The kinds of module a lint model names that the build makes a library of. */
 private val LIBRARIES = setOf("LIBRARY", "JAVA_LIBRARY")

@@ -36,7 +36,6 @@ internal fun spread(values: List<Double>, digits: Int = 0): String =
 internal fun <K> Map<K, Int>.mostCommon(limit: Int = Int.MAX_VALUE): List<Pair<K, Int>> =
     entries.sortedByDescending { it.value }.take(limit).map { it.key to it.value }
 
-/** Adds [by] to the count of [key]. */
 internal fun <K> MutableMap<K, Int>.count(key: K, by: Int = 1) {
     merge(key, by, Int::plus)
 }

@@ -20,8 +20,7 @@ import java.time.Duration
 import java.time.Instant
 
 /**
- * Waits up to twenty seconds for [done] to return true, then fails if it has not. All tests use this helper to wait for another
- * thread or process.
+ * Waits up to twenty seconds for [done] to return true, then fails if it has not.
  */
 @Suppress("ForbiddenMethodCall/sleep")
 fun await(done: () -> Boolean) {

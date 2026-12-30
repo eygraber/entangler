@@ -34,7 +34,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
  * @property toolName the harness's name for the tool a tool call uses
  * @property toolInput what the tool was called with, whose shape depends on the harness and the tool
  * @property stopHookActive whether the turn or subagent that wants to end was already kept from ending once
- * @property backgroundTasks what the harness says still runs in the background, or null when it does not say
+ * @property backgroundTasks running background tasks, or null if not provided
  * @property raw the whole object as it was sent, for a harness whose format is its own
  */
 @Serializable

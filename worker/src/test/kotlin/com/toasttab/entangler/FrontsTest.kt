@@ -87,7 +87,6 @@ private class McpConnection(
     }
 }
 
-/** The [field] values from objects in the reply result's [key] list. */
 private fun JsonObject.results(key: String, field: String): List<String?>? =
     obj("result")?.list(key)?.map { (it as JsonObject).str(field) }
 
@@ -162,7 +161,6 @@ class FrontsTest {
     private fun handled(): List<String> =
         events.map { "${it.harness.name} ${it.session}" }
 
-    /** Posts an event to [path] with [headers] and returns the listener's response. */
     private fun post(path: String, vararg headers: String): String =
         Socket(InetAddress.getLoopbackAddress(), port).use { socket ->
             val head = (listOf("POST $path HTTP/1.1", "Content-Length: ${EVENT.length}", "Connection: close") + headers).joinToString("\r\n")

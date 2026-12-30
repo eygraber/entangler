@@ -57,14 +57,6 @@ import java.time.Duration
  * Runs detekt in process with the settings of the project's detekt task for the file. With [full], resolves types against
  * the module's real classpath; otherwise, uses the task without type resolution.
  *
- * detekt runs in the module's tool half, loaded alongside the detekt jars, and keeps compiler sessions alive between requests.
- * A session belongs to one configuration and classpath, so worktrees with equal rules and build outputs share it.
- *
- * The classpath holds the module's own classes as they were last compiled, and those of the modules it uses. With type
- * resolution, the module's files that the file names go along with it, so a rule that reads a declaration's source finds it.
- * While there is room the module's Kotlin files written since its classes were compiled go along too, and the main sources
- * the checkout has changed in the modules it uses, so a declaration changed in one of them is seen as it is now.
- *
  * @param tools shared by both detekt analyzers, so they run in one class loader
  */
 internal class DetektAnalyzer(
@@ -190,8 +182,7 @@ internal class DetektAnalyzer(
 
     /**
      * Additional variants to compile the target for, with their classpaths. Includes variants whose synced classpaths differ
-     * from [usual] and lack something the target references on the [usual] classpath. A file that references nothing exclusive
-     * to either classpath compiles for both alike, so most files need no additional variants.
+     * from [usual] and lack something the target references on the [usual] classpath.
      */
     private fun others(target: Target, wiring: Synced, usual: ModuleClasspath): List<Pair<String, ModuleClasspath>> {
         val owner = wiring.owner(target.relPath) ?: return emptyList()

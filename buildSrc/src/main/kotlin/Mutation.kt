@@ -128,7 +128,7 @@ constructor(
     @get:Classpath
     abstract val classpath: ConfigurableFileCollection
 
-    /** The compiled main code, which is what is changed: directories of classes, or the jar of another project. */
+    /** Compiled main code to mutate: class directories or another project's jar. */
     @get:Classpath
     abstract val mutable: ConfigurableFileCollection
 
@@ -233,8 +233,6 @@ constructor(
     }
 }
 
-/** The name of a project's list of accepted survivors, in its directory. */
 private const val SURVIVORS = "mutation-survivors.tsv"
 
-/** The classes the compiler and its serialization plugin write whole, which PIT leaves alone. */
 private val GENERATED_CLASSES = listOf("*\$\$serializer", "*\$DefaultImpls")

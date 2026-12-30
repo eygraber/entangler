@@ -37,9 +37,6 @@ open class Place(
 /**
  * Places by key. Beyond a limit, the least recently used places that nobody is using are disposed.
  *
- * A place gains users only inside the map's `compute` for its key, which is also where it is removed, so a place removed with no
- * users is never used again.
- *
  * @param clock the time a place is stamped with at each use
  * @param dispose releases what a place holds. It is called once, after the place is removed and its last user has left.
  */
@@ -100,11 +97,10 @@ class Places<P : Place>(
         }
     }
 
-    /** Places with no users, least recently used first. Each time is read once, as it can change during the sort. */
+    /** Reads each timestamp once because it can change during the sort. */
     private fun unused(): List<Unused<P>> =
         places.values.filter { it.users.get() == 0 }.map { Unused(it, it.usedAt) }.sortedBy { it.usedAt }
 
-    /** Removes [place] and disposes it, unless someone entered it after it was found unused. */
     private fun evict(place: P): Boolean {
         var evicted = false
         places.computeIfPresent(place.key) { _, current ->

@@ -113,7 +113,6 @@ private const val MARKED_LAYOUT = "<merge>\n    <!-- name!! -->\n</merge>\n"
 private const val CLEAN_LAYOUT = "<merge/>\n"
 private const val WIDE_LAYOUT = "app/src/main/res/layout-land/old.xml"
 
-/** The line numbers of the findings in [said], in their listed order. */
 private fun lines(said: String): List<Int> =
     said.lines().filter { "detekt Marked" in it }.map { it.trim().substringBefore(':').toInt() }
 private const val BY_A = ""","agent_id":"a""""
@@ -381,7 +380,6 @@ class GuidanceTest {
     private fun naming(file: String): String =
         "entangler: 1 file has static-analysis findings from this session. Run ${home.launcher} check $file and fix what it prints."
 
-    /** A tool call that runs [command] in the shell. */
     private fun shell(command: String): String =
         ""","tool_name":"Bash","tool_input":{"command":"${command.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")}"}"""
 

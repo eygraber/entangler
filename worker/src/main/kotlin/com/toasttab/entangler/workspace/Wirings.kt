@@ -185,9 +185,6 @@ internal class Wirings(
         val model: BuildModel?
     )
 
-    /**
-     * What is watched for a worktree, and what a change there is to bring about.
-     */
     private class Watched(
         val watch: Watch
     ) {
@@ -753,7 +750,6 @@ internal class Wirings(
         return Ran(exit, printed)
     }
 
-    /** How a run of Gradle ended and what it printed. */
     private class Ran(
         val exit: Int,
         val output: String
@@ -944,7 +940,6 @@ private const val TASK = "entanglerModel"
 internal const val CATALOG = "gradle/libs.versions.toml"
 private const val SYNC_LOG = "sync.log"
 
-/** A file in Gradle's cache of fetched modules: its group and its version. */
 private const val ROOT_BUILD = "root"
 private val LOGIC = BUILD_SCRIPTS + SETTINGS + listOf("gradle.properties", "gradle/*.gradle", "gradle/*.gradle.kts", "buildSrc")
 
@@ -953,7 +948,7 @@ private val INCLUDE = Regex("""^\s*include[\s(]""")
 private const val NAME_LENGTH = 16
 private const val REPO_HASH_LENGTH = 8
 
-/** How much model text may be kept parsed. A build of some 1,400 projects has a model of about ten megabytes, and a worktree reads up to two per build. */
+/** How much model text may be kept parsed. */
 private const val MODEL_CHARACTERS_KEPT = 64L * 1024 * 1024
 private const val VARIANTS_KEPT = 3
 private const val PLUGINS = "gradle"
@@ -974,5 +969,4 @@ private const val WENT_WRONG = "* What went wrong:"
 private const val TRY = "* Try:"
 private const val FAILURE_LENGTH = 1_200
 
-/** Names how a stored model is laid out. */
 private const val MODEL_FORMAT = 3

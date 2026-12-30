@@ -43,7 +43,6 @@ private const val WARM_UP_RUNS = 3
 private val RUN = Duration.ofMillis(2)
 private val LIMIT = Duration.ofMillis(50)
 
-/** More agent sessions than a test has. */
 private const val HOLDERS = 8
 
 /**

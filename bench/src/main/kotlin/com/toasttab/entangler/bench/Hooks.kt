@@ -108,10 +108,8 @@ internal interface Harness : AutoCloseable {
     /** Whether the harness reports every tool call to the worker, rather than only shell commands and edits. */
     val everyCall: Boolean
 
-    /** Sends the session start. */
     fun opening(event: HookPayload): Double
 
-    /** Sends the prompt. */
     fun prompt(event: HookPayload): Double
 
     /** Sends an event before or after a tool call, or the stop. */

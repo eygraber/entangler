@@ -56,22 +56,6 @@ import kotlin.io.path.notExists
 /**
  * Determines the work each hook event starts and waits for, and the content of its reply.
  *
- * Analysis starts as early as the content is known: on read, and before an edit runs. A reply carries only findings the session's
- * own changes introduced and that it has not been told about. Results not ready when a reply is due go out with a later one.
- *
- * A session works in every checkout it edits a file in or names in a shell command, not only the one it was started in. After a
- * shell command each checkout it concerns is looked at for files the command changed or committed, off the event's thread. A file
- * that differed from its checkout's commit before the session first had to do with that checkout is not the session's doing.
- *
- * A harness may run subagents inside a session. A file belongs to the subagent that last changed it, by an edit or by a shell
- * command, and its findings are told to that subagent and held at its end. Once the subagent has stopped, the file and what is
- * left in it are the session's own agent's, which is told as if nothing had been said.
- *
- * A reply waits only for the files of the agent whose event it answers, in the checkouts the event concerns, and at the end of
- * a turn or of a subagent for every file of that agent. The event's thread plans the analyses of the files the event names.
- * Every other file is planned again off the events' threads, and no event holds the session while it waits, so the events of
- * one agent are not kept waiting by the files of another.
- *
  * @param launcher the command that checks and formats files, which the advice names
  * @param heardWithin how long after an event arrives its reply is still read
  * @param clock the wall clock used for event logs and shell-command spans
@@ -655,7 +639,6 @@ internal class Guidance(
         settle()
     }
 
-    /** Waits for the planning under way off the events' threads. */
     fun settle() {
         while (true) {
             val under = pending.toTypedArray().ifEmpty { return }

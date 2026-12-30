@@ -233,13 +233,12 @@ private fun ProjectReader.apart(variants: List<String>, lintTypes: Map<String, S
     return reported.takeIf { it.size > 1 }
 }
 
-/** Whether every configuration that declares a dependency for one of the two classpaths does so for the other. */
 private fun declaredAlike(one: Configuration, other: Configuration): Boolean {
     val shared = one.hierarchy.intersect(other.hierarchy)
     return (one.hierarchy + other.hierarchy).none { it !in shared && it.dependencies.isNotEmpty() }
 }
 
-/** What [usual] resolves to and [other] does not, and the reverse, or null when either does not resolve whole or there is neither. */
+/** Classpath differences, or null if either classpath cannot fully resolve or both resolve to the same dependencies. */
 private fun ProjectReader.difference(usual: Configuration, other: Configuration): Entry? {
     val mine = components(usual) ?: return null
     val theirs = components(other) ?: return null
@@ -248,7 +247,6 @@ private fun ProjectReader.difference(usual: Configuration, other: Configuration)
     return if (lacks.isEmpty() && has.isEmpty()) null else entry("lacks" to lacks, "has" to has)
 }
 
-/** The projects and libraries [configuration] resolves to, or null when it cannot resolve all declared dependencies. */
 private fun ProjectReader.components(configuration: Configuration): Set<String>? {
     val resolved = configuration.incoming.resolutionResult
     if (resolved.allDependencies.any { it is UnresolvedDependencyResult }) {
@@ -263,7 +261,7 @@ private fun ProjectReader.components(configuration: Configuration): Set<String>?
     }
 }
 
-/** Those of [components] as a difference names them, with the jars [configuration] has of the libraries among them. */
+/** Component identifiers and their library jars from [configuration]. */
 private fun only(configuration: Configuration, components: Set<String>): List<String> {
     if (components.isEmpty()) {
         return emptyList()
@@ -287,10 +285,8 @@ private const val TEST_FIXTURES = "-test-fixtures"
 private const val LIBRARY = "library:"
 private const val ANDROID_CLASSES = "android-classes-jar"
 
-/** The compile classpaths that are told apart by variant, by the kind of source set, each as what follows the variant in its name. */
 private val APART = mapOf("main" to COMPILE_CLASSPATH, "test" to "UnitTest$COMPILE_CLASSPATH")
 
-/** A JVM project's unit tests, which every lint model covers as it covers the main sources. */
 private const val UNIT_TESTS = "test"
 
 private val ARTIFACT_TYPE = Attribute.of("artifactType", String::class.java)

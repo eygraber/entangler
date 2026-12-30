@@ -294,7 +294,6 @@ internal class Install(
         return "$did $file"
     }
 
-    /** The message explaining why [file] is unchanged when it is not a JSON object. */
     private fun unread(file: Path): String =
         if (parseCommented(file.readText()) == null) {
             "left $file alone: it is not a JSON object"
@@ -383,7 +382,6 @@ private val HANDLERS =
     }
 private const val LAUNCHER = "~/.entangler/bin/entangle"
 
-/** The name of this tool's hook set in configurations with named sets. */
 private const val NAMED = "entangler"
 private const val EVERY_TOOL = "*"
 private val TOOL_MOMENTS = setOf(Moment.BEFORE_TOOL, Moment.AFTER_TOOL)

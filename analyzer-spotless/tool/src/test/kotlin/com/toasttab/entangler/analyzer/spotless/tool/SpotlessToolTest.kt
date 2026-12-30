@@ -42,7 +42,6 @@ import kotlin.io.path.writeText
 
 private const val MARK = "/@entangler-checkout@"
 
-/** Reports the line containing `flagged` and corrects nothing. */
 private class Flagging : FormatterStep {
     override fun getName(): String =
         "flagging"
@@ -59,7 +58,6 @@ private class Flagging : FormatterStep {
         Unit
 }
 
-/** Rewrites every `flagged` as `fine`. */
 private class Unflagging : FormatterStep {
     override fun getName(): String =
         "unflagging"
@@ -97,7 +95,6 @@ private class Unreporting : FormatterStep {
         Unit
 }
 
-/** Prepends the content of [read] to the file's content. */
 private class Heading(
     private val read: File
 ) : FormatterStep {
@@ -151,10 +148,9 @@ private class Remembering(
         Unit
 }
 
-/** The names of the [Closing] steps that were closed. */
 private val closed = ConcurrentHashMap.newKeySet<String>()
 
-/** Rewrites nothing, and notes under [named] that it was closed, which it fails to be when it [fails]. */
+/** Records closure under [named], unless [fails] makes closing throw. */
 private class Closing(
     private val named: String,
     private val fails: Boolean
@@ -173,7 +169,7 @@ private class Closing(
     }
 }
 
-/** A step of a Spotless made before steps could report: asking it what it reports fails to link. */
+/** Simulates a Spotless version without the lint API. */
 private class Outdated : FormatterStep {
     override fun getName(): String =
         "outdated"
@@ -188,7 +184,6 @@ private class Outdated : FormatterStep {
         Unit
 }
 
-/** Fails as a virtual machine that has run out of memory does. */
 private class Exhausting : FormatterStep {
     override fun getName(): String =
         "exhausting"
@@ -214,11 +209,9 @@ private fun request(content: String, steps: List<SpotlessSettings.Step>, root: P
 private fun ask(content: String, steps: List<SpotlessSettings.Step>, root: Path = Path.of("/checkout"), ending: String = "\n"): ToolReply =
     SpotlessTool().analyze(request(content, steps, root, ending))
 
-/** Lints the steps report and cannot correct. */
 private val ToolReply.lints: List<ToolFinding>
     get() = findings.filter { it.severity == UNCORRECTED }
 
-/** The steps that could not work on the content. */
 private val ToolReply.failed: List<ToolFinding>
     get() = findings.filter { it.severity == FAILED }
 

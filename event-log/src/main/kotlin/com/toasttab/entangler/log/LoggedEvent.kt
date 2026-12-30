@@ -22,8 +22,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 /**
- * A line of the event log: what handling one hook event did. It holds file paths and what the analyzers said, and never a
- * file's content.
+ * Records the handling of one hook event, including file paths and analyzer results, but never file content.
  *
  * @property at when the event was handled, in epoch milliseconds
  * @property session the id of the session that produced the event

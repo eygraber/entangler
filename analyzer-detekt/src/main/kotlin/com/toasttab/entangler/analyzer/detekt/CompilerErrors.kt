@@ -36,5 +36,4 @@ internal fun compilerFindings(errors: List<CompileError>, generating: Boolean): 
 /** How the compiler names the errors that code a build has yet to generate causes: a name or a class that is not there. */
 private val UNGENERATED = listOf("UNRESOLVED", "MISSING_DEPENDENCY")
 
-/** A line break in a message, with the white space around it. */
 internal val LINE_BREAKS = Regex("\\s*\\R\\s*")

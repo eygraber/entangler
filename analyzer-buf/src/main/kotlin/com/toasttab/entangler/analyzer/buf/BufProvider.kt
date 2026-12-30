@@ -20,7 +20,6 @@ import com.toasttab.entangler.analyzer.api.AnalyzerProvider
 import com.toasttab.entangler.analyzer.api.Host
 import com.toasttab.entangler.analyzer.api.SectionParser
 
-/** buf, for the worker to find. */
 internal class BufProvider : AnalyzerProvider {
     override val sections: List<SectionParser> = listOf(BufSections)
 

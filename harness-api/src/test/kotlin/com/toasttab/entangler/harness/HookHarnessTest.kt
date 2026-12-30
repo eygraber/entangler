@@ -24,7 +24,6 @@ import java.nio.file.Path
 private const val STOP = """{"hook_event_name":"Stop","session_id":"s"}"""
 private const val ADVICE = """{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"a"}"""
 
-/** A harness whose one tool, `Put`, writes the file its `to` names, and whose hook after a tool call names [tools] or none. */
 private class Plain(
     tools: String?,
     override val holdsWithContext: Boolean = false
@@ -48,7 +47,6 @@ private class Put(
 
 private val PLAIN = Plain(null)
 
-/** A harness whose `Read`, `Write`, `Edit` and `MultiEdit` tools accept the same inputs as Claude Code's. */
 private object Filing : HookHarness() {
     override val name = "filing"
     override val title = "Filing"
@@ -64,7 +62,6 @@ private object Filing : HookHarness() {
         }
 }
 
-/** An event before a call to [tool] with [input] in a [Filing] session in `/repo`. */
 private fun filing(tool: String, input: String): Event =
     Filing.event(HookPayload.read("""{"event":"PreToolUse","cwd":"/repo","tool_name":"$tool","tool_input":$input}""")!!)!!
 

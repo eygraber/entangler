@@ -248,12 +248,10 @@ internal class Replay(
         checks.expect(verdicts == VERDICTS, what, verdicts)
     }
 
-    /** Sends what a shell command that rewrites the scratch file with [content] looks like to the worker, before and after it runs. */
     private fun shell(content: String) {
         shell(path, Scratch.RELATIVE, content)
     }
 
-    /** Sends what a shell command that writes [content] to [file], which is at [relative] in the worktree, looks like, before and after it runs. */
     private fun shell(file: Path, relative: String, content: String) {
         val command = "cd $worktree && python3 - <<'PY'\nopen('$relative', 'w').write(...)\nPY"
         session.hook("PreToolUse", command)
@@ -261,7 +259,6 @@ internal class Replay(
         session.hook("PostToolUse", command)
     }
 
-    /** What a shell command that changes nothing is told, before and after it runs a second from now. */
     private fun look(): String {
         pause(Duration.ofSeconds(1))
         return session.hook("PreToolUse", look).text + session.hook("PostToolUse", look).text
@@ -279,7 +276,6 @@ internal class Replay(
     private fun analyses(): Map<String, Analysis> =
         checked(launch(listOf("check", path.toString()))).values.firstOrNull().orEmpty()
 
-    /** The last line of `check`'s [output], describing its outcome. */
     private fun ending(output: String): String =
         output.trimEnd().substringAfterLast('\n')
 

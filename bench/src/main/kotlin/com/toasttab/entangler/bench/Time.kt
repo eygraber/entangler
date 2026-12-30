@@ -26,7 +26,6 @@ internal interface Time {
     fun pause(time: Duration)
 }
 
-/** This machine's time. */
 internal object SystemTime : Time {
     @Suppress("ForbiddenMethodCall/clock")
     override fun nanos(): Long =

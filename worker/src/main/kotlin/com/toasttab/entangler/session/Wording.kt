@@ -223,10 +223,8 @@ internal class Wording(
         }
 }
 
-/** How many findings one reply holds. */
 internal const val MAX_TOLD = 15
 
-/** The maximum number of files named when a turn is held. */
 internal const val MAX_NAMED = 5
 private const val MAX_MESSAGE = 300
 private val PLAIN_WORD = Regex("""[\w@%+=:,./-]+""")

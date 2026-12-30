@@ -91,7 +91,6 @@ internal fun project(directory: Path, more: String): ProjectFile {
     return ProjectFile(file, directory.toString())
 }
 
-/** A session a [FakeMachine] was asked to run. */
 internal data class Started(
     val words: List<String>,
     val directory: Path,
@@ -99,7 +98,6 @@ internal data class Started(
     val limit: Duration,
 )
 
-/** A command a [FakeMachine] was asked to run with something to read. */
 internal data class Fed(
     val command: List<String>,
     val directory: Path,
@@ -177,7 +175,6 @@ internal class FakeMachine(
 internal const val NOW = 1766000000L
 private const val LOAD = 2.5
 
-/** [row] as the JSON object it is written as. */
 internal inline fun <reified T> written(row: T): JsonObject =
     Json.parseToJsonElement(line(row)).jsonObject
 

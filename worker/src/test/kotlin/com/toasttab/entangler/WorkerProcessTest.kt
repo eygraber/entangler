@@ -43,7 +43,6 @@ private const val MAIN = "com.toasttab.entangler.MainKt"
 private const val USAGE = "usage: serve <installation>, started by bin/entangle, which names the port and the directories\n"
 private const val SETTINGS = "ENTANGLER_"
 
-/** How a worker's process ended: its id, its exit status and what it printed to its error stream. */
 private class Ended(
     val pid: Long,
     val exit: Int,
@@ -80,7 +79,6 @@ class WorkerProcessTest {
         return builder.start()
     }
 
-    /** Runs the worker's program as [start] starts it, until it ends. */
     private fun worker(settings: Map<String, String>, vararg arguments: String): Ended {
         val process = start(settings, *arguments)
         val errors = process.errorStream.readAllBytes().decodeToString()
@@ -91,7 +89,6 @@ class WorkerProcessTest {
     private fun logged(): List<String> =
         installation.resolve("logs/worker.log").takeIf { it.exists() }?.readLines().orEmpty().map { it.substringAfter(' ') }
 
-    /** Waits until the worker has logged [line]. */
     private fun awaitLogged(line: String) {
         val logs = installation.resolve("logs").createDirectories()
         logs.fileSystem.newWatchService().use { watching ->
@@ -102,7 +99,6 @@ class WorkerProcessTest {
         }
     }
 
-    /** Sends command [words] over the worker's socket and returns its response. */
     private fun ask(words: String): String =
         SocketChannel.open(UnixDomainSocketAddress.of(installation.resolve("run/worker.sock"))).use { channel ->
             channel.write(ByteBuffer.wrap("CMD $words\n".toByteArray()))

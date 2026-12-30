@@ -107,7 +107,6 @@ internal data class Kind(
     val extension: String,
 )
 
-/** One analyzer's times on one kind of file. */
 internal data class Series(
     val kind: Kind,
     val analyzer: String,

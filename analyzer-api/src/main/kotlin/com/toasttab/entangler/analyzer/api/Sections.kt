@@ -26,8 +26,7 @@ interface SectionParser {
     val id: String
 
     /**
-     * A project's section as the analyzer keeps it, which [ProjectWiring.section] then returns. The worker cannot know the
-     * section's shape, so the analyzer reads it into a class of its own with [reported].
+     * Decodes a project's section with [reported] into the type returned by [ProjectWiring.section].
      */
     fun project(section: JsonObject, sharing: Sharing): Any
 
@@ -40,7 +39,7 @@ interface SectionParser {
         entry
 }
 
-/** Gives the parsers of one build's model the same object for equal values, which the projects of a build mostly report. */
+/** Gives the parsers of one build's model the same object for equal values. */
 interface Sharing {
     /** One string for every [text] that is equal to it. */
     fun text(text: String): String

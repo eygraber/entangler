@@ -177,7 +177,6 @@ internal class StoredModel(
     val shared: Map<String, Map<String, JsonObject>> = emptyMap(),
     val projects: List<JsonObject> = emptyList(),
 ) {
-    /** The model as the text of its file. */
     fun text(): String {
         val plain = STORED.encodeToJsonElement(this).jsonObject
         val counts = LinkedHashMap<String, Int>()
@@ -189,7 +188,6 @@ internal class StoredModel(
     }
 
     companion object {
-        /** The model [text] holds, or null when it holds none. */
         fun read(text: String): StoredModel? =
             try {
                 val written = STORED.decodeFromString<JsonObject>(text)
@@ -291,7 +289,6 @@ private fun JsonElement.replaced(other: (String) -> JsonPrimitive?): JsonElement
 /** The key of a stored model's text that holds the strings the model repeats. */
 private const val STRINGS = "strings"
 
-/** The prefix before the index of a repeated string reference. */
 private const val REFERENCE = "~"
 
 /** Strings no longer than this are stored inline because a reference would take as much space. */

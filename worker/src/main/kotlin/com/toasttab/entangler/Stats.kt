@@ -35,8 +35,7 @@ import kotlin.io.path.useLines
  * Worker measurements for comparison with benchmarks. A series is a name and its dimensions, such as
  * `analysis µs|lint|OK`. Values are whole numbers in the unit the name states.
  *
- * [record] never waits: the value lands in memory. [flush] appends a line to [log] for each series that has new values: when,
- * how many, their mean, the highest, and the histogram that [report] merges over a window.
+ * [record] never waits. [flush] appends a line to [log] for each series with new values.
  *
  * @param clock the time that lines are stamped with
  */

@@ -132,7 +132,6 @@ internal fun request(
         ),
     )
 
-/** Compiles each class of package `lib` from its Java source and writes them all to [jar]. */
 internal fun write(jar: Path, work: Path, vararg classes: Pair<String, String>) {
     val sources = work.resolve("src/lib").createDirectories()
     val output = work.resolve("classes").createDirectories()

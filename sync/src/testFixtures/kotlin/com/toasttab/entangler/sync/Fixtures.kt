@@ -30,15 +30,12 @@ class Checkout {
     fun child(name: String): Project =
         ProjectBuilder.builder().withParent(project).withProjectDir(File(root, name).also { it.mkdirs() }).withName(name).build()
 
-    /** A reader for [project], which defaults to the root project. */
     fun reader(project: Project = this.project): ProjectReader =
         ProjectReader(project, root.path)
 
-    /** The model entry reported by [project]. */
     fun reported(project: Project = this.project): Map<String, Any?> =
         parsed(reader(project).read().project)
 
-    /** The file at [path] in the checkout, with [text] in it. */
     fun file(path: String, text: String = ""): File =
         File(root, path).also {
             it.parentFile.mkdirs()

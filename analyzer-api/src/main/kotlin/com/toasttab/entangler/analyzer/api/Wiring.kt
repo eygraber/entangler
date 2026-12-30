@@ -139,7 +139,6 @@ class CompileWiring(
     }
 }
 
-/** What the name of a task that writes the lint model of a variant's tests has before `LintModel`. */
 private val TESTS = listOf("AndroidTest", "UnitTest", "TestFixtures")
 private const val LINT_MODEL = "LintModel"
 

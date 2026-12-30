@@ -110,7 +110,6 @@ private val rules: Path by lazy {
 private val turnedOn = directory.resolve("planted.yml").also { it.writeText("planted:\n  NamedPlanted:\n    active: true\n") }
 private val misspelled = directory.resolve("misspelled.yml").also { it.writeText("style:\n  MagicNumber:\n    actve: true\n") }
 
-/** A request for [content] in the setup named [setup], which loads the planted rule jar and reads [config]. */
 private fun planted(setup: String, config: Path = turnedOn, content: String = PLANTED, full: Boolean = false): ToolRequest<DetektSettings> =
     ToolRequest(
         path = directory.resolve("src/main/kotlin/app/Planted.kt").toString(),

@@ -64,7 +64,6 @@ internal fun ProjectReader.needs(owner: Task): Needs {
     return Needs(named.filterNotNull().distinct(), opaque || named.any { it == null })
 }
 
-/** The name of the task of this project that [reference] names, or null when it names a task of another project. */
 private fun ProjectReader.local(reference: String): String? {
     if (':' !in reference) {
         return reference
@@ -128,11 +127,10 @@ class TaskGraph(
         return seen
     }
 
-    /** The tasks that run an analyzer themselves which [name] leads to, itself among them when it is one. */
+    /** The analyzer tasks reachable from [name], including [name] if it runs an analyzer. */
     fun leaves(name: String): Set<String> =
         reachable(name).filterTo(linkedSetOf()) { it in analysis }
 
-    /** Whether [name] runs analyzers and nothing else. [following] holds the tasks that led here, which a cycle leads back to. */
     private fun only(name: String, following: MutableSet<String>): Boolean {
         if (name in analysis) {
             return true

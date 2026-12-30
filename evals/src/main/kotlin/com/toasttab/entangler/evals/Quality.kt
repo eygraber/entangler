@@ -269,16 +269,13 @@ private fun score(grade: QualityGrade): Double =
 /** The name of the file of quality grades, which is beside the results it grades. */
 internal const val QUALITY = "quality.jsonl"
 
-/** The maximum number of diff characters given to the judge. */
 internal const val DIFF_LIMIT = 400_000
 
-/** The text appended to the rubric in the judge's system prompt. */
 internal const val CHECKOUT_NOTE =
     "\n\nThe working directory is a checkout of the codebase with this change applied. Before scoring, read what you need with your " +
         "tools: the changed files in full, the code they call, their callers, and neighboring code for the conventions in use. Do not " +
         "run anything and do not change any file."
 
-/** The rubric for scoring a change. */
 internal val RUBRIC: String = Judging::class.java.getResource("rubric.txt")?.readText()?.trimEnd('\n') ?: error("no rubric")
 private val DIMENSIONS = listOf("correctness", "completeness", "idiom", "scope", "tests")
 private val SCORED = DIMENSIONS + "overall"

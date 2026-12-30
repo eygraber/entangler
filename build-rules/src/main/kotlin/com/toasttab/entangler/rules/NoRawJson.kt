@@ -135,7 +135,6 @@ class NoRawJson(
         }
     }
 
-    /** Maps imported names of the library's tree types and functions to their original library names. */
     private fun names(directive: KtImportDirective): List<Pair<String, String>> {
         val name = directive.importedFqName?.asString() ?: return emptyList()
         val short = name.substringAfterLast('.')
@@ -201,7 +200,6 @@ class NoRawJson(
     private fun members(owner: KtClassOrObject): List<KtCallableDeclaration> =
         owner.primaryConstructorParameters + owner.declarations.filterIsInstance<KtProperty>()
 
-    /** Whether [expression] is what a qualified expression or a callable reference selects from its receiver. */
     private fun selected(expression: KtExpression): Boolean =
         when (val parent = expression.parent) {
             is KtQualifiedExpression -> parent.selectorExpression === expression
@@ -222,7 +220,6 @@ class NoRawJson(
             else -> false
         }
 
-    /** Whether [expression] is a null or empty node used as a parameter default or property initializer. */
     private fun defaults(expression: KtExpression): Boolean {
         val parent = expression.parent
         val empty = expression !is KtCallExpression || expression.valueArguments.singleOrNull()?.text in EMPTY
@@ -230,7 +227,6 @@ class NoRawJson(
         return empty && default
     }
 
-    /** Whether [expression] is inside a call of one of the library's builders. */
     private fun building(expression: KtExpression): Boolean =
         expression.parents.filterIsInstance<KtCallExpression>().any { imported[it.calleeExpression?.text.orEmpty()] in NESTS }
 

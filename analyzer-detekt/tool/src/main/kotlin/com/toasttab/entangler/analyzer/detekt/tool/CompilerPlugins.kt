@@ -37,10 +37,9 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The compiler plugins a compile task loads, loaded from [jars] beside the compiler detekt runs on and given their [options],
- * each a `plugin:<plugin id>:<key>=<value>`. An analysis session asks this for what they add to a module.
+ * each a `plugin:<plugin id>:<key>=<value>`.
  *
- * A plugin is made for one compiler version, so one may not load here. With [load] false none is loaded. [excuses] says which
- * compiler errors may be there only because a plugin is not.
+ * With [load] false none is loaded. [excuses] identifies compiler errors that may result from an unloaded plugin.
  */
 @OptIn(ExperimentalCompilerApi::class, KaPlatformInterface::class)
 internal class CompilerPlugins(

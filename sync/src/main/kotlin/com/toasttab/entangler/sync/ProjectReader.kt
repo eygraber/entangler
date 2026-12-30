@@ -68,10 +68,9 @@ class ProjectReader(
     /** The name of each task's type, by the task's name. */
     val types: Map<String, String> = classes.mapValues { it.value.name }
 
-    /** The analyzer each task that only runs one analyzer runs, by the task's name. */
+    /** The analyzer run by each task that runs exactly one analyzer and no other work, keyed by task name. */
     val analysis: MutableMap<String, String> = linkedMapOf()
 
-    /** The prefixes of task type names registered by analyzer plugins. */
     internal val owned: List<String> = READERS.flatMap { it.owns }
 
     /** The project's compile dependency information. */
@@ -113,7 +112,7 @@ class ProjectReader(
         }
     }
 
-    /** The task named [name], which is created when it has not been. */
+    /** The task named [name], creating it if necessary. */
     fun task(name: String): Task =
         project.tasks.named(name).get()
 
@@ -202,10 +201,8 @@ private val READERS: List<SectionReader> =
 fun sha256(bytes: ByteArray): String =
     HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
 
-/** The type of a task that writes a jar. */
 private const val JAR_TASK = "org.gradle.jvm.tasks.Jar"
 
-/** The suffixes of task names that compile a source set's Kotlin or Java. */
 private val COMPILERS = listOf("Kotlin", "JavaWithJavac", "Java")
 
 /**

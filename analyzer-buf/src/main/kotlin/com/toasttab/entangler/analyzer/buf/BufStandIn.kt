@@ -24,7 +24,6 @@ import com.toasttab.entangler.analyzer.api.Unread
 import com.toasttab.entangler.analyzer.api.Versioned
 import com.toasttab.entangler.analyzer.api.fetched
 
-/** How buf here stands in for a build's buf tasks. */
 internal object BufStandIn : StandIn {
     /** buf's settings, and the configuration a build names when it is in the checkout. */
     override fun unread(reported: Reported): Unread {
@@ -34,7 +33,6 @@ internal object BufStandIn : StandIn {
     }
 }
 
-/** What a build resolves for buf: its executable. */
 internal object BufTooling : Tooling {
     override fun versions(reported: Reported): List<Versioned> =
         reported.projects.mapNotNull { it.buf?.exe }.mapNotNull { fetched(BUF, it) }

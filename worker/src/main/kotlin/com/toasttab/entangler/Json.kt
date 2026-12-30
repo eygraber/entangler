@@ -38,7 +38,7 @@ private val COMMENTED =
     }
 
 /**
- * Reads one complete JSON object from [input] by tracking brace depth, so the caller does not need the peer to close its side.
+ * Reads one complete JSON object from [input] without waiting for the peer to close the stream.
  * Returns null at end of stream.
  */
 internal fun readJsonObject(input: InputStream): String? {

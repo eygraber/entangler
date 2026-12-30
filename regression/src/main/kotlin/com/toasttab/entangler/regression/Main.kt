@@ -34,7 +34,6 @@ fun main(arguments: Array<String>) {
 fun status(arguments: List<String>): Int =
     regression().status(arguments)
 
-/** The program: a command with each regression command under it. */
 internal fun regression(): CliktCommand =
     Clock.systemUTC().let { clock -> Regression().subcommands(AgainstGradle(), ShellSession(clock), AgentSession(clock), Extension()) }
 

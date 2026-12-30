@@ -76,7 +76,6 @@ internal class Extension : CliktCommand(name = "extension") {
     }
 }
 
-/** The sample extension layout, distributed in `extension` beside the program's `lib` directory. */
 private fun sampleDirectory(): Path =
     Path.of(Extension::class.java.protectionDomain.codeSource.location.toURI()).parent.resolveSibling("extension")
 
@@ -132,7 +131,6 @@ internal class Extending(
         }
     }
 
-    /** The names of the jars the worker loads directly from the extensions directory. */
     private fun jars(): List<String> =
         files.filter { it.nameCount == 1 }.map { it.name }
 
@@ -155,5 +153,4 @@ private const val SECTION = "1:1 $RULE: a sample finding in :app, whose build ha
 private const val TOOL = "1:1 SampleTool: the tool half ran for :app, own loader true, reaches the worker's analyzers false"
 private const val WORKER = "1:1 SampleWorker: the worker reaches the tool half's classes false"
 
-/** The task the to-do app registers for the sample's reader to note. */
 private const val TASK = "sampleCheck"

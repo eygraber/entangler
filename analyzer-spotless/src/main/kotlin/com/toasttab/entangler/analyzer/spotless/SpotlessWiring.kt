@@ -90,15 +90,12 @@ class StepState(
 internal val ProjectWiring.spotless: SpotlessWiring?
     get() = section(SpotlessSections.id) as SpotlessWiring?
 
-/** The Spotless step a format names as [id]. */
 internal fun Synced.state(id: String): StepState? =
     shared(SpotlessSections.id, id) as StepState?
 
-/** The Spotless steps the projects name. */
 internal val Reported.states: List<StepState>
     get() = shared(SpotlessSections.id).filterIsInstance<StepState>()
 
-/** Reads a project's reported Spotless configuration and the steps its formats reference. */
 internal object SpotlessSections : SectionParser {
     override val id: String = "spotless"
 

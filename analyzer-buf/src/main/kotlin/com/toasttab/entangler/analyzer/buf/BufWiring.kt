@@ -75,7 +75,6 @@ private const val PROTO = ".proto"
 internal val ProjectWiring.buf: BufWiring?
     get() = section(BufSections.id) as BufWiring?
 
-/** Reads a project's reported buf configuration. */
 internal object BufSections : SectionParser {
     override val id: String = "buf"
 

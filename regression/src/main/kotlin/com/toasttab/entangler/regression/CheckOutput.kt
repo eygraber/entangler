@@ -15,7 +15,6 @@
 
 package com.toasttab.entangler.regression
 
-/** A rule violation at a location in a file. */
 internal data class Finding(
     val rule: String,
     val line: Int,
@@ -34,7 +33,6 @@ internal data class Analysis(
     val outcome: String,
     val findings: Set<Finding>,
 ) {
-    /** Whether a finding breaks [rule]. */
     fun reports(rule: String): Boolean =
         findings.any { it.rule == rule }
 }

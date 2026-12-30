@@ -88,8 +88,6 @@ import java.nio.file.Path
  * and `--report-only`, do the same: both are lint's own code, and the second reads what the first left in the directory the
  * lint project names for partial results.
  *
- * It lives in lint's package because the client it extends is package-private.
- *
  * @param seat where the environment for this run's classpath is kept; the caller holds it for the whole run
  * @param emptyDirectory an existing directory with nothing in it, used as the kept environment's only source root
  * @param file where the content under analysis is on disk, as the lint project lists it
