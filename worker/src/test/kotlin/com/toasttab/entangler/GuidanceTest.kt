@@ -456,7 +456,35 @@ class GuidanceTest {
         settle()
         hook("Stop", guidance = hurried)
 
-        val later = assertTimeoutPreemptively(Duration.ofSeconds(60)) { holding(hook("Stop")) }
+        val later = assertTimeoutPreemptively(Duration.ofSeconds(10)) { holding(hook("Stop")) }
+
+        assertThat(later).startsWith("entangler: a build file changed, and Gradle is being asked how the build is set up now.")
+    }
+
+    @Test
+    fun `a later turn that changed the file again while the same sync is under way does not wait for it again`() {
+        changeBuild()
+        val hurried =
+            Guidance(
+                Worktrees(Unwatched),
+                wirings,
+                scheduler,
+                builtIn,
+                sessions,
+                events,
+                Settings(home, mapOf("ENTANGLER_EDIT_WAIT_MS" to "0", "ENTANGLER_STOP_WAIT_MS" to "0")),
+                stats,
+                home.launcher,
+                Duration.ofHours(1),
+                clock,
+            )
+        hook("PostToolUse", EDIT)
+        settle()
+        hook("Stop", guidance = hurried)
+        synced.main.resolve(SOURCE).writeText(IGNORING + "class Later\n")
+        hook("PostToolUse", EDIT, guidance = hurried)
+
+        val later = assertTimeoutPreemptively(Duration.ofSeconds(10)) { holding(hook("Stop")) }
 
         assertThat(later).startsWith("entangler: a build file changed, and Gradle is being asked how the build is set up now.")
     }
