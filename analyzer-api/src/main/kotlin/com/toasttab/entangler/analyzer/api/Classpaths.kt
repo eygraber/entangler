@@ -82,3 +82,12 @@ inline fun Host.classpaths(target: Target, otherwise: (Plan.Skip) -> Nothing): L
     val usual = classpath(target, otherwise)
     return build.asked(target.checkout, usual.module, sourcesOf(target.relPath, usual.module)).ifEmpty { listOf(usual) }
 }
+
+/** What a run says whose classpath a build was rewriting under it: nothing of the file, which is to be asked about again. */
+val REBUILDING =
+    Verdict(
+        Outcome.FAILED,
+        emptyList(),
+        "a build was rewriting the classes this file compiles against: check again once the build has ended",
+        unsettled = true
+    )
