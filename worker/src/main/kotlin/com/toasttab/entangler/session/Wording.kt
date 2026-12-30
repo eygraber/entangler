@@ -54,7 +54,7 @@ internal class Wording(
         val checked = if (more > 0) checkouts else files
         val among = if (more > 0) " (${files.take(MAX_NAMED).joinToString(" ") { named(it, within) }} and $more more)" else ""
         return "entangler: $have static-analysis findings from this session$among. Run $command check " +
-            "${checked.joinToString(" ") { named(it, within) }} and fix what it prints. ${gate("format")}"
+            "${checked.joinToString(" ") { named(it, within) }} and fix what it prints."
     }
 
     /** [path] as a word of a shell command run in [within], from which a path under it is named. */
@@ -106,7 +106,7 @@ internal class Wording(
             }
         return "entangler: a build file changed, and Gradle is being asked how the build is set up now. Until it answers, it cannot be " +
             "said whether $them for every variant the build has. $usual run for ${syncing.elapsed.toSeconds()} s. $next " +
-            "$command check $checked\n${gate("format")}\n"
+            "$command check $checked\n"
     }
 
     /**
@@ -170,9 +170,9 @@ internal class Wording(
         val changed = if (files == 1) "1 source file" else "$files source files"
         val repeats = if (tasks.size == 1) "repeats" else "repeat"
         val them = if (tasks.size == 1) "it" else "them"
-        return "entangler: ${tasks.joinToString(", ")} in that command $repeats analyzers that had already checked the $changed this branch " +
-            "changes and found no problems. Leave $them out of later commands. To check for yourself, in seconds: " +
-            "$command check <file or directory>... ${gate("format")}\n"
+        return "entangler: ${tasks.joinToString(", ")} in that command $repeats analyzers that found no problems in the $changed this " +
+            "branch changes. Leave $them out of later commands. To check for yourself in seconds: $command check <file or directory>... " +
+            "${gate("format")}\n"
     }
 
     /**
@@ -188,12 +188,11 @@ internal class Wording(
         }
         val more = also.joinToString("") { " $it" }
         val exception = exceptions.joinToString("") { " One exception: $it" }
-        return "entangler: static analysis runs here as you work. The analyzers behind the Gradle tasks " +
-            "${tasks.joinToString(", ")} check each source file you change, by an edit or through the shell. Their findings on your " +
-            "changes reach you with a later tool call, and anything left is reported before you finish. Do not run those tasks through " +
-            "Gradle, not even as a last check of your work, nor an umbrella task that includes them, such as check or build: they repeat " +
-            "the same analyzers and take minutes. Run the tasks you do need, such as the tests, by name.$more$exception To verify your " +
-            "work, in seconds: $command check <file or directory>... ${gate("$command format")}\n"
+        return "entangler: the analyzers behind the Gradle tasks ${tasks.joinToString(", ")} check each source file you change, by an " +
+            "edit or through the shell. Their findings on your changes reach you with a later tool call or before you finish. Do not " +
+            "run those tasks through Gradle, not even as a last check, nor an umbrella task that includes them, such as check or " +
+            "build: they repeat these analyzers and take minutes. Run the tasks you do need by name.$more$exception To verify in " +
+            "seconds: $command check <file or directory>... ${gate("$command format")}\n"
     }
 
     /**
@@ -201,8 +200,8 @@ internal class Wording(
      * call the command that formats.
      */
     private fun gate(format: String): String =
-        "check . at the checkout's root checks every source file the branch changes, and check <directory> those under it. " +
-            "It exits non-zero when something is wrong, and $format takes the same arguments."
+        "A directory stands for the files under it that the branch changes and an analyzer covers, so check . at the checkout's " +
+            "root checks the whole change. It exits non-zero when something is wrong, and $format takes the same arguments."
 
     /**
      * [header], then [findings] by file, how many [more] there are, and the command that formats the files a formatter would
