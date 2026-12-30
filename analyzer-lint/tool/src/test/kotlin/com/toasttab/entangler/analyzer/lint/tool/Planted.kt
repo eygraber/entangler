@@ -84,9 +84,11 @@ internal fun <T> withLint(block: (ToolHalf<LintSettings>) -> T): T {
 }
 
 /**
- * Runs lint on [content] at [file], a main Kotlin source of a module under [root] whose build desugars the core library.
- * Loads the checks from [checks], appends [arguments] to lint's command line, uses [backported] as the files listing what
- * the build desugars, and lists [others] as sources alongside the file.
+ * What lint makes of [content] at [file], a main Kotlin source of a module under [root] whose build desugars the core library
+ * and that loads the checks of [checks]:
+ * with [arguments] after its own on lint's command line, with [backported] as the files that list what the build desugars, and
+ * with [others] listed as sources beside it. With [manifestUnsure], the manifest may not be the one a build would merge, for
+ * that reason. Lint is told to write its report unless it is not to be [reported].
  */
 internal fun ToolHalf<LintSettings>.lintMain(
     root: Path,
@@ -96,6 +98,8 @@ internal fun ToolHalf<LintSettings>.lintMain(
     arguments: List<String> = emptyList(),
     backported: List<Path> = emptyList(),
     others: List<Path> = emptyList(),
+    manifestUnsure: String? = null,
+    reported: Boolean = true,
 ): ToolReply {
     val report = root.resolve("report.xml")
     val sources = (listOf(file) + others).joinToString("\n") { "<src file=\"$it\"/>" }
@@ -113,7 +117,8 @@ internal fun ToolHalf<LintSettings>.lintMain(
     file.parent.createDirectories()
     file.writeText(content)
     val cache = root.resolve("cache").createDirectories()
-    val own = listOf("--project", "$project", "--xml", "$report", "--quiet", "--offline", "--fullpath", "--cache-dir", "$cache")
+    val written = if (reported) listOf("--xml", "$report") else emptyList()
+    val own = listOf("--project", "$project") + written + listOf("--quiet", "--offline", "--fullpath", "--cache-dir", "$cache")
     val settings =
         LintSettings(
             args = own + arguments,
@@ -122,7 +127,7 @@ internal fun ToolHalf<LintSettings>.lintMain(
             beside = emptyList(),
             checkTestSources = true,
             everyResource = false,
-            manifestUnsure = null,
+            manifestUnsure = manifestUnsure,
             sourceSet = "MAIN",
             resources = emptyList(),
             resourcesStamp = "",

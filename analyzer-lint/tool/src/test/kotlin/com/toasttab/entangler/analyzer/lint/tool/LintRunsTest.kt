@@ -16,6 +16,7 @@
 package com.toasttab.entangler.analyzer.lint.tool
 
 import com.google.common.truth.Truth.assertThat
+import com.toasttab.entangler.analyzer.lint.tool.gathered.GatheringChecks
 import com.toasttab.entangler.analyzer.lint.tool.resolved.ResolvingChecks
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -30,6 +31,15 @@ private val NAMING =
             "planted/Backported",
             "planted/Later",
         )
+    """.trimIndent() + "\n"
+
+private val CALLING =
+    """
+    class ProbedBox {
+        fun probedSize(): Int = 1
+    }
+
+    fun probedUse(box: ProbedBox): Int = box.probedSize()
     """.trimIndent() + "\n"
 
 private val ANNOTATED =
@@ -118,5 +128,62 @@ class LintRunsTest {
         val failures = reply.findings.filter { it.rule == "LintError" }
         assertThat(failures.map { it.file }).containsExactly(other.toString())
         assertThat(failures.single().message).contains("lint asked for $other, which is not the file under analysis")
+    }
+
+    @Test
+    fun `a run in which lint wrote no report is one that could not work`() {
+        val root = temporary.toRealPath()
+        val checks = checksJar(root.resolve("checks.jar"), ResolvingChecks::class.java)
+        val file = root.resolve("app/src/main/kotlin/Probed.kt")
+
+        val reply = withLint { it.lintMain(root, checks, file, NAMING, reported = false) }
+
+        assertThat(reply.outcome.toString()).isEqualTo("UNABLE")
+        assertThat(reply.note).matches("lint exit \\d+ without a report")
+        assertThat(reply.findings).isEmpty()
+    }
+
+    @Test
+    fun `what a check gathered across files is told at no line, and a check that only reports is told where it reports`() {
+        val root = temporary.toRealPath()
+        val checks = checksJar(root.resolve("checks.jar"), GatheringChecks::class.java)
+        val file = root.resolve("app/src/main/kotlin/Probed.kt")
+
+        val reply = withLint { it.lintMain(root, checks, file, CALLING) }
+
+        assertThat(told(reply, "Gathers")).containsExactly("0 gathered ProbedBox")
+        assertThat(told(reply, "ReadsManifest")).hasSize(1)
+        assertThat(told(reply, "ReadsManifest").single()).startsWith("1 ProbedBox has a manifest: ")
+        assertThat(told(reply, "ResolvesQualified")).containsExactly("5 probedSize() resolves to a method: true")
+        assertThat(reply.outcome.toString()).isEqualTo("TOLD")
+    }
+
+    @Test
+    fun `a run in which a check read a merged manifest that may not be what a build would merge cannot tell, and says why`() {
+        val root = temporary.toRealPath()
+        val checks = checksJar(root.resolve("checks.jar"), GatheringChecks::class.java)
+        val file = root.resolve("app/src/main/kotlin/Probed.kt")
+
+        val unsure = "app/AndroidManifest.xml has changed since a build merged it"
+
+        val reply = withLint { it.lintMain(root, checks, file, CALLING, manifestUnsure = unsure) }
+
+        assertThat(reply.outcome.toString()).isEqualTo("UNSURE")
+        assertThat(reply.note).isEqualTo("a check reads the merged manifest, and $unsure")
+        assertThat(told(reply, "ReadsManifest")).hasSize(1)
+    }
+
+    @Test
+    fun `a Kotlin build script is read from disk in an environment of its own, which no later run reuses`() {
+        val root = temporary.toRealPath()
+        val checks = checksJar(root.resolve("checks.jar"), ResolvingChecks::class.java)
+        val script = root.resolve("app/build.gradle.kts")
+
+        val (reply, kept) = withLint { half -> half.lintMain(root, checks, script, "plugins {\n}\n") to half.count() }
+
+        assertThat(reply.outcome.toString()).isEqualTo("TOLD")
+        assertThat(reply.findings.filter { it.rule == "LintError" }).isEmpty()
+        assertThat(reply.reused).isFalse()
+        assertThat(kept).isEqualTo(0)
     }
 }
