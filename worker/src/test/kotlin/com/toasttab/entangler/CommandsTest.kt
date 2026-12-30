@@ -84,8 +84,6 @@ class CommandsTest {
             Toolchain(Duration.ZERO),
             emptyList(),
         ) { 0 }
-    private val deadlines = FakeDeadlines()
-    private val exits = mutableListOf<Int>()
     private val commands =
         Commands(
             home,
@@ -99,12 +97,10 @@ class CommandsTest {
             Check(worktrees, wirings, scheduler),
             Format(worktrees, wirings, emptyList()),
             listOf(ClaudeCode()),
-            deadlines,
-            exits::add,
         )
 
     private fun run(vararg words: String): String =
-        commands.run(words.toList())
+        commands.run(words.toList()).text
 
     @Test
     fun `a command it does not know, or none, gets the list of commands`() {
@@ -115,14 +111,13 @@ class CommandsTest {
     }
 
     @Test
-    fun `stop answers that the worker is stopping, and the worker ends with 0 once the answer has had its time to be sent`() {
-        val answered = run("stop")
-        val before = exits.toList()
-        deadlines.pass(Duration.ofMillis(100))
+    fun `stop answers that the worker is stopping, with 0 as the status the worker ends with, and no other command ends the worker`() {
+        val stopped = commands.run(listOf("stop"))
+        val pinged = commands.run(listOf("ping"))
 
-        assertThat(answered).isEqualTo("stopping\n")
-        assertThat(before).isEmpty()
-        assertThat(exits).containsExactly(0)
+        assertThat(stopped.text).isEqualTo("stopping\n")
+        assertThat(stopped.exit).isEqualTo(0)
+        assertThat(pinged.exit).isNull()
     }
 
     @Test

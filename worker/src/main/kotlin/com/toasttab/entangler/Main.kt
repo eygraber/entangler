@@ -52,7 +52,7 @@ import java.nio.file.attribute.PosixFilePermissions
 import java.time.Duration
 import java.time.InstantSource
 import java.util.ServiceLoader
-import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CompletableFuture
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteIfExists
 import kotlin.io.path.name
@@ -60,17 +60,23 @@ import kotlin.io.path.writeText
 import kotlin.system.exitProcess
 import com.github.benmanes.caffeine.cache.Scheduler as CacheScheduler
 
-/** Serves the installation that [args] name after `serve`. Any other [args] print how the program is used and exit with 2. */
+/** Serves the installation that [args] name after `serve`, and exits with the status the worker ends with, or with 2 for any other [args]. */
 fun main(args: Array<String>) {
-    val environment = System.getenv()
-    val home = args.takeIf { it.size == 2 && it[0] == "serve" }?.let { homeOf(Path.of(it[1]).toAbsolutePath().normalize(), environment) }
+    exitProcess(run(args.toList(), System.getenv()))
+}
+
+/**
+ * Serves the installation that [arguments] name after `serve`, with [environment] as the worker's settings, and returns the
+ * status the process ends with once the worker has ended. Any other [arguments] print how the program is used and return 2.
+ */
+internal fun run(arguments: List<String>, environment: Map<String, String>): Int {
+    val home = arguments.takeIf { it.size == 2 && it[0] == "serve" }?.let { homeOf(Path.of(it[1]).toAbsolutePath().normalize(), environment) }
     if (home == null) {
         System.err.println("usage: serve <installation>, started by bin/entangle, which names the port and the directories")
-        exitProcess(2)
+        return 2
     }
     val log = WorkerLog(home.logs.resolve("worker.log"), InstantSource.system())
-    Worker(home, environment, log, Timers(log::failure), ::monotonic, ::exitProcess).serve()
-    CountDownLatch(1).await()
+    return Worker(home, environment, log, Timers(log::failure), ::monotonic).serve()
 }
 
 /**
@@ -78,15 +84,13 @@ fun main(args: Array<String>) {
  *
  * @param environment the settings the worker is started with
  * @param now the clock everything the worker times is measured by, a reading like [monotonic]'s
- * @param exit ends the process with a status
  */
 internal class Worker(
     private val home: Home,
     environment: Map<String, String>,
     private val log: WorkerLog,
-    deadlines: Deadlines,
-    private val now: () -> Duration,
-    private val exit: (Int) -> Unit
+    private val deadlines: Deadlines,
+    private val now: () -> Duration
 ) {
     private val watching = FileSystems.getDefault().newWatchService()
     private val watcher = DirectoryWatcher(watching, notified(watching), log::failure)
@@ -156,7 +160,7 @@ internal class Worker(
             if (home.source && gitDirectory(home.root) != null) mainCommit(home.root) else null
         }
     private val check = Check(worktrees, wirings, scheduler)
-    private val fronts: Fronts = Fronts(HARNESSES, ::hook, { commands.run(it) }, check::timings, { idle.resume() }, log::failure)
+    private val fronts: Fronts = Fronts(HARNESSES, ::hook, ::command, check::timings, { idle.resume() }, log::failure)
     private val commands =
         Commands(
             home,
@@ -170,9 +174,8 @@ internal class Worker(
             check,
             Format(worktrees, wirings, analyzers.sortedBy { it.cost }.map { it::format }),
             HARNESSES,
-            deadlines,
-            exit,
         )
+    private val ended = CompletableFuture<Int>()
     private var collected = Duration.ZERO
     private var measured = now()
     private var statsWritten = measured
@@ -181,14 +184,16 @@ internal class Worker(
     /** Held for as long as this is the machine's worker. A field, so that it is not collected and released while the worker runs. */
     private var lock: FileLock? = null
 
-    /** Starts serving, or ends the process when another worker serves the installation or the port is taken. */
-    fun serve() {
+    /**
+     * Serves until the worker stalls, idles or is told to stop, and returns the status its process ends with. Returns 0 at once
+     * when another worker serves the installation, and 1 when the port is taken.
+     */
+    fun serve(): Int {
         home.run.createDirectories(PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString(OWNER_ONLY)))
         listOf(home.logs, home.cache, home.scratch).forEach { it.createDirectories() }
         lock = FileChannel.open(home.lock, StandardOpenOption.CREATE, StandardOpenOption.WRITE).tryLock()
         if (lock == null) {
-            exit(0)
-            return
+            return 0
         }
         shadows.clear()
         baselines.clear()
@@ -203,8 +208,7 @@ internal class Worker(
         } catch (failure: IOException) {
             log.failure("http listener", failure)
             System.err.println("entangler: port ${home.port} is taken, perhaps by another installation's worker. $PORT_ADVICE")
-            exit(1)
-            return
+            return 1
         }
         home.given.writeText(given(HARNESSES))
         fronts.listenUnix(home.socket)
@@ -212,18 +216,26 @@ internal class Worker(
         Thread.ofVirtual().name("updates").start(updates::refresh)
         Thread.ofVirtual().name("sweep").start(::tidy)
         idle.touch()
+        return ended.join()
+    }
+
+    /** Answers the launcher's command of [words], and ends the worker once the answer of one that ends it has had its time to be sent. */
+    private fun command(words: List<String>): String {
+        val reply = commands.run(words)
+        reply.exit?.let { status -> deadlines.after(STOP_DELAY) { ended.complete(status) } }
+        return reply.text
     }
 
     private fun stalled(run: String) {
         log.line("$run has run for more than ${RUN_LIMIT.toMinutes()} minutes, so this worker ends and the next event starts another")
-        exit(1)
+        ended.complete(1)
     }
 
     /** Ends the worker that has heard no event for the idle limit, unless a harness holds an MCP connection open. */
     private fun idled() {
         if (fronts.mcpConnections.get() == 0) {
             log.line("idle exit")
-            exit(0)
+            ended.complete(0)
         }
     }
 
@@ -306,6 +318,7 @@ private val SWEEP_EVERY = Duration.ofHours(1)
 internal const val MEGABYTE = 1024 * 1024
 private val MEASURE_EVERY = Duration.ofSeconds(30)
 private val TRIM_STEP = Duration.ofSeconds(30)
+private val STOP_DELAY = Duration.ofMillis(100)
 
 /** How long a run may take before the worker gives itself up: a run that hangs cannot be ended alone, and holds up the runs behind it. */
 private val RUN_LIMIT = Duration.ofMinutes(5)

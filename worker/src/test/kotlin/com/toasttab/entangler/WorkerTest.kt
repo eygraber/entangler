@@ -32,6 +32,7 @@ import java.nio.file.attribute.FileTime
 import java.time.Duration
 import java.time.Instant
 import java.time.InstantSource
+import java.util.concurrent.CompletableFuture
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.readLines
@@ -43,15 +44,15 @@ private val IDLE = Duration.ofMinutes(120)
 private val SESSION_IDLE = Duration.ofMinutes(30)
 
 /**
- * A worker in this JVM, in an installation of the test's own, with time that passes when the test says and an exit that is
- * written down. The installation's path is short enough for the worker's socket. A worker cannot be stopped, so each goes on
+ * A worker in this JVM, in an installation of the test's own, with time that passes when the test says and the status it
+ * ends with kept for the test. The installation's path is short enough for the worker's socket. A worker cannot be stopped, so each goes on
  * listening on a port of its own until the tests' JVM ends.
  */
 @Timeout(120)
 class WorkerTest {
     private val installation = Files.createTempDirectory(Path.of("/tmp"), "worker").toRealPath()
     private val deadlines = FakeDeadlines()
-    private val exits = mutableListOf<Int>()
+    private val status = CompletableFuture<Int>()
 
     @AfterEach
     fun remove() {
@@ -71,11 +72,13 @@ class WorkerTest {
             ),
         )
 
-    /** Starts a worker for the installation on [port], where 0 is any port that is free. */
+    /** Starts a worker for the installation on [port], where 0 is any port that is free, and returns once it serves or has ended. */
     private fun serve(port: Int) {
         val home = home(port)
         val log = WorkerLog(home.logs.resolve("worker.log"), InstantSource.system())
-        Worker(home, emptyMap(), log, deadlines, deadlines::now, exits::add).serve()
+        val worker = Worker(home, emptyMap(), log, deadlines, deadlines::now)
+        status.completeAsync(worker::serve) { Thread.ofVirtual().name("worker").start(it) }
+        await { status.isDone || deadlines.size > 0 }
     }
 
     /** What the worker has logged, without the time each line begins with. */
@@ -105,16 +108,30 @@ class WorkerTest {
         val answered = Channels.newInputStream(held).bufferedReader().readLine()
 
         deadlines.pass(IDLE)
-        val during = exits.toList() to logged().drop(1)
+        val during = status.isDone to logged().drop(1)
         val waiting = deadlines.size
         held.close()
         await { deadlines.size > waiting }
         deadlines.pass(Duration.ZERO)
 
         assertThat(answered).contains(""""result":{}""")
-        assertThat(during).isEqualTo(emptyList<Int>() to emptyList<String>())
-        assertThat(exits).containsExactly(0)
+        assertThat(during).isEqualTo(false to emptyList<String>())
+        assertThat(status.join()).isEqualTo(0)
         assertThat(logged().drop(1)).containsExactly("idle exit")
+    }
+
+    @Test
+    fun `a worker told to stop answers, and ends with 0 once the answer has had its time to be sent`() {
+        serve(0)
+
+        val answered = ask("CMD stop\n")
+        deadlines.pass(Duration.ofMillis(99))
+        val before = status.isDone
+        deadlines.pass(Duration.ofMillis(1))
+
+        assertThat(answered).isEqualTo("stopping\n")
+        assertThat(before).isFalse()
+        assertThat(status.join()).isEqualTo(0)
     }
 
     @Test
@@ -123,7 +140,7 @@ class WorkerTest {
 
         taken.use { serve(it.localPort) }
 
-        assertThat(exits).containsExactly(1)
+        assertThat(status.join()).isEqualTo(1)
         assertThat(logged().single()).startsWith("error in http listener: java.net.BindException")
         assertThat(installation.resolve("run/worker.sock").exists()).isFalse()
         assertThat(installation.resolve("run/given").exists()).isFalse()
@@ -153,7 +170,7 @@ class WorkerTest {
         assertThat(before).isTrue()
         assertThat(stale.exists()).isFalse()
         assertThat(logged()).contains("deleted $stale, unused for a day")
-        assertThat(exits).isEmpty()
+        assertThat(status.isDone).isFalse()
     }
 
     @Test
