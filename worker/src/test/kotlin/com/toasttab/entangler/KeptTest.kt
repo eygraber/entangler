@@ -18,12 +18,19 @@ package com.toasttab.entangler
 import com.github.benmanes.caffeine.cache.Scheduler
 import com.google.common.truth.Truth.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import java.time.Duration
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class KeptTest {
     private var now = Duration.ZERO
-    private val reads = mutableListOf<Pair<String, Int?>>()
+    private val reads = CopyOnWriteArrayList<Pair<String, Int?>>()
     private val dropped = mutableListOf<String>()
+
+    @Volatile
     private var during: () -> Unit = {}
     private val kept =
         Kept<String, Int>(
@@ -69,6 +76,56 @@ class KeptTest {
 
         assertThat(kept.get("a")).isEqualTo(3)
         assertThat(kept.get("a")).isEqualTo(3)
+    }
+
+    @Test
+    fun `a request does not wait for the read of another key, even one with the same hash`() {
+        val begun = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        during = {
+            begun.countDown()
+            release.await()
+        }
+        val slow = CompletableFuture.supplyAsync { kept.get("Aa") }
+        begun.await()
+        during = {}
+
+        val other = CompletableFuture.supplyAsync { kept.get("BB") }.get(30, TimeUnit.SECONDS)
+        release.countDown()
+
+        assertThat("Aa".hashCode()).isEqualTo("BB".hashCode())
+        assertThat(other).isEqualTo(2)
+        assertThat(slow.get(30, TimeUnit.SECONDS)).isEqualTo(2)
+        assertThat(reads).containsExactly("Aa" to null, "BB" to null).inOrder()
+    }
+
+    @Test
+    fun `requests for a key that is being read wait for that read and get its answer`() {
+        val begun = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        during = {
+            begun.countDown()
+            release.await()
+        }
+        val first = CompletableFuture.supplyAsync { kept.get("a") }
+        begun.await()
+        val second = CompletableFuture.supplyAsync { kept.get("a") }
+
+        release.countDown()
+
+        assertThat(listOf(first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS))).containsExactly(1, 1)
+        assertThat(reads).containsExactly("a" to null)
+    }
+
+    @Test
+    fun `a read that fails fails the requests that waited for it, and the next request reads again`() {
+        during = { error("unreadable") }
+
+        val failure = assertThrows<IllegalStateException> { kept.get("a") }
+        during = {}
+
+        assertThat(failure).hasMessageThat().isEqualTo("unreadable")
+        assertThat(kept.get("a")).isEqualTo(2)
     }
 
     @Test
