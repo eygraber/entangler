@@ -439,6 +439,24 @@ class LintVerdictTest {
     }
 
     @Test
+    fun `a resource file's run in which lint could not work fails with lint's reason, though a build rewrote the module's classes meanwhile`() {
+        val lint = Linted()
+        val layout = "app/src/main/res/layout/screen.xml"
+        lint.root.resolve(layout).apply { parent.createDirectories() }.writeText("<merge/>\n")
+        lint.build.usual = lint.compiled
+        lint.tools.reply = {
+            lint.build.usual = lint.compiled.copy(stamp = "second")
+            ToolReply(ToolOutcome.UNABLE, "lint could not read its project", emptyList(), emptyList(), null, false)
+        }
+
+        val verdict = (lint.plan(layout) as Plan.Run).body()
+
+        assertThat(verdict.outcome).isEqualTo(Outcome.FAILED)
+        assertThat(verdict.note).isEqualTo("lint could not read its project")
+        assertThat(verdict.unsettled).isFalse()
+    }
+
+    @Test
     fun `a Kotlin file is given to lint with the module's files it names, and with a name for what the module's XML resources hold`() {
         fun given(strings: String): LintSettings {
             val lint = Linted()
