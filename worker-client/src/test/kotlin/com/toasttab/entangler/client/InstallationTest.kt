@@ -68,15 +68,19 @@ class InstallationTest {
     }
 
     @Test
-    fun `a launcher that does not say where its worker's files are, or fails, is no installation`() {
+    fun `a launcher that does not say where each of its worker's files is, or fails, is no installation`() {
         val silent = checkout(temporary.resolve("silent").createDirectories(), "#!/bin/sh\necho 'commands: status'\n")
         val failing = checkout(temporary.resolve("failing").createDirectories(), "#!/bin/sh\necho 'no netcat' >&2\nexit 1\n")
+        val socketless = checkout(temporary.resolve("socketless").createDirectories(), "#!/bin/sh\nprintf 'port 1\\nlogs /l\\nsocket \\n'\n")
+        val logless = checkout(temporary.resolve("logless").createDirectories(), "#!/bin/sh\nprintf 'port 1\\nlogs \\nsocket /s\\n'\n")
 
         val unsaid = assertThrows<IllegalStateException> { Installation.at(silent) }
         val failed = assertThrows<IllegalStateException> { Installation.at(failing) }
 
         assertThat(unsaid).hasMessageThat().isEqualTo("$silent/bin/entangle does not say where its worker's files are")
         assertThat(failed).hasMessageThat().contains("no netcat")
+        assertThrows<IllegalStateException> { Installation.at(socketless) }
+        assertThrows<IllegalStateException> { Installation.at(logless) }
     }
 
     @Test
