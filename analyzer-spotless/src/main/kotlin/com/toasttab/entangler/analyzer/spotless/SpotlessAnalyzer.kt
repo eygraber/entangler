@@ -28,6 +28,7 @@ import com.toasttab.entangler.analyzer.api.Target
 import com.toasttab.entangler.analyzer.api.UNFORMATTED
 import com.toasttab.entangler.analyzer.api.Verdict
 import com.toasttab.entangler.analyzer.api.formatting
+import com.toasttab.entangler.analyzer.api.partial
 import com.toasttab.entangler.analyzer.api.rewritten
 import com.toasttab.entangler.analyzer.api.tool.ToolOutcome
 import com.toasttab.entangler.analyzer.api.tool.ToolRequest
@@ -43,12 +44,17 @@ import kotlin.io.path.name
 internal class SpotlessAnalyzer(
     private val host: Host
 ) : Analyzer {
-    /** One step of a format, with the file to read for each file of the checkout that the step names. */
+    /**
+     * One step of a format, with the file to read for each file of the checkout that the step names.
+     *
+     * @property partial the first jar the step names that a worktree built and that is not a whole jar, or null when all are
+     */
     private class Step(
         val name: String,
         val id: String,
         val state: StepState,
-        val local: Map<String, Path>
+        val local: Map<String, Path>,
+        val partial: String?,
     )
 
     private class Format(
@@ -140,6 +146,7 @@ internal class SpotlessAnalyzer(
             }
         val steps = formats.flatMap { it.steps }
         steps.flatMap { it.state.fetched }.distinct().firstOrNull { !disk.exists(Path.of(it)) }?.let { otherwise(gone(it)) }
+        steps.firstNotNullOfOrNull { it.partial }?.let { otherwise(Plan.Skip("rules", partial(it))) }
         steps.flatMap { it.local.entries }.firstOrNull { (inside, file) -> inside.endsWith(JAR) && !disk.exists(file) }?.let {
             otherwise(Plan.Skip("rules", "no worktree has built ${it.key}"))
         }
@@ -157,17 +164,17 @@ internal class SpotlessAnalyzer(
     }
 
     /**
-     * The step a format names as [id], or null when no model holds it. A jar the step names inside the checkout is the copy this
-     * worktree built, or else the most recent copy another worktree built.
+     * The step a format names as [id], or null when no model holds it. A jar the step names inside the checkout is a whole copy of
+     * the one this worktree built, or else of the most recent one another worktree built.
      */
     private fun step(target: Target, wiring: Synced, name: String, id: String): Step? {
         val state = wiring.state(id) ?: return null
         val root = target.checkout.root
-        val local =
-            state.local.associateWith { inside ->
-                (if (inside.endsWith(JAR)) host.build.built(target.checkout, inside) else null) ?: root.resolve(inside)
-            }
-        return Step(name, id, state, local)
+        val jars = state.local.filter { it.endsWith(JAR) }
+        val built = jars.mapNotNull { inside -> host.build.built(target.checkout, inside)?.let { inside to it } }
+        val copies = built.associate { (inside, jar) -> inside to host.build.whole(jar) }
+        val local = state.local.associateWith { inside -> copies[inside] ?: root.resolve(inside) }
+        return Step(name, id, state, local, copies.entries.firstOrNull { it.value == null }?.key)
     }
 
     /** A format with a step that reads the file it is handed gets a copy that holds [content] for that step to read. */

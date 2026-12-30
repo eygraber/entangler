@@ -88,12 +88,18 @@ interface FileFacts {
  * @property files where the jars are
  * @property stamp names the files as they are
  * @property missing the first that is gone, as the sync reported it, or null when all are there
+ * @property partial the first the repository builds that is not a whole jar, as the sync reported it, or null when all are
  */
 class Jars(
     val files: List<Path>,
     val stamp: String,
-    val missing: String?
+    val missing: String?,
+    val partial: String?,
 )
+
+/** What a skip says of [jar], which the repository builds and which is not a whole jar now. */
+fun partial(jar: String): String =
+    "$jar is not a whole jar, as while its build writes it: check the file again once it is built"
 
 /** What a sync and the checkout's build outputs say of how a checkout is built. */
 interface Build {
@@ -126,8 +132,14 @@ interface Build {
     fun built(checkout: Checkout, relPath: String): Path?
 
     /**
+     * A copy of [jar], which a build makes, that holds what the jar holds now and never changes, so that a tool that keeps it
+     * open reads neither a jar its build is writing nor one the build has made again. Null when [jar] is not a whole jar.
+     */
+    fun whole(jar: Path): Path?
+
+    /**
      * The jars a sync reported as [paths], which the build of [checkout] resolved: one Gradle fetched is where its cache holds
-     * it, and one built in the repository is found as [built] finds it.
+     * it, and one built in the repository is a copy, as [whole] gives it, of what [built] finds.
      */
     fun jars(checkout: Checkout, paths: List<String>): Jars
 
