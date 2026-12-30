@@ -22,6 +22,7 @@ import com.toasttab.entangler.analyzer.api.Target
 import com.toasttab.entangler.analyzer.api.UNFORMATTED
 import com.toasttab.entangler.cli.Format
 import com.toasttab.entangler.workspace.Worktrees
+import org.junit.jupiter.api.Assumptions.assumeFalse
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
 import kotlin.io.path.createDirectories
@@ -30,6 +31,7 @@ import kotlin.io.path.writeText
 
 private const val UNTIDY = "class A  \n"
 private const val TIDY = "class A\n"
+private const val NONE = "entangler: format passed: 0 files, 0 rewritten, 0 with problems left, 0 not formatted\n"
 private const val UNABLE = "entangler: format incomplete: 1 file, 0 rewritten, 0 with problems left, 1 not formatted\n"
 
 private fun passed(rewritten: Int): String =
@@ -51,7 +53,11 @@ class FormatTest {
         format(formatter).rewrite(listOf(file))
 
     private fun tidying(target: Target): Formatting =
-        if (target.relPath.endsWith(".kt")) Formatting.Done(target.content.replace("  \n", "\n"), emptyList()) else Formatting.NotCovered
+        if (target.relPath.endsWith(".kt") || target.relPath.endsWith(".sh")) {
+            Formatting.Done(target.content.replace("  \n", "\n"), emptyList())
+        } else {
+            Formatting.NotCovered
+        }
 
     /** Makes the commit the checkout is at the one its branch left the default branch at. */
     private fun branchFromHere() {
@@ -125,11 +131,13 @@ class FormatTest {
     }
 
     @Test
-    fun `a directory stands for the source files under it that the branch changes, and one named besides is formatted once`() {
+    fun `a directory stands for the files under it that the branch changes and a formatter covers, and one named besides is formatted once`() {
         branchFromHere()
         file.writeText(UNTIDY)
         val other = synced.main.resolve("app/src/B.kt").also { it.writeText(UNTIDY) }
         val notes = synced.main.resolve("app/notes.txt").also { it.writeText(UNTIDY) }
+        val script = synced.main.resolve("app/run.sh").also { it.writeText(UNTIDY) }
+        synced.main.resolve("app/large.sh").writeText(UNTIDY + "# filler\n".repeat(120_000))
         synced.git("add", "app/src/A.kt")
         synced.git("commit", "--quiet", "-m", "one")
 
@@ -137,20 +145,36 @@ class FormatTest {
 
         assertThat(said.lines()).containsExactly(
             "app/src/A.kt: formatted",
+            "app/run.sh: formatted",
             "app/src/B.kt: formatted",
-            "entangler: format passed: 2 files, 2 rewritten, 0 with problems left, 0 not formatted",
+            "entangler: format passed: 3 files, 3 rewritten, 0 with problems left, 0 not formatted",
             "",
         )
-        assertThat(listOf(file, other, notes).map { it.readText() }).containsExactly(TIDY, TIDY, UNTIDY).inOrder()
+        assertThat(listOf(file, other, script, notes).map { it.readText() }).containsExactly(TIDY, TIDY, TIDY, UNTIDY).inOrder()
     }
 
     @Test
-    fun `a directory the branch changes no source file under has nothing to format`() {
+    fun `a directory the branch changes no file under that a formatter covers has nothing to format`() {
         branchFromHere()
+        val said = "the branch changes no file here that a formatter covers\n$NONE"
+        val docs = synced.main.resolve("docs").createDirectories()
 
-        assertThat(format(::tidying).rewrite(listOf(synced.main))).isEqualTo(
-            "${synced.main}: the branch changes no source file here\n" +
-                "entangler: format passed: 0 files, 0 rewritten, 0 with problems left, 0 not formatted\n"
+        val unchanged = format(::tidying).rewrite(listOf(synced.main))
+        docs.resolve("notes.md").writeText(UNTIDY)
+        val uncovered = format(::tidying).rewrite(listOf(docs))
+
+        assertThat(unchanged).isEqualTo("${synced.main}: $said")
+        assertThat(uncovered).isEqualTo("$docs: $said")
+    }
+
+    @Test
+    fun `a file that is named and cannot be read is not formatted, and the command fails`() {
+        file.writeText(UNTIDY)
+        Files.setPosixFilePermissions(file, emptySet())
+        assumeFalse(Files.isReadable(file))
+
+        assertThat(format(::tidying).rewrite(listOf(file))).isEqualTo(
+            "$file: unreadable\nentangler: format failed: 0 files, 0 rewritten, 0 with problems left, 0 not formatted, 1 path not reached\n"
         )
     }
 

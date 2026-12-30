@@ -28,7 +28,9 @@ import com.toasttab.entangler.engine.ResultCache
 import com.toasttab.entangler.engine.Scheduler
 import com.toasttab.entangler.engine.SessionHistory
 import com.toasttab.entangler.workspace.Worktrees
+import org.junit.jupiter.api.Assumptions.assumeFalse
 import org.junit.jupiter.api.Test
+import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
 import java.time.InstantSource
@@ -40,7 +42,8 @@ private const val ASSERTING = "class B {\n    val b = name!!\n    val c = other!
 private const val PASSED = "entangler: check passed: 1 file, 0 findings, 0 files not analyzed\n"
 
 /**
- * Stands in for an analyzer of Kotlin files: reports every line that asserts a value is not null. It cannot run on content
+ * Stands in for an analyzer of Kotlin files and of shell scripts, as a build's Spotless may format any kind of file: reports
+ * every line that asserts a value is not null. It cannot run on content
  * that says it is `unbuilt`, does not compile content that says it is `broken`, and fails on content that says it `crashes`.
  */
 private class Reading : Analyzer {
@@ -48,7 +51,7 @@ private class Reading : Analyzer {
 
     override fun plan(target: Target): Plan =
         when {
-            !target.relPath.endsWith(".kt") -> Plan.NotApplicable
+            !target.relPath.endsWith(".kt") && !target.relPath.endsWith(".sh") -> Plan.NotApplicable
 
             "unbuilt" in target.content -> Plan.Skip("classpath", "nothing is built yet")
 
@@ -160,11 +163,51 @@ class CheckTest {
     }
 
     @Test
-    fun `a directory the branch changes no source file under passes with no file checked`() {
+    fun `a directory stands for every file the branch changes under it that an analyzer covers, of whatever kind`() {
         branchFromHere()
+        source("A.kt", TIDY)
+        synced.main.resolve("tools").createDirectories().resolve("run.sh").writeText(ASSERTING)
+        synced.main.resolve("tools/large.sh").writeText(ASSERTING + "# filler\n".repeat(120_000))
+        synced.main.resolve("docs").createDirectories().resolve("notes.md").writeText(ASSERTING)
 
-        assertThat(check.print(listOf(synced.main))).isEqualTo(
-            "${synced.main}: the branch changes no source file here\nentangler: check passed: 0 files, 0 findings, 0 files not analyzed\n"
+        val printed = check.print(listOf(synced.main))
+
+        assertThat(printed.lines().filter { !it.startsWith(" ") }).containsExactly(
+            "app/src/A.kt",
+            "tools/run.sh",
+            "entangler: check found problems: 2 files, 2 findings, 0 files not analyzed",
+            "",
+        )
+    }
+
+    @Test
+    fun `a directory the branch changes no file under that an analyzer covers passes with no file checked`() {
+        branchFromHere()
+        val said =
+            "the branch changes no file here that an analyzer covers\n" +
+                "entangler: check passed: 0 files, 0 findings, 0 files not analyzed\n"
+        val docs = synced.main.resolve("docs").createDirectories()
+
+        val unchanged = check.print(listOf(synced.main))
+        docs.resolve("notes.md").writeText(ASSERTING)
+        val uncovered = check.print(listOf(docs))
+
+        assertThat(unchanged).isEqualTo("${synced.main}: $said")
+        assertThat(uncovered).isEqualTo("$docs: $said")
+    }
+
+    @Test
+    fun `a file that is named and no analyzer covers is printed and counted, and one that cannot be read fails the check`() {
+        val notes = source("notes.md", ASSERTING)
+        val locked = source("Locked.kt", TIDY)
+        Files.setPosixFilePermissions(locked, emptySet())
+        assumeFalse(Files.isReadable(locked))
+
+        val printed = check.print(listOf(notes, locked))
+
+        assertThat(printed).isEqualTo(
+            "app/src/notes.md\n$locked: unreadable\n" +
+                "entangler: check failed: 1 file, 0 findings, 0 files not analyzed, 1 path not checked\n"
         )
     }
 

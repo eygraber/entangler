@@ -1608,11 +1608,10 @@ class GuidanceTest {
     }
 
     @Test
-    fun `the check command given a directory checks the source files under it that the branch changes`() {
+    fun `the check command given a directory checks the files under it that the branch changes`() {
         sync()
         branchFromHere()
         synced.main.resolve(OTHER).writeText(MARKED)
-        synced.main.resolve("notes.txt").writeText("not source\n")
         val check = Check(Worktrees(Unwatched), wirings, scheduler)
 
         val printed = check.print(listOf(synced.main))
@@ -1620,8 +1619,7 @@ class GuidanceTest {
         assertThat(printed).contains("$OTHER\n")
         assertThat(printed).contains("2:1 Marked")
         assertThat(printed).doesNotContain(SOURCE)
-        assertThat(printed).doesNotContain("notes.txt")
-        assertThat(check.print(listOf(synced.main.resolve("gradle")))).contains("the branch changes no source file here")
+        assertThat(check.print(listOf(synced.main.resolve("gradle")))).contains("the branch changes no file here that an analyzer covers")
     }
 
     @Test

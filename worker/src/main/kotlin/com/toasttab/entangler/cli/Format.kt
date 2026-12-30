@@ -19,6 +19,7 @@ import com.toasttab.entangler.analyzer.api.Formatting
 import com.toasttab.entangler.analyzer.api.Target
 import com.toasttab.entangler.workspace.Wirings
 import com.toasttab.entangler.workspace.Worktrees
+import com.toasttab.entangler.workspace.isSource
 import java.nio.file.Path
 import kotlin.io.path.isDirectory
 import kotlin.io.path.readText
@@ -38,7 +39,7 @@ internal class Format(
      * Rewrites each of [paths] as the repository's formatter would, when that changes it, says what the formatter reports and
      * cannot correct, and last prints a line that says how the formatting ended and counts the files, the ones rewritten, the
      * ones left with something formatting cannot correct and the ones a formatter could not work on. A directory stands for the
-     * source files under it that its checkout's branch changes.
+     * files under it that its checkout's branch changes and a formatter covers: the others are neither printed nor counted.
      */
     fun rewrite(paths: List<Path>): String {
         val tally = Formatted()
@@ -48,24 +49,35 @@ internal class Format(
 
     private fun rewrite(path: Path, tally: Formatted): String {
         if (!path.isDirectory()) {
-            return format(path, tally)
+            return format(path, tally, named = true).orEmpty()
         }
         val changed = worktrees.changedUnder(path) ?: return tally.unreached(outside(path))
         val gap = changed.gap?.let { tally.unreached("$path: $it\n") }.orEmpty()
-        if (changed.files.isEmpty()) {
-            return gap.ifEmpty { "$path: the branch changes no source file here\n" }
+        val covered = changed.files.mapNotNull { format(it, tally, named = false) }
+        if (covered.isEmpty()) {
+            return gap.ifEmpty { "$path: the branch changes no file here that a formatter covers\n" }
         }
-        return gap + changed.files.joinToString("") { format(it, tally) }
+        return gap + covered.joinToString("")
     }
 
-    private fun format(file: Path, tally: Formatted): String {
+    /**
+     * What came of formatting [file]. Of a file that is not [named] but changed under a directory that is, null when no
+     * formatter covers it.
+     */
+    private fun format(file: Path, tally: Formatted, named: Boolean): String? {
         if (!tally.seen.add(file)) {
             return ""
         }
-        val (worktree, relPath) = worktrees.find(file) ?: return tally.unreached(outside(file))
-        val content = runCatching { file.readText() }.getOrElse { return tally.unreached("$file: unreadable\n") }
+        val found = worktrees.find(file)
+        val content = found?.let { readChanged(file, it.second, named) }
+        if (found == null || content == null) {
+            return if (named) tally.unreached(if (found == null) outside(file) else "$file: unreadable\n") else null
+        }
+        val (worktree, relPath) = found
         tally.files++
-        wirings.need(worktree, relPath)
+        if (named || isSource(relPath) || wirings.outdated(worktree, relPath).isNotEmpty()) {
+            wirings.need(worktree, relPath)
+        }
         val target = Target(worktree, relPath, content)
         val done =
             when (
@@ -73,7 +85,7 @@ internal class Format(
                     runCatching { formatters.firstNotNullOfOrNull { format -> format(target).takeIf { it != Formatting.NotCovered } } }
                         .getOrElse { return tally.unable("$relPath: ${it.toString().take(240)}\n") }
             ) {
-                null, Formatting.NotCovered -> return "$relPath: no formatter of the build covers this file\n"
+                null, Formatting.NotCovered -> return tally.uncovered("$relPath: no formatter of the build covers this file\n", named)
                 is Formatting.Unable -> return tally.unable("$relPath: ${result.reason}\n")
                 is Formatting.Done -> result
             }
@@ -102,6 +114,14 @@ private class Formatted {
     var uncorrected = 0
     private var unable = 0
     private var unreached = 0
+
+    /** What is printed of a file no formatter covers: [said] when it was [named], and nothing, without counting it, when not. */
+    fun uncovered(said: String, named: Boolean): String? {
+        if (!named) {
+            files--
+        }
+        return said.takeIf { named }
+    }
 
     /** Counts a file a formatter could not work on, of which [said] is what is printed. */
     fun unable(said: String): String {

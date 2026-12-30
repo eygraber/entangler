@@ -18,12 +18,15 @@ package com.toasttab.entangler.cli
 import com.toasttab.entangler.workspace.Worktrees
 import com.toasttab.entangler.workspace.isSource
 import com.toasttab.entangler.workspace.readBranchChanges
+import com.toasttab.entangler.workspace.readSource
 import com.toasttab.entangler.workspace.readTreeState
 import java.nio.file.Path
 import kotlin.io.path.exists
+import kotlin.io.path.readText
 
 /**
- * The source files under a directory that its checkout's branch changes.
+ * The files under a directory that its checkout's branch changes, of whatever kind. Which of them an analyzer covers is for
+ * the analyzers to say.
  *
  * @property files the ones that exist
  * @property gap why [files] may not be all of them, or null when they are
@@ -47,8 +50,15 @@ internal fun Worktrees.changedUnder(directory: Path): Changed? {
     val within = directory.toRealPath()
     val files =
         (branch?.files ?: tree.present)
-            .filter(::isSource)
             .map(root::resolve)
             .filter { (it.startsWith(within) || it.startsWith(directory)) && it.exists() }
     return Changed(files, gap)
 }
+
+/**
+ * What the file at [file] holds, or null when it cannot be read. One that the branch changes under a directory, which is not
+ * [named], is read like one a shell command changed: a file of a kind that is not source is left alone when it holds more than
+ * an analyzer is given.
+ */
+internal fun readChanged(file: Path, relPath: String, named: Boolean): String? =
+    if (named || isSource(relPath)) runCatching { file.readText() }.getOrNull() else readSource(file)
