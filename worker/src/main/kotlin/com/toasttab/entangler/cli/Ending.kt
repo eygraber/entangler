@@ -35,9 +35,14 @@ internal enum class Ending(
     FAILED("failed"),
 }
 
-/** The last line [command] prints: how it ended and the [counts] behind that. */
-internal fun ending(command: String, ending: Ending, counts: List<String>): String =
-    "entangler: $command ${ending.said}: ${counts.joinToString(", ")}\n"
+/**
+ * The last line [command] prints: how it ended, the [counts] behind that, and what there is to do [next] before it is run
+ * again, when anything is.
+ */
+internal fun ending(command: String, ending: Ending, counts: List<String>, next: List<String> = emptyList()): String {
+    val then = if (next.isEmpty()) "" else ". Next: ${next.joinToString("; ")}, then run it again."
+    return "entangler: $command ${ending.said}: ${counts.joinToString(", ")}$then\n"
+}
 
 /** [number] of what is called [one], in the plural unless there is one. */
 internal fun counted(number: Int, one: String): String =

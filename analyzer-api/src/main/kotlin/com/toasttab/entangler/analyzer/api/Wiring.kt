@@ -107,12 +107,41 @@ class VariantsApart(
  * `main` and `test` when its build script was written after those models, and `androidTest` and `screenshotTest` when the
  * project has such sources. Each is a jar's path, or `project:<path>` for a project of the build
  * @property apart what tells the compile classpaths of the project's variants apart, or null when a sync found nothing that does
+ * @property writers the names of the project's tasks that write a lint model, the usual variant's first, none when its sync
+ * did not say
  */
 class CompileWiring(
     val models: List<String>,
     val libraries: Map<String, List<String>>,
-    val apart: VariantsApart?
-)
+    val apart: VariantsApart?,
+    val writers: List<String> = emptyList(),
+) {
+    /**
+     * The task that writes the lint model that covers [sources], a source set's directory relative to the project such as
+     * `src/androidTest`, or null when the sync named none. The Android Gradle plugin 9.5.1 names the task of a variant's
+     * main sources `generate<Variant>LintModel`, with `UnitTest`, `AndroidTest` or `TestFixtures` before `LintModel` for those
+     * of its unit tests, its instrumented tests and its test fixtures. A source set of another kind of test has none.
+     */
+    fun writer(sources: String): String? {
+        val set = sources.removePrefix("src/")
+        val kind =
+            when {
+                set.startsWith("androidTest") -> "AndroidTest"
+                set.startsWith("testFixtures") -> "TestFixtures"
+                set.startsWith("test") -> "UnitTest"
+                "Test" in set -> return null
+                else -> ""
+            }
+        return writers.firstOrNull { task ->
+            val named = task.removeSuffix(LINT_MODEL)
+            named != task && named.endsWith(kind) && TESTS.none { it != kind && named.endsWith(it) }
+        }
+    }
+}
+
+/** What the name of a task that writes the lint model of a variant's tests has before `LintModel`. */
+private val TESTS = listOf("AndroidTest", "UnitTest", "TestFixtures")
+private const val LINT_MODEL = "LintModel"
 
 /**
  * How one Gradle project wires its static analysis, as the project reported it to a sync.
@@ -134,6 +163,7 @@ class CompileWiring(
  * @property compiles the names of the project's tasks that compile a source set's Kotlin or Java, none when its sync did not say
  * @property generates the names of the project's tasks that generate a source set's sources by annotation processing, none
  * when its sync did not say
+ * @property builders the path of the task that builds each jar the project offers, by the jar, none when its sync did not say
  */
 class ProjectWiring(
     val build: String,
@@ -152,7 +182,15 @@ class ProjectWiring(
     val umbrellas: Set<String>,
     val compiles: List<String>,
     val generates: List<String>,
+    val builders: Map<String, String> = emptyMap(),
 ) {
+    /** What a sentence that names a task of the project says after it when its build is not the checkout's own. */
+    val elsewhere: String = if (build.isEmpty()) "" else " in the build at $build"
+
+    /** [task], a task of the project, as a sentence names it: by its path, with its build when that is not the checkout's own. */
+    fun named(task: String): String =
+        "${path.trimEnd(':')}:$task$elsewhere"
+
     /** What the [SectionParser] with [id] made of the section the project reported for it, or null when it reported none. */
     fun section(id: String): Any? =
         sections[id]

@@ -101,10 +101,17 @@ sealed interface Plan {
     /** The analyzer does not cover this file. */
     data object NotApplicable : Plan
 
-    /** The analyzer covers this file but cannot run. [code] names the kind of reason, for counting. [reason] states it in full. */
+    /**
+     * The analyzer covers this file but cannot run. [code] names the kind of reason, for counting. [reason] states it in full.
+     *
+     * @property tasks the Gradle tasks [reason] names as what builds what the analyzer lacks
+     * @property sync whether a sync of the build is what the analyzer lacks
+     */
     class Skip(
         val code: String,
-        val reason: String
+        val reason: String,
+        val tasks: List<String> = emptyList(),
+        val sync: Boolean = false,
     ) : Plan
 
     /**
@@ -213,6 +220,11 @@ interface AnalyzerProvider {
  * @property unbuilt the source sets whose classes are not built that declare names the compiler could not resolve
  * @property against what a run that did not resolve the file's types compiled it against, for the event log: where the
  * classpath was read from and how much of it there was, and nothing of any file's content
+ * @property compiler every compiler error that stopped a type-resolving analyzer from running its rules, in the file's order,
+ * for whoever asks to see them all: [errors] holds the ones among them a build would also report
+ * @property doubt why [compiler] holds errors a build may not report, in a few words, or null when a build would report them all
+ * @property tasks the Gradle tasks [note] names as what builds what the analyzer lacked
+ * @property sync whether a sync of the build is what the analyzer lacked
  */
 class Verdict(
     val outcome: Outcome,
@@ -223,6 +235,10 @@ class Verdict(
     val unsettled: Boolean = false,
     val unbuilt: List<Unbuilt> = emptyList(),
     val against: String? = null,
+    val compiler: List<Finding> = emptyList(),
+    val doubt: String? = null,
+    val tasks: List<String> = emptyList(),
+    val sync: Boolean = false,
 )
 
 /** How much of what went wrong in a run is kept as its note. */

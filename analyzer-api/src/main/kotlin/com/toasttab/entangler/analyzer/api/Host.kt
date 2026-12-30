@@ -165,6 +165,16 @@ interface Synced {
     fun shared(section: String, id: String): Any?
 }
 
+/**
+ * What is lacking when no worktree has built the artifact at [relPath], which a sync reported for an analyzer to run with: the
+ * reason to skip, which names the task that builds the artifact when a sync named it and says so when none did.
+ */
+fun Synced.unbuilt(code: String, relPath: String): Plan.Skip {
+    val task = nearest(relPath) { project -> project.builders[relPath]?.let { it + project.elsewhere } }
+    val next = task?.let { "$it builds it" } ?: "the sync named no task that builds it"
+    return Plan.Skip(code, "no worktree has built $relPath ($next)", listOfNotNull(task))
+}
+
 /** Where the tool halves of analyzers run: isolated class loaders, each over one tool's jars. */
 interface ToolHalves {
     /** Where the tool halves' jars are installed, with the libraries they are written against. */

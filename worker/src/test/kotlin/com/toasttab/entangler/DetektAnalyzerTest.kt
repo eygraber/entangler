@@ -46,9 +46,10 @@ class DetektAnalyzerTest {
         configs: String,
         present: List<String>,
         resolved: String = """"classpath": ["$CLI"]""",
+        rootProject: String = ROOT_PROJECT,
         jars: Map<String, Boolean> = emptyMap(),
     ): Plan {
-        val engine = SyncedEngine(ROOT_PROJECT, app(configs, resolved))
+        val engine = SyncedEngine(rootProject, app(configs, resolved))
         present.forEach { engine.synced.main.resolve(it).also { file -> file.parent.createDirectories() }.writeText("") }
         jars.forEach { (jar, whole) ->
             val built = jarOf(engine.synced.main.resolve(jar).also { it.parent.createDirectories() }, "a rule")
@@ -76,17 +77,23 @@ class DetektAnalyzerTest {
     fun `detekt runs from the jars the build resolved, and its rules from those a worktree built or Gradle fetched`() {
         val resolved = """"classpath": ["$CLI"], "pluginClasspath": ["$RULE_JAR", "$CLI"]"""
 
-        val built = plan("", emptyList(), resolved, mapOf(RULE_JAR to true))
+        val built = plan("", emptyList(), resolved, jars = mapOf(RULE_JAR to true))
         val unbuilt = plan("", emptyList(), resolved) as Plan.Skip
+        val named = plan("", emptyList(), resolved, ROOT_PROJECT.replace("{", """{"builders": {"$RULE_JAR": ":rules:jar"}, """)) as Plan.Skip
 
         assertThat(built).isInstanceOf(Plan.Run::class.java)
-        assertThat(unbuilt.reason).isEqualTo("no worktree has built $RULE_JAR")
+        assertThat(unbuilt.reason).isEqualTo("no worktree has built $RULE_JAR (the sync named no task that builds it)")
+        assertThat(unbuilt.tasks).isEmpty()
+        assertThat(named.reason).isEqualTo("no worktree has built $RULE_JAR (:rules:jar builds it)")
+        assertThat(named.tasks).containsExactly(":rules:jar")
     }
 
     @Test
     fun `detekt is skipped while a jar the repository builds, of its rules or of detekt itself, is not whole, and says which`() {
-        val rules = plan("", emptyList(), """"classpath": ["$CLI"], "pluginClasspath": ["$RULE_JAR"]""", mapOf(RULE_JAR to false)) as Plan.Skip
-        val tool = plan("", emptyList(), """"classpath": ["$CLI", "$RULE_JAR"]""", mapOf(RULE_JAR to false)) as Plan.Skip
+        val partial = mapOf(RULE_JAR to false)
+
+        val rules = plan("", emptyList(), """"classpath": ["$CLI"], "pluginClasspath": ["$RULE_JAR"]""", jars = partial) as Plan.Skip
+        val tool = plan("", emptyList(), """"classpath": ["$CLI", "$RULE_JAR"]""", jars = partial) as Plan.Skip
 
         assertThat(rules.reason).isEqualTo("$RULE_JAR is not a whole jar, as while its build writes it: check the file again once it is built")
         assertThat(rules.reason).isEqualTo(tool.reason)
