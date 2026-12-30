@@ -17,13 +17,15 @@ package com.toasttab.entangler.bench
 
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.Context
-import com.github.ajalt.clikt.core.main
 import com.github.ajalt.clikt.core.subcommands
 import com.toasttab.entangler.client.Installation
+import com.toasttab.entangler.client.status
+import kotlin.system.exitProcess
 
-/** Runs the benchmark command that [arguments] name. */
-fun main(arguments: Array<String>) =
-    bench(clientOf(Installation.current())) { generateSequence(::readlnOrNull) }.main(arguments)
+/** Runs the benchmark command that [arguments] name and exits with its status. */
+fun main(arguments: Array<String>) {
+    exitProcess(bench(clientOf(Installation.current())) { generateSequence(::readlnOrNull) }.status(arguments.toList()))
+}
 
 /** The program: its commands on the worker behind [client], with [input] as the lines the profile readers are given. */
 internal fun bench(client: Client, input: () -> Sequence<String>): CliktCommand =
