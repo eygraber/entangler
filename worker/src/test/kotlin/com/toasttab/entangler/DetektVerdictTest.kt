@@ -16,6 +16,7 @@
 package com.toasttab.entangler
 
 import com.google.common.truth.Truth.assertThat
+import com.toasttab.entangler.analyzer.api.ClassListing
 import com.toasttab.entangler.analyzer.api.ModuleClasspath
 import com.toasttab.entangler.analyzer.api.Outcome
 import com.toasttab.entangler.analyzer.api.Plan
@@ -32,6 +33,7 @@ import org.junit.jupiter.api.assertThrows
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
+import java.time.Instant
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.readText
@@ -70,6 +72,10 @@ private const val BASELINE =
 private val UNRESOLVED = CompileError(3, 18, "Unresolved reference 'Api'.", "UNRESOLVED_REFERENCE")
 private val MISMATCH = CompileError(5, 1, "Return type mismatch:\n    expected 'Int'.", "RETURN_TYPE_MISMATCH")
 
+/** This classpath as the release variant has it, compiling against [entries] listed as they are now. */
+private fun ModuleClasspath.release(entries: List<Path>): ModuleClasspath =
+    of("release", entries, ClassListing.of(entries, Instant.now()))
+
 private fun erring(vararg errors: CompileError): ToolReply =
     ToolReply(ToolOutcome.TOLD, null, emptyList(), errors.toList(), null, true)
 
@@ -83,7 +89,8 @@ private class TypedDetekt(
     val engine = SyncedEngine(ROOT_PROJECT, app)
     val root: Path = engine.synced.main
     val classes: Path = root.resolve("app/build/classes").createDirectories()
-    val compiled: ModuleClasspath = compiledAgainst(root, "app", listOf(classes), "first").copy(compiled = Long.MAX_VALUE)
+    var compiled: ModuleClasspath = compiledAgainst(root, "app", listOf(classes), "first").copy(compiled = Long.MAX_VALUE)
+        private set
     val build = SteeredBuild(engine.host.build).also { it.usual = compiled }
     val tools = ScriptedTools<DetektSettings>(kept = 2)
     val analyzer = DetektAnalyzer(true, SteeredHost(engine.host, build, tools), tools)
@@ -91,7 +98,14 @@ private class TypedDetekt(
     /** A class of the package `lib` among the module's classes, which the release variant compiles without. */
     fun onlyForDebug() {
         classes.resolve("lib").createDirectories().resolve("Api.class").writeText("")
-        build.variants = mapOf("release" to compiled.of("release", emptyList()))
+        read()
+        build.variants = mapOf("release" to compiled.release(emptyList()))
+    }
+
+    /** Reads what the module compiles against again, as the worker does once a build has changed the module's classes. */
+    fun read() {
+        compiled = compiledAgainst(root, "app", listOf(classes), "first").copy(compiled = Long.MAX_VALUE)
+        build.usual = compiled
     }
 
     fun run(content: String = CONTENT): Verdict =
@@ -140,6 +154,46 @@ class DetektVerdictTest {
         val verdict = detekt.run()
 
         assertThat(verdict.note).isEqualTo(REBUILDING)
+    }
+
+    @Test
+    fun `a run that ends well after a build deleted, rewrote or added a class the module compiles against says to check again`() {
+        val verdicts =
+            RECOMPILES.map { recompile ->
+                val detekt = TypedDetekt()
+                val nested = compiledPackage(detekt.classes)
+                detekt.read()
+                detekt.tools.reply = {
+                    recompile(nested)
+                    told(listOf(ToolFinding("MagicNumber", "This is a magic number.", SOURCE, 3, 18, "Error")))
+                }
+                detekt.run()
+            }
+
+        assertThat(verdicts.map { it.note }.distinct()).containsExactly(REBUILDING)
+        assertThat(verdicts.map { it.unsettled }.distinct()).containsExactly(true)
+        assertThat(verdicts.flatMap { it.findings }).isEmpty()
+    }
+
+    @Test
+    fun `a file that compiles for another variant whose classes a build compiled again under the run is to be checked again`() {
+        val detekt = TypedDetekt()
+        detekt.onlyForDebug()
+        val release = detekt.root.resolve("app/build/release")
+        val nested = compiledPackage(release)
+        detekt.build.variants = mapOf("release" to detekt.compiled.release(listOf(release)))
+        detekt.tools.reply = { request ->
+            if (request.settings.errorsOnly) {
+                RECOMPILES.first()(nested)
+            }
+            told()
+        }
+
+        val verdict = detekt.run()
+
+        assertThat(verdict.outcome).isEqualTo(Outcome.FAILED)
+        assertThat(verdict.note).isEqualTo(REBUILDING)
+        assertThat(verdict.unsettled).isTrue()
     }
 
     @Test
@@ -338,6 +392,7 @@ class DetektVerdictTest {
     fun `compiler errors are not vouched for as the file's own when classes its module compiles against were never there`() {
         val detekt = TypedDetekt()
         detekt.classes.deleteExisting()
+        detekt.read()
         detekt.tools.reply = { erring(MISMATCH) }
 
         val verdict = detekt.run()
@@ -353,7 +408,7 @@ class DetektVerdictTest {
     fun `another variant's errors are left out when classes that variant compiles against are not there`() {
         val detekt = TypedDetekt()
         detekt.onlyForDebug()
-        detekt.build.variants = mapOf("release" to detekt.compiled.of("release", listOf(detekt.root.resolve("app/build/unbuilt"))))
+        detekt.build.variants = mapOf("release" to detekt.compiled.release(listOf(detekt.root.resolve("app/build/unbuilt"))))
         detekt.tools.reply = { request -> if (request.settings.errorsOnly) erring(UNRESOLVED) else told() }
 
         val verdict = detekt.run()
@@ -388,7 +443,7 @@ class DetektVerdictTest {
         detekt.onlyForDebug()
         detekt.tools.reply = { request ->
             if (request.settings.errorsOnly) {
-                detekt.build.variants = mapOf("release" to detekt.compiled.of("release", listOf(detekt.classes)))
+                detekt.build.variants = mapOf("release" to detekt.compiled.release(listOf(detekt.classes)))
                 erring(UNRESOLVED)
             } else {
                 told()
@@ -407,7 +462,7 @@ class DetektVerdictTest {
         detekt.onlyForDebug()
         detekt.tools.reply = { request ->
             if (request.settings.errorsOnly) {
-                detekt.build.variants = mapOf("release" to detekt.compiled.of("release", listOf(detekt.classes)))
+                detekt.build.variants = mapOf("release" to detekt.compiled.release(listOf(detekt.classes)))
                 error("a class changed while it was read")
             }
             told()

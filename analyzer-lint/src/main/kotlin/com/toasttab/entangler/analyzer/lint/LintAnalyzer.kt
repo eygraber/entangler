@@ -282,7 +282,8 @@ internal class LintAnalyzer(
 
     /**
      * What lint finds. A run in which lint reports an error of its own is a failure, because its findings may be incomplete,
-     * and one that fails after a build rewrote what the file compiles against says to check again.
+     * and one that fails after a build rewrote what the file compiles against says to check again. So does a run that ends
+     * while the class directories it resolved against hold other files than its classpath was read with.
      * A run in which a check read the merged manifest says nothing when the manifest it was given may not be the one a build
      * would merge. What a check gathers across files to judge an application by is left out: here it gathered from one file.
      */
@@ -296,6 +297,9 @@ internal class LintAnalyzer(
                 }
                 throw failure
             }
+        if (rewritten(inputs)) {
+            return REBUILDING
+        }
         if (reply.outcome == ToolOutcome.UNABLE) {
             return if (steady(inputs)) Verdict(Outcome.FAILED, emptyList(), reply.note) else REBUILDING
         }
@@ -318,6 +322,18 @@ internal class LintAnalyzer(
                 }
                 .map { Finding(id, it.rule, it.message, it.line, it.column) }
         return Verdict(Outcome.OK, findings, reply.note, cold)
+    }
+
+    /**
+     * Whether a build changed a class directory the run's compiler session resolves names in since the classpath was read,
+     * which is then read again for the next request. A build script is resolved against none.
+     */
+    private fun rewritten(inputs: Inputs): Boolean {
+        if (inputs.kind == Kind.SCRIPT || inputs.classpath.classes.current()) {
+            return false
+        }
+        host.reread(inputs.target, inputs.classpath)
+        return true
     }
 
     /**

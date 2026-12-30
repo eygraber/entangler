@@ -159,7 +159,8 @@ data class Unbuilt(
  * @property manifest what lint needs to know from the module's manifest, or null when the model has none of it
  * @property lint the lint settings the build wrote into the model
  * @property origin the directory the model was read from
- * @property stamp changes whenever the model this was read from changes or a module of the repository on the classpath is rebuilt
+ * @property stamp changes whenever the model this was read from changes, a module of the repository on the classpath is rebuilt
+ * or a file under a class directory among [entries] is added, removed or written again
  * @property sources the module's source directories whose declarations the sources may use
  * @property compiled when the module's own classes were last compiled, in epoch milliseconds, or 0 when they never were
  * @property uses the other modules of the build on the classpath, by directory
@@ -175,6 +176,7 @@ data class Unbuilt(
  * written after those classes and, when another worktree built them, differ from its copy
  * @property generates the source set that holds the sources, built or not, when the build generates sources for it by
  * annotation processing, or null: said of a module's unit tests, its test fixtures and a source set no lint model covers
+ * @property classes what the class directories among [entries] held when this was read
  */
 data class ModuleClasspath(
     val module: String,
@@ -199,6 +201,7 @@ data class ModuleClasspath(
     val unbuilt: List<Unbuilt>,
     val stale: List<Path>,
     val generates: Unbuilt?,
+    val classes: ClassListing,
 ) {
     /** Where the classpath was read from and how much of it there is, as an event log's line says it of a run that went wrong. */
     fun described(exists: (Path) -> Boolean): String =
@@ -208,9 +211,17 @@ data class ModuleClasspath(
     /** Names everything a compiler session for this classpath is built from. Equal for worktrees that share build outputs. */
     val identity: String = sha256(listOf(stamp, module, test, android, compileTarget, boot, entries, friends).joinToString("|"))
 
-    /** This classpath as the sources have it for [variant], which compiles against [entries] where this one's variant does against its own. */
-    fun of(variant: String, entries: List<Path>): ModuleClasspath =
-        copy(variant = variant, entries = entries, stamp = "$stamp|$variant|${entries.hashCode()}")
+    /**
+     * This classpath as the sources have it for [variant], which compiles against [entries] where this one's variant does
+     * against its own. [gained] lists the class directories among [entries] that are not among this one's.
+     */
+    fun of(variant: String, entries: List<Path>, gained: ClassListing): ModuleClasspath =
+        copy(
+            variant = variant,
+            entries = entries,
+            stamp = "$stamp|$variant|${entries.hashCode()}|${gained.contents}",
+            classes = classes + gained
+        )
 }
 
 private const val STAMP_SHOWN = 8

@@ -17,6 +17,7 @@ package com.toasttab.entangler
 
 import com.toasttab.entangler.analyzer.api.Build
 import com.toasttab.entangler.analyzer.api.Checkout
+import com.toasttab.entangler.analyzer.api.ClassListing
 import com.toasttab.entangler.analyzer.api.Host
 import com.toasttab.entangler.analyzer.api.LintOptions
 import com.toasttab.entangler.analyzer.api.ModuleClasspath
@@ -33,6 +34,10 @@ import com.toasttab.entangler.analyzer.api.tool.ToolReply
 import com.toasttab.entangler.analyzer.api.tool.ToolRequest
 import java.nio.file.Path
 import java.time.Duration
+import java.time.Instant
+import kotlin.io.path.createDirectories
+import kotlin.io.path.deleteExisting
+import kotlin.io.path.writeText
 
 /**
  * Stands in for the tool halves of one tool, handling requests with a test-controlled [reply] and recording each request.
@@ -203,8 +208,31 @@ internal fun compiledAgainst(root: Path, module: String, entries: List<Path>, st
         unbuilt = emptyList(),
         stale = emptyList(),
         generates = null,
+        classes = ClassListing.of(entries, Instant.now()),
     )
 
 /** What a lint model says of a source set of [kind] that has no resources, annotations or test folders. */
 internal fun sourcesOfKind(kind: SourceKind): SourceFacts =
     SourceFacts(kind, emptyList(), emptyList(), null, emptyList(), TestFolders.NONE, emptyList())
+
+/** The package `app.deep` of the class directory [classes] with two classes in it, as a build compiled them. */
+internal fun compiledPackage(classes: Path): Path {
+    val nested = classes.resolve("app/deep").createDirectories()
+    nested.resolve("Kept.class").writeText("kept")
+    nested.resolve("Gone.class").writeText("gone")
+    return nested
+}
+
+/**
+ * What a build that compiles a source set again does in a package of its class directory: deletes a class, writes one again
+ * once it has deleted it, or adds one.
+ */
+internal val RECOMPILES: List<(Path) -> Unit> =
+    listOf(
+        { nested -> nested.resolve("Gone.class").deleteExisting() },
+        { nested ->
+            nested.resolve("Kept.class").deleteExisting()
+            nested.resolve("Kept.class").writeText("kept, compiled again")
+        },
+        { nested -> nested.resolve("Added.class").writeText("added") },
+    )
