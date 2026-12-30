@@ -25,6 +25,7 @@ import com.toasttab.entangler.transport.Fronts
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
+import java.io.IOException
 import java.io.InputStream
 import java.net.StandardProtocolFamily
 import java.net.UnixDomainSocketAddress
@@ -196,7 +197,8 @@ class LauncherTest {
 
     /**
      * Runs the launcher in [elsewhere] with [words] and [environment] added to its own, sending it [input]. A run in which the
-     * shell crashed, as `/bin/dash` does now and then on some systems, is run again without what it sent the worker.
+     * shell crashed, as `/bin/dash` does now and then on some systems, is run again without what it sent the worker. A launcher
+     * that ends before it has read its input has read none of it.
      */
     private fun run(input: String, vararg words: String, environment: Map<String, String> = emptyMap()): Ran {
         while (true) {
@@ -207,7 +209,10 @@ class LauncherTest {
             builder.environment() += mapOf("HOME" to user.toString(), "XDG_RUNTIME_DIR" to runtime.toString())
             builder.environment() += environment
             val process = builder.start()
-            process.outputStream.use { it.write(input.toByteArray()) }
+            try {
+                process.outputStream.use { it.write(input.toByteArray()) }
+            } catch (_: IOException) {
+            }
             val output = process.inputStream.readAllBytes().toString(Charsets.UTF_8)
             val errors = process.errorStream.readAllBytes().toString(Charsets.UTF_8)
             val exit = process.waitFor()
