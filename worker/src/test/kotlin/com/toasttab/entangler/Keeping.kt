@@ -25,7 +25,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
  * Stands in for an analyzer that keeps a compiler session alive for the top directory of each file it runs on, under that
- * directory's name. Records requests to close sessions.
+ * directory's name, and says of a run whether it built the session. Notes the ones it is told to close.
  */
 internal class Keeping : Analyzer {
     private val open = ConcurrentHashMap.newKeySet<String>()
@@ -35,8 +35,7 @@ internal class Keeping : Analyzer {
     override fun plan(target: Target): Plan {
         val module = target.relPath.substringBefore('/')
         return Plan.Run("fingerprint", Plan.Session("keeping:$module", module, listOf(module))) {
-            open += module
-            Verdict(Outcome.OK, emptyList())
+            Verdict(Outcome.OK, emptyList(), cold = open.add(module))
         }
     }
 

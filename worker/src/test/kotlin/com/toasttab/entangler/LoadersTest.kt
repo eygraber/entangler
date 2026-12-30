@@ -20,6 +20,7 @@ import com.toasttab.entangler.analyzer.api.tool.ToolHalf
 import com.toasttab.entangler.engine.Loaders
 import com.toasttab.entangler.probe.Probe
 import com.toasttab.entangler.probe.ProbeSettings
+import com.toasttab.entangler.probe.Unclosable
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.nio.file.Files
@@ -113,6 +114,19 @@ class LoadersTest {
 
         assertThat(closedWithinLimit).isFalse()
         assertThat(first.closed).isTrue()
+    }
+
+    @Test
+    fun `a loader whose tool half fails to close is closed and replaced all the same, and the request that closed it is answered`() {
+        val failing = listOf(jar("a", Unclosable::class.java.name))
+        val first = loaders.ask(USER, "a", failing) { it as Unclosable }
+        used("b")
+
+        val answered = used("c")
+
+        assertThat(answered).isInstanceOf(Probe::class.java)
+        assertThat(first.attempts).isEqualTo(1)
+        assertThat(loaders.ask(USER, "a", failing) { it }).isNotSameInstanceAs(first)
     }
 
     @Test

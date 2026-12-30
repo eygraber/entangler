@@ -253,6 +253,22 @@ class SchedulerTest {
     }
 
     @Test
+    fun `a run that built its compiler session is counted with why the session was not there, and one that found it is not`() {
+        val scheduler = keeping(HOLDERS)
+        ask(scheduler, "one", "app", "A")
+        ask(scheduler, "one", "app", "B")
+        scheduler.released("one")
+        ask(scheduler, "one", "app", "C")
+        stats.flush()
+
+        val built = stats.report(Duration.ofHours(1)).lines().filter { it.startsWith("| sessions built, ") }
+
+        assertThat(built.map { it.substringBefore(" |  |") })
+            .containsExactly("| sessions built, keeping, evicted | 1", "| sessions built, keeping, first use | 1")
+            .inOrder()
+    }
+
+    @Test
     fun `beyond the limit, the agent session that asked longest ago gives up its compiler sessions`() {
         val scheduler = keeping(2)
         ask(scheduler, "one", "app", "A")
