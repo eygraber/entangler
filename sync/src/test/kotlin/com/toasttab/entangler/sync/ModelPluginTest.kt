@@ -58,6 +58,17 @@ class ModelPluginTest {
     }
 
     @Test
+    fun `what a project's sections share is written under each section's id`() {
+        checkout.project.extensions.add("marked", "shared")
+        val task = task(checkout.project)
+
+        task.write()
+
+        assertThat(task.shared.get()).containsExactly("marked/one", "{}")
+        assertThat(File(out, "shared/marked/one.json").readText()).isEqualTo("{}")
+    }
+
+    @Test
     fun `what sections share is written once, by the first project that names it`() {
         val task = task(checkout.project)
         task.shared.set(mapOf("steps/kept" to "from this project", "steps/new" to "also from this project"))
